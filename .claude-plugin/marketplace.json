@@ -6,6 +6,7 @@
   "plugins": [
     {
       "name": "kworum",
+      "license": "Apache-2.0",
       "source": "./",
       "description": "Agentic SDLC: AI skills that move work from idea to release through enforced gates.",
       "author": {

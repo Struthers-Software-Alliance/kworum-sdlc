@@ -120,3 +120,9 @@ issues there:
 ```sh
 KWORUM_GITHUB_SANDBOX=owner/sandbox-repo npx vitest run packages/provider-github/test/conformance.live.test.ts
 ```
+
+## License
+
+Copyright 2026 Struthers Software Alliance. Licensed under the
+[Apache License, Version 2.0](LICENSE); see [NOTICE](NOTICE). The bundles in `bin/` include
+third-party software, whose license notices are in `bin/*.LEGAL.txt`.
