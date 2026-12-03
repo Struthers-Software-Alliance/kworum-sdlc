@@ -40,6 +40,7 @@
     "config/",
     "skills/",
     "agents/",
+    "hooks/",
     ".claude-plugin/",
     ".mcp.json",
     "README.md",

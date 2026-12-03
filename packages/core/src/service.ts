@@ -5,18 +5,23 @@
  */
 import { creationOrder, type BacklogItem, type BacklogPlan } from "./backlog.js";
 import type { DocumentSchemas, RepoConfig, TransitionRule } from "./config.js";
-import { reviewCriteria } from "./criteria.js";
+import { reviewCriteria, type CriteriaFinding } from "./criteria.js";
 import type { DraftLike } from "./checks.js";
 import { getCheck } from "./checks.js";
 import { lintDocument, type LintResult } from "./documents.js";
 import { GateEngine, lastActorInto, type Actor, type Evaluation } from "./gates.js";
 import type { RepoProvider, TrackerProvider } from "./providers.js";
+import { exportRoadmap, type RoadmapOptions, type RoadmapResult } from "./roadmap.js";
 import { RoleDirectory, sameLogin } from "./roles.js";
+import { PRIORITIES } from "./types.js";
 import type {
   LinkKind,
   Person,
+  PullRequestInfo,
+  PullRequestRef,
   Role,
   SdlcEvent,
+  State,
   WorkItem,
   WorkItemDraft,
   WorkItemPatch,
@@ -41,6 +46,36 @@ export interface SdlcServiceOptions {
   roles: RoleDirectory;
   documents: DocumentSchemas;
   repoConfig?: RepoConfig;
+}
+
+export interface QueueEntry {
+  item: WorkItem;
+  /** The queue's transition, evaluated for the current user. */
+  evaluation: Evaluation;
+  criteriaFindings: CriteriaFinding[];
+}
+
+export interface SyncResult {
+  ref: WorkItemRef;
+  pullRequest: PullRequestRef;
+  action: "transitioned" | "skipped" | "refused";
+  transition?: string;
+  state?: State;
+  owner?: string | null;
+  reason?: string;
+}
+
+const TYPE_URGENCY = ["defect", "bug", "feature", "task", "initiative"];
+
+/** Most urgent first: priority, then defects, bugs, features, tasks, then oldest. */
+export function byUrgency(a: WorkItem, b: WorkItem): number {
+  const order: readonly string[] = PRIORITIES;
+  return (
+    order.indexOf(a.priority) - order.indexOf(b.priority) ||
+    TYPE_URGENCY.indexOf(a.type) - TYPE_URGENCY.indexOf(b.type) ||
+    (a.createdAt ?? "").localeCompare(b.createdAt ?? "") ||
+    Number(a.ref.id) - Number(b.ref.id)
+  );
 }
 
 export interface ActOptions {
@@ -222,6 +257,95 @@ export class SdlcService {
     await this.tracker.comment(ref, auditComment(rule, evaluation, actor, newOwner, opts.comment));
 
     return { evaluation, item: await this.tracker.get(ref), owner: newOwner };
+  }
+
+  // ------------------------------------------------------------------ queues
+
+  /**
+   * The work waiting for a transition (e.g. `accept`: the engineers' queue of ready items): the
+   * items in its from-states (or the given subset) of the types it applies to, most urgent first
+   * (priority; then defects, bugs, features, tasks; then oldest). Each is evaluated for the
+   * current user, with mechanical findings on its acceptance criteria.
+   */
+  async queue(transition: string, opts: { states?: State[]; limit?: number } = {}): Promise<QueueEntry[]> {
+    const rule = this.gates.rule(transition);
+    const states = opts.states ? opts.states.filter((s) => rule.from.includes(s)) : rule.from;
+    if (!states.length) throw new SdlcError(`${transition} applies only from ${rule.from.join(", ")}.`);
+    const items = (await this.tracker.query({ states, types: rule.types })).sort(byUrgency);
+    const actor = await this.actor();
+    const out: QueueEntry[] = [];
+    for (const item of items.slice(0, opts.limit ?? 50)) {
+      const evaluation = await this.gates.evaluate(item, rule, actor, await this.evalContext(item));
+      out.push({ item, evaluation, criteriaFindings: reviewCriteria(item.acceptanceCriteria) });
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ automation
+
+  /**
+   * Apply what a merged pull request triggers (rules with `trigger: pull-request-merged`, e.g.
+   * review → testing) to each work item it closes. Safe to repeat: an item already moved on is
+   * skipped.
+   */
+  async syncPullRequest(input: PullRequestRef): Promise<SyncResult[]> {
+    const repo = this.requireRepo();
+    const pr = await repo.pullRequest(input);
+    if (pr.state !== "merged") {
+      return pr.workItems.map((ref) => ({ ref, pullRequest: pr.ref, action: "skipped", reason: `${pr.ref.display} is ${pr.state}, not merged.` }));
+    }
+    const out: SyncResult[] = [];
+    for (const ref of pr.workItems) out.push(await this.applyMerge(ref, pr));
+    return out;
+  }
+
+  /**
+   * Sweep: find items waiting for a merge that has already happened (an event that was missed)
+   * and apply it.
+   */
+  async syncMerged(): Promise<SyncResult[]> {
+    const repo = this.requireRepo();
+    const states = [...new Set(this.mergeRules().flatMap((r) => r.from))];
+    if (!states.length) return [];
+    const out: SyncResult[] = [];
+    for (const item of await this.tracker.query({ states })) {
+      const merged = (await repo.pullRequestsFor(item.ref)).find((p) => p.state === "merged" && p.workItems.some((w) => w.id === item.ref.id));
+      if (merged) out.push(await this.applyMerge(item.ref, merged));
+    }
+    return out;
+  }
+
+  /** Bring a roadmap file's progress up to date from the work items that reference it. */
+  async exportRoadmap(text: string, opts: RoadmapOptions): Promise<RoadmapResult> {
+    const items = await this.tracker.query({});
+    const repo = this.repo;
+    return exportRoadmap(text, { items, pullRequestsFor: (i) => (repo ? repo.pullRequestsFor(i.ref) : Promise.resolve([])) }, opts);
+  }
+
+  private mergeRules(): TransitionRule[] {
+    return this.gates.config.transitions.filter((r) => r.system && r.trigger === "pull-request-merged");
+  }
+
+  private requireRepo(): RepoProvider {
+    if (!this.repo) throw new SdlcError("No repository provider is configured.");
+    return this.repo;
+  }
+
+  private async applyMerge(ref: WorkItemRef, pr: PullRequestInfo): Promise<SyncResult> {
+    const item = await this.tracker.get(ref);
+    const base = { ref, pullRequest: pr.ref };
+    const rule = this.mergeRules().find((r) => r.from.includes(item.state) && (!r.types || r.types.includes(item.type)));
+    if (!rule) {
+      const from = [...new Set(this.mergeRules().flatMap((r) => r.from))].join(", ");
+      return { ...base, action: "skipped", reason: `${ref.display} is in ${item.state}; a merge moves items on from ${from} only.` };
+    }
+    try {
+      const result = await this.transition(ref, rule.name, { system: true, comment: `Merged in ${pr.ref.url ?? pr.ref.display}.` });
+      return { ...base, action: "transitioned", transition: rule.name, state: result.item.state, owner: result.owner?.login ?? null };
+    } catch (e) {
+      if (e instanceof SdlcError) return { ...base, action: "refused", transition: rule.name, reason: e.reasons.join(" ") || e.message };
+      throw e;
+    }
   }
 
   // ------------------------------------------------------------------ backlog

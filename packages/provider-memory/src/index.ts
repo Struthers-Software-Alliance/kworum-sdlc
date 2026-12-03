@@ -115,11 +115,12 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
   }
 
   /** Simulate a PR being merged (normally a backend event). */
-  mergePullRequest(ref: PullRequestRef, approvedBy: Person[] = []): void {
+  mergePullRequest(ref: PullRequestRef, approvedBy: Person[] = [], mergedAt = new Date().toISOString()): void {
     const pr = this.s.pullRequests.find((p) => p.ref.id === ref.id);
     if (!pr) throw new Error(`No PR ${ref.display}`);
     pr.state = "merged";
     pr.approvals = approvedBy;
+    pr.mergedAt = mergedAt;
     this.save();
   }
 
@@ -284,7 +285,7 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
     if (!this.s.branches.includes(pr.branch)) throw new Error(`No branch ${pr.branch}`);
     const id = String(this.s.nextPr++);
     if (pr.reviewers?.length) this.reviewers.set(id, pr.reviewers);
-    const ref: PullRequestRef = { backend: "memory", id, display: `!${id}` };
+    const ref: PullRequestRef = { backend: "memory", id, display: `!${id}`, url: `memory:pull/${id}` };
     this.s.pullRequests.push({
       ref,
       title: pr.title,

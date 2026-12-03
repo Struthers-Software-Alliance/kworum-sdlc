@@ -17,5 +17,7 @@ export default defineConfig({
   },
   test: {
     include: ["packages/*/test/**/*.test.ts"],
+    // The setup tests run real git commands, which are slow on Windows under a parallel run.
+    testTimeout: 20_000,
   },
 });

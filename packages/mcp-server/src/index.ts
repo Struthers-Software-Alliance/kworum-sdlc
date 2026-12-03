@@ -193,6 +193,31 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
+    "kworum_queue",
+    {
+      title: "Work queue",
+      description:
+        "Work items waiting for a transition, most urgent first (priority; then defects, bugs, features; then oldest), in full. " +
+        "Each says whether the current user may perform the transition now (with the reasons if not: unmet dependencies, an initiative whose architecture is not approved, a needs-clarification flag) " +
+        "and lists mechanical findings on its acceptance criteria. transition 'accept' with states ['ready'] is the engineers' queue.",
+      inputSchema: {
+        transition: z.string().min(1).describe("e.g. accept"),
+        states: z.array(z.enum(STATES)).optional().describe("Only these of the transition's from-states."),
+        limit: z.number().int().positive().max(200).optional(),
+      },
+    },
+    run(async (rt, a: { transition: string; states?: WorkItem["state"][]; limit?: number }) =>
+      (await rt.service.queue(a.transition, { states: a.states, limit: a.limit })).map((e) => ({
+        ...present(e.item),
+        allowed: e.evaluation.allowed,
+        reasons: e.evaluation.reasons,
+        warnings: e.evaluation.warnings,
+        criteriaFindings: e.criteriaFindings,
+      })),
+    ),
+  );
+
+  server.registerTool(
     "kworum_create_work_item",
     {
       title: "Create work item",

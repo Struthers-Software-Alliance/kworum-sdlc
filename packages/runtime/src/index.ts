@@ -1,4 +1,5 @@
 /** Builds an SdlcService for a target repo from its .kworum/config.yml. Shared by the MCP server and CLI. */
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
@@ -11,6 +12,8 @@ import {
   RoleDirectory,
   SdlcService,
   findRepoConfig,
+  guardCommand,
+  type RoadmapResult,
   loadDocumentSchemas,
   loadGatesConfig,
   loadRepoConfig,
@@ -150,4 +153,87 @@ export async function createBacklogFromFile(
     },
   });
   return { ...result, path: file };
+}
+
+/** Bring the configured roadmap file (`exports.roadmap` in .kworum/config.yml) up to date. */
+export async function exportRoadmapFile(
+  rt: Runtime,
+  opts: { check?: boolean; today?: string } = {},
+): Promise<RoadmapResult & { path: string }> {
+  const cfg = rt.config.exports?.roadmap;
+  if (!cfg) throw new Error("No roadmap export is configured: add exports.roadmap.path to .kworum/config.yml.");
+  const file = join(rt.root, cfg.path);
+  if (!existsSync(file)) throw new Error(`No roadmap file at ${cfg.path}.`);
+  const result = await rt.service.exportRoadmap(readFileSync(file, "utf8"), {
+    doneWhen: cfg.doneWhen,
+    today: opts.today ?? new Date().toISOString().slice(0, 10),
+  });
+  if (result.changed && !opts.check) writeFileSync(file, result.text);
+  return { ...result, path: cfg.path };
+}
+
+/** Claude Code's shell tools: Bash, and PowerShell on Windows. hooks/hooks.json matches the same. */
+const SHELL_TOOLS = ["Bash", "PowerShell"];
+
+export interface PreToolUseOutput {
+  hookSpecificOutput: { hookEventName: "PreToolUse"; permissionDecision: "deny"; permissionDecisionReason: string };
+}
+
+/**
+ * The Claude Code PreToolUse hook (`kworum hook pre-tool-use`): runs the gate guard on a shell
+ * command (the Bash tool, or the PowerShell tool on Windows). Returns the hook's JSON output to
+ * deny it, or null to let it through. Never throws: anything it cannot judge (no SDLC
+ * configuration, an unreadable item) is let through.
+ */
+export async function preToolUseHook(
+  input: unknown,
+  deps: { runtime?: (cwd: string) => Runtime; branchOf?: (cwd: string) => string | null } = {},
+): Promise<PreToolUseOutput | null> {
+  try {
+    const event = input as { tool_name?: string; tool_input?: { command?: unknown }; cwd?: string };
+    const command = event.tool_input?.command;
+    if (!SHELL_TOOLS.includes(event.tool_name ?? "") || typeof command !== "string" || !/\b(git|gh)\b/.test(command)) return null;
+    const cwd = event.cwd || projectDir();
+    const configPath = findRepoConfig(cwd);
+    if (!configPath) return null;
+    const config = loadRepoConfig(configPath);
+    let rt: Runtime | undefined;
+    const decision = await guardCommand(command, {
+      branch: (deps.branchOf ?? currentBranch)(cwd),
+      defaultBranch: config.repo?.defaultBranch ?? "main",
+      branchPattern: config.repo?.branchPattern ?? "feature/issue-{id}-{slug}",
+      trackerBackend: config.tracker.backend,
+      itemState: async (id) => {
+        try {
+          rt ??= deps.runtime ? deps.runtime(cwd) : createRuntime({ cwd });
+          const tracker = rt.service.tracker;
+          const ref = tracker.parseRef(id) ?? tracker.parseRef(`#${id}`);
+          if (!ref) return null;
+          const item = await tracker.get(ref);
+          return { display: item.ref.display, state: item.state };
+        } catch {
+          return null;
+        }
+      },
+    });
+    if (decision.allow) return null;
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: `Kworum SDLC: ${decision.reason}`,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function currentBranch(cwd: string): string | null {
+  try {
+    const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return branch && branch !== "HEAD" ? branch : null;
+  } catch {
+    return null;
+  }
 }

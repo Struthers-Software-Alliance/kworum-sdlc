@@ -22,6 +22,10 @@
 #   parent-started         if the parent is an initiative, its architecture is approved
 #   children-done          every child item is released or cancelled
 #
+# trigger: the backend event that performs a system transition. `kworum sync` (run by CI on the
+#   event, or as a sweep) applies it to the work items the event concerns:
+#   pull-request-merged    a merged pull request that closes the item
+#
 # selfApproval: compare the actor with whoever last moved the item into `against`.
 #   policy block -> refuse; warn -> allow, record a warning in the audit comment.
 #   A repo's .kworum/config.yml can override the policy per transition.
@@ -147,6 +151,7 @@ transitions:
     from: [review]
     to: testing
     system: true
+    trigger: pull-request-merged
     types: [feature, bug, defect]
     owner: role:tester
 
@@ -154,6 +159,7 @@ transitions:
     from: [review]
     to: uat
     system: true
+    trigger: pull-request-merged
     types: [task]
     addFlags: [uat-passed]
     owner: none

@@ -74,21 +74,32 @@ no implementation guide yet, so it starts cleanly under the SDLC.
 3. Simon runs `derive-backlog` (this can start as soon as the summary is complete, in parallel with step 2) and reviews the plan file. `create-backlog` then creates the sub-issues in `ready`.
 4. Dan and Simon accept and build the items. Benjamin tests them, and Simon does UAT.
 
-## 5. `status.json`: generated from issues (decided)
+## 5. `status.json`: progress derived from issues (decided)
 
-`kworum export --format formful-status` writes `vision/web/content/status.json` in CI on issue
-and PR events. The mapping:
+`status.json` is a curated **roadmap**: its items ("reminders") are coarser than backlog
+features, and the site's pages refer to them by id. So the team keeps deciding which phases and
+items exist, and Kworum keeps their progress up to date (the generic roadmap export,
+[ADR-004](decisions/ADR-004-daily-loop-automation.md)):
+
+```yaml
+# .kworum/config.yml
+exports:
+  roadmap:
+    path: vision/web/content/status.json
+    doneWhen: uat-passed      # until production deploys are tracked
+```
 
 | status.json | Source |
 |---|---|
-| `phases[]` entry | Initiative issue: `id` from its `phase:<id>` label, plus title, summary, and `closed` = the closing PR once every sub-issue is done |
-| `items[]` entry | Sub-issue: `id` = issue slug, plus title and `phase`; `requirements` = its requirement references |
-| `state` | `intake`/`ready`/`design` → `planned`; `development`/`review`/`testing`/`uat` → `in-progress`; `released` → `done` (until production deploys are tracked, a UAT pass counts as `done`) |
-| `pr` | The merged PR that closes the issue |
+| link | A work item's reference `roadmap:<item id>` (e.g. `roadmap:reminders`); the Phase 10 initiative's `roadmap-phase:10` |
+| `items[].state` | From the linked work items: none started → `planned`; all done (UAT passed) → `done`; otherwise `in-progress` |
+| `items[].pr` | Once done: the latest merged pull request that closed one of them |
+| `phases[].closed` | Once the initiative is released and every item in the phase is done: the last of those pull requests |
+| `updated` | Today, when anything changed |
 
-Items from phases planned before the SDLC are kept from the last hand-edited version (frozen as
-a legacy input to the exporter). Phases planned through the SDLC, starting with Phase 10, come
-from issues.
+Nothing else in the file is touched, and nothing that no work item links to, so phases planned
+before the SDLC stay as they are. `kworum export roadmap` runs in CI on issue and pull request
+events and proposes the change in a pull request (nothing is pushed to `main`).
 
 ## 6. Onboarding steps
 

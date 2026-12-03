@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createBacklogFromFile, createRuntime } from "@kworum-sdlc/runtime";
+import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook } from "@kworum-sdlc/runtime";
 
 function repoWith(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "sdlc-rt-"));
@@ -100,5 +100,68 @@ describe("planning an initiative locally (memory backend)", () => {
 
     const again = await createBacklogFromFile(rt, plan);
     expect(again.items.map((i) => i.action)).toEqual(["skip-existing"]);
+  });
+});
+
+describe("the Claude Code gate-guard hook", () => {
+  const bash = (command: string, cwd: string) => ({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd });
+
+  it("denies a commit on a work item's branch until the item is accepted", async () => {
+    const root = repoWith({ ".kworum/config.yml": memoryConfig });
+    const rt = createRuntime({ cwd: root });
+    const { ref } = await rt.service.create({ type: "feature", title: "CSV export", summary: "S", acceptanceCriteria: [{ id: "AC-1", text: "Given a form, when exported, then a CSV downloads." }] });
+    await rt.service.transition(ref, "mark-ready");
+    const deps = { runtime: () => rt, branchOf: () => `feature/issue-${ref.id}-csv-export` };
+
+    const denied = await preToolUseHook(bash('git commit -m "start"', root), deps);
+    expect(denied?.hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "deny" });
+    expect(denied?.hookSpecificOutput.permissionDecisionReason).toMatch(/^Kworum SDLC: .* is in ready/);
+
+    await rt.service.transition(ref, "accept");
+    expect(await preToolUseHook(bash('git commit -m "start"', root), deps)).toBeNull();
+  });
+
+  it("lets everything through outside an SDLC repository, and for other tools", async () => {
+    const plain = repoWith({ "README.md": "" });
+    expect(await preToolUseHook(bash("git push origin HEAD:main", plain), { branchOf: () => "main" })).toBeNull();
+    const root = repoWith({ ".kworum/config.yml": memoryConfig });
+    expect(await preToolUseHook({ tool_name: "Edit", tool_input: { file_path: "x" }, cwd: root })).toBeNull();
+    expect(await preToolUseHook("not an event")).toBeNull();
+  });
+
+  it("denies pushing to the default branch", async () => {
+    const root = repoWith({ ".kworum/config.yml": memoryConfig });
+    const out = await preToolUseHook(bash("git push", root), { branchOf: () => "main" });
+    expect(out?.hookSpecificOutput.permissionDecisionReason).toContain("Never push to main");
+    // Claude Code on Windows runs shell commands through its PowerShell tool.
+    const ps = await preToolUseHook({ tool_name: "PowerShell", tool_input: { command: "git add -A; git push" }, cwd: root }, { branchOf: () => "main" });
+    expect(ps?.hookSpecificOutput.permissionDecision).toBe("deny");
+  });
+});
+
+describe("roadmap export to the configured file", () => {
+  it("updates the file from work items that reference it, and --check reports without writing", async () => {
+    const roadmap = `{\n  "updated": "2026-01-01",\n  "phases": [\n    {\n      "id": "10",\n      "closed": null\n    }\n  ],\n  "items": [\n    {\n      "id": "reminders",\n      "phase": "10",\n      "state": "planned",\n      "pr": null\n    }\n  ]\n}\n`;
+    const root = repoWith({
+      ".kworum/config.yml": `${memoryConfig}exports:\n  roadmap: { path: web/status.json }\n`,
+      "web/status.json": roadmap,
+    });
+    const rt = createRuntime({ cwd: root });
+    const { ref } = await rt.service.create({ type: "feature", title: "Reminders", summary: "S", references: ["roadmap:reminders"], acceptanceCriteria: [{ id: "AC-1", text: "Given progress, when 24h remain, then one reminder is sent." }] });
+    await rt.service.transition(ref, "mark-ready");
+    await rt.service.transition(ref, "accept");
+
+    const check = await exportRoadmapFile(rt, { check: true, today: "2026-12-03" });
+    expect(check).toMatchObject({ changed: true, changes: ["item reminders: planned → in-progress"] });
+    expect(readFileSync(join(root, "web/status.json"), "utf8")).toBe(roadmap);
+
+    await exportRoadmapFile(rt, { today: "2026-12-03" });
+    const written = JSON.parse(readFileSync(join(root, "web/status.json"), "utf8"));
+    expect(written).toMatchObject({ updated: "2026-12-03", items: [{ id: "reminders", state: "in-progress" }] });
+  });
+
+  it("explains a missing configuration", async () => {
+    const rt = createRuntime({ cwd: repoWith({ ".kworum/config.yml": memoryConfig }) });
+    await expect(exportRoadmapFile(rt)).rejects.toThrow(/exports\.roadmap/);
   });
 });
