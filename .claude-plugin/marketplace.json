@@ -1,11 +1,17 @@
 {
   "name": "kworum-sdlc",
-  "owner": { "name": "Kworum SDLC maintainers" },
+  "owner": {
+    "name": "Kworum SDLC maintainers"
+  },
   "plugins": [
     {
       "name": "kworum",
       "source": "./",
-      "description": "Agentic SDLC: AI skills that move work from idea to release through enforced gates."
+      "description": "Agentic SDLC: AI skills that move work from idea to release through enforced gates.",
+      "author": {
+        "name": "Kworum SDLC maintainers"
+      }
     }
-  ]
+  ],
+  "description": "Kworum SDLC: an agentic software delivery lifecycle for Claude Code."
 }

@@ -188,6 +188,12 @@ export function trackerConformance(
       const env = await setup();
       const ref: WorkItemRef = await make(env, "comment");
       await expect(env.tracker.comment(ref, "**SDLC** conformance comment")).resolves.toBeUndefined();
+      await env.tracker.comment(ref, "second");
+      const me = await env.tracker.currentUser();
+      const all = await env.tracker.comments(ref);
+      expect(all.map((c) => c.body)).toEqual(["**SDLC** conformance comment", "second"]);
+      expect(all[1]!.author?.login.toLowerCase()).toBe(me.login.toLowerCase());
+      expect((await env.tracker.comments(ref, { limit: 1 })).map((c) => c.body)).toEqual(["second"]);
     });
   });
 }

@@ -14,7 +14,9 @@ directly: the tools already translate the backend into SDLC terms.
 2. Report, in this order:
    - title, type, **state** and **gate**, owner (or "unassigned: waiting in a queue"), flags;
    - acceptance criteria verbatim (or the Definition of Done for tasks);
-   - links (parent, blocked-by) and references.
+   - links (parent, blocked-by) and references;
+   - for an initiative, the items under it: `kworum_query_work_items` with `parent: <ref>`,
+     counted by state, and listed (ref, state, owner, title) if there are no more than 15.
 3. List the transitions the user **can** perform now. For the ones they cannot, give the
    reasons exactly as the tool returned them. If nothing is open to them, say who owns the next
    step.

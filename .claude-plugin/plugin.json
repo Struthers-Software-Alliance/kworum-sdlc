@@ -2,5 +2,17 @@
   "name": "kworum",
   "version": "0.1.0",
   "description": "Kworum SDLC: AI skills that move work from idea to release through enforced gates, on GitHub (Azure DevOps planned).",
-  "keywords": ["kworum", "sdlc", "workflow", "github", "issues", "gates", "agile"]
+  "keywords": [
+    "kworum",
+    "sdlc",
+    "workflow",
+    "github",
+    "issues",
+    "gates",
+    "agile"
+  ],
+  "author": {
+    "name": "Kworum SDLC maintainers"
+  },
+  "homepage": "https://github.com/Struthers-Software-Alliance/kworum-sdlc"
 }

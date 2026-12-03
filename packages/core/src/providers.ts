@@ -8,6 +8,7 @@ import type {
   SdlcEvent,
   State,
   WorkItem,
+  WorkItemComment,
   WorkItemDraft,
   WorkItemPatch,
   WorkItemQuery,
@@ -40,6 +41,8 @@ export interface TrackerProvider {
   /** Set the single owner (null = unassigned). */
   assign(ref: WorkItemRef, person: Person | null): Promise<void>;
   comment(ref: WorkItemRef, markdown: string): Promise<void>;
+  /** Comments, oldest first; with `limit`, only the most recent ones. */
+  comments(ref: WorkItemRef, opts?: { limit?: number }): Promise<WorkItemComment[]>;
   /** Add a link from `from` to `to`. The provider also records the inverse where the backend has one. */
   link(from: WorkItemRef, kind: LinkKind, to: WorkItemRef): Promise<void>;
   /** State/owner/flag history, oldest first, in the order changes were made. Strongly consistent. */
@@ -95,9 +98,16 @@ export interface RepoProvider {
     body: string;
     closes: WorkItemRef[];
     draft?: boolean;
+    /** Logins asked to review (e.g. the architect for an architecture proposal). */
+    reviewers?: string[];
   }): Promise<PullRequestRef>;
   pullRequest(ref: PullRequestRef): Promise<PullRequestInfo>;
   /** Pull requests that reference or close the work item. */
   pullRequestsFor(item: WorkItemRef): Promise<PullRequestInfo[]>;
   deployments(q: { environment: string; limit?: number }): Promise<Deployment[]>;
+  /**
+   * A file's content on the default branch, or null if it is not there. Stage documents count
+   * as approved once they are merged, so gates read them here rather than from a working tree.
+   */
+  readFile(path: string): Promise<string | null>;
 }

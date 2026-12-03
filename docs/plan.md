@@ -145,6 +145,15 @@ intake ──► ready ──► [design] ──► development ──► review
 | uat → (defect) | product-owner | As for test fail |
 | task: create → development | engineer | DoD checklist present (tasks skip PO review, and skip testing unless flagged) |
 
+Initiatives have their own transitions ([ADR-003](decisions/ADR-003-initiative-planning-gates.md)).
+Each stage document counts once it is merged on the default branch and complete:
+
+```
+intake ──summary-complete──► design ──approve-architecture──► development ──complete──► released
+  ▲                            │      (features under it may now be accepted)
+  └──── revise-summary ────────┘
+```
+
 `config/gates.yml` is the single source of this table, read by the core, the CLI in CI, and
 the exporters.
 
@@ -171,7 +180,7 @@ The live runs found real GitHub behaviors, now handled and recorded in
 [ADR-002](decisions/ADR-002-github-representation.md). **Still to do:** load the plugin in
 Claude Code.
 
-### Phase 1: Onboard formful and plan Phase 10 (≈2–3 weeks)
+### Phase 1: Onboard formful and plan Phase 10 (≈2–3 weeks): tooling built 2026-12-03
 - Onboard formful with `kworum adopt` (this replaces the planned `onboard-repo` skill). Still to add: the GitHub teams mapping and the SDLC workflows (Phase 4).
 - `plan-initiative`: interview, blockers, nine-section Initiative Summary, and the initiative issue. Brownfield input: the existing spec, requirements and architecture docs.
 - `propose-architecture` (brownfield mode): an **addendum** to the repo's existing architecture, with new decisions only. Architect approval by PR review.
@@ -180,6 +189,15 @@ Claude Code.
 
 **Exit:** formful Phase 10 exists as an approved Initiative Summary, an approved architecture
 addendum, and a reviewed set of sub-issues in `ready`.
+
+**Built:**
+- **Skills:** `plan-initiative`, `propose-architecture` (brownfield addendum or full proposal, with live version checks), `derive-backlog`, `create-backlog` and `create-work-item`, plus the `quality-validator` subagent.
+- **Gates:** initiative transitions gated by merged stage documents (`document:<type>`), `parent-started` on `accept`, and `children-done` ([ADR-003](decisions/ADR-003-initiative-planning-gates.md)).
+- **Backlog plan files** (`.kworum/plans/`, which `init` and `adopt` keep out of git), with all-or-nothing validation, dependency-ordered creation and resumable runs. Available as `kworum_create_backlog` and `kworum backlog`.
+- **New tools:** `kworum_review_criteria`, `kworum_open_pull_request` (reviewers by login or role) and `kworum_comments`.
+- **Providers:** `RepoProvider.readFile`, which reads the default branch, and `TrackerProvider.comments`. Both are verified live on GitHub.
+
+**Remaining:** run it on formful with the team: `kworum adopt` → merge → Simon runs `/plan-initiative` for Phase 10 → architecture addendum → backlog. Also, load the plugin in Claude Code for the first time.
 
 ### Phase 2: Daily loop on Phase 10 (≈3 weeks)
 - `review-queue --dev`: accept or reject.
@@ -271,8 +289,9 @@ tests** → Simon UATs.
 ## 10. Remaining open questions
 
 **Product**
-1. **Name.** Decided: Kworum SDLC (D16). Still to do: claim the `kworum-sdlc` GitHub org and the `@kworum-sdlc` npm org, and run a trademark search before publishing.
-2. **License and visibility.** Open source (MIT/Apache-2.0), source-available, or private for now? Where will the repository live?
+1. **Name.** Decided: Kworum SDLC (D16). The `@kworum-sdlc` npm org is claimed. Still to do: a trademark search before publishing.
+2. **License and visibility.** For now: **private, and not published to npm** (decided 2026-12-03). The source lives in the private repo `Struthers-Software-Alliance/kworum-sdlc`; the packages keep `"private": true`; teams install from the repository. Still open: the license (open source, source-available or proprietary) for when it is published. Free npm orgs publish public packages only.
+5. **Where backlog plan files live.** Claude Code treats `.kworum/` as a sensitive location, so each edit to `.kworum/plans/*.md` needs explicit approval (found in the first plugin run, 2026-12-03). Options: (a) keep them there and accept the prompt; (b) move them to `docs/sdlc/<initiative>/backlog-plan.md` and commit them, so the plan is reviewed in a pull request like the other stage documents.
 
 **Pilot** (see [pilot-formful.md](pilot-formful.md))
 
@@ -281,6 +300,6 @@ tests** → Simon UATs.
 
 ## 11. Immediate next steps
 
-1. Load the plugin in Claude Code (`claude --plugin-dir <path-to-kworum-sdlc>`) to try `kworum-status`.
-2. Phase 1: `create-work-item` with the `quality-validator`, then `plan-initiative`, `propose-architecture` (brownfield) and `derive-/create-backlog`.
-3. In the pilot: `git pull`, run `kworum adopt`, merge its pull request, then plan Phase 10 ([pilot-formful.md §4](pilot-formful.md#4-first-initiative-phase-10)).
+1. Load the plugin in Claude Code (`claude --plugin-dir <path-to-kworum-sdlc>`). Try `/kworum-status`, then a dry run of the planning skills on the sandbox repository.
+2. In the pilot: `git pull`, run `kworum adopt`, and merge its pull request. Then Simon plans Phase 10 with `/plan-initiative` ([pilot-formful.md §4](pilot-formful.md#4-first-initiative-phase-10)).
+3. Phase 2: the daily loop (`review-queue`, `dev-work`, `dev-complete`, `pr-review`) and the `status.json` exporter.

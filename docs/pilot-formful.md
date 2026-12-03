@@ -69,9 +69,9 @@ no implementation guide yet, so it starts cleanly under the SDLC.
 - Done when an evaluation round issues one form about each of five people, reminds the slow ones, and reports each person's scores.
 
 **Flow:**
-1. Simon (PO) runs `plan-initiative`, with the plan section, the requirements, the spec and `Architecture.md` as inputs. Output: `docs/sdlc/phase-10/initiative-summary.md` plus the initiative issue.
-2. Dan runs `propose-architecture` in brownfield mode. Output: an architecture addendum with new decisions (e.g. how rounds are scheduled on `pg-boss`, how reminders are sent). Simon approves it by PR review.
-3. Simon runs `derive-backlog` and reviews the plan file; `create-backlog` then creates the sub-issues in `ready`.
+1. Simon (PO) runs `plan-initiative`, with the plan section, the requirements, the spec and `Architecture.md` as inputs. Output: `docs/sdlc/phase-10/initiative-summary.md` in a pull request, plus the initiative issue. Once Dan has reviewed it and it is merged, Simon runs `plan-initiative` again to complete the summary (`summary-complete`). This hands the initiative to the architect.
+2. Dan runs `propose-architecture` in brownfield mode. Output: an architecture addendum with new decisions (e.g. how rounds are scheduled on `pg-boss`, how reminders are sent). Simon, as architect, reviews and merges it, then runs `propose-architecture` again to approve it (`approve-architecture`). Until then no Phase 10 feature can be accepted.
+3. Simon runs `derive-backlog` (this can start as soon as the summary is complete, in parallel with step 2) and reviews the plan file. `create-backlog` then creates the sub-issues in `ready`.
 4. Dan and Simon accept and build the items. Benjamin tests them, and Simon does UAT.
 
 ## 5. `status.json`: generated from issues (decided)
@@ -94,7 +94,13 @@ from issues.
 
 1. `git pull` (the local checkout is behind `origin/main`).
 2. Create the GitHub teams (or list logins in config).
-3. Run `onboard-repo` on a branch. It writes `.kworum/config.yml` and `.claude/testing.md` (`bun test`; `cd vision/web && bun run build` when `parse.js`/`doc.js`/`form.js`/`test-docs/` change; `test:a11y`, `test:e2e`, `test:bundles`), creates the labels, installs the workflows, adds a `pull_request` trigger to `ci.yml`, and updates `CLAUDE.md` / the guide README to point process at the SDLC.
+3. Run `kworum adopt` (dry run first). On the `kworum/adopt` branch, it writes:
+   - `.kworum/config.yml`;
+   - `.claude/testing.md` (`bun test`; `cd vision/web && bun run build` when `parse.js`/`doc.js`/`form.js`/`test-docs/` change; `test:a11y`, `test:e2e`, `test:bundles`);
+   - the SDLC section of `CLAUDE.md`;
+   - `docs/sdlc/README.md`.
+
+   It then opens a pull request, creates the labels and, if asked, the Phase 10 initiative issue. Still by hand: add a `pull_request` trigger to `ci.yml` (adopt reports that it is missing). The SDLC workflows arrive in Phase 4.
 4. Re-triage the open issues #140 and #152 through `create-work-item`, closing the originals with links.
 5. Plan Phase 10 (§4), then run the daily loop on it.
 

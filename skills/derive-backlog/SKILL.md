@@ -1,0 +1,73 @@
+---
+name: derive-backlog
+description: Product owner. Break an initiative's merged Initiative Summary into a backlog plan of features (and known bugs) with Given/When/Then acceptance criteria, checked by the quality-validator, as a file for people to review before anything is created. Use when the user wants to break an initiative or phase down into work items, stories or a backlog.
+---
+
+# Derive an initiative's backlog
+
+This skill writes a **plan file** and stops. Nothing is created in the tracker until a person has
+reviewed and edited the plan, and then run `/create-backlog`. The plan's format is in
+[format.md](format.md).
+
+Use only the `kworum_*` tools for work items. Obey the repository's `CLAUDE.md`.
+
+## 0. Preconditions
+
+1. `kworum_whoami`. The user needs the **product-owner** role.
+2. Find the initiative (`kworum_query_work_items` with `types: ["initiative"]`, then
+   `kworum_get_work_item`). It must be in **`design`** or **`development`**. In `intake`, the
+   summary is not complete: point to `/plan-initiative` and stop.
+3. Pull the default branch. Read `initiative-summary.md` from the item's `docs/sdlc/<slug>/`
+   folder, and `architecture-proposal.md` there if it exists.
+4. `kworum_query_work_items` with `parent: <ref>`: the items already under the initiative. Do not
+   plan them again.
+
+## 1. Slice the capabilities
+
+For each capability (C1…) in the summary:
+
+- Plan **features** as vertical slices: something a tester can verify on its own and a user would
+  notice, small enough to build in a few days. Split by workflow step, role, or rule, not by
+  technical layer.
+- Title each item as the outcome ("Respondent gets a reminder before progress expires"), not the
+  work ("Reminder service").
+- Add a **bug** only for a known defect in existing behaviour the initiative touches.
+- Leave engineering **tasks** to the engineers. They need the engineer role to create and a
+  Definition of Done; mention any you foresee in the plan's notes instead.
+- Use `Blocked by` only for real ordering, where B cannot be built or tested before A exists.
+- Set `Priority` when the summary or the user gives a reason; otherwise leave it out (normal).
+
+## 2. Write acceptance criteria
+
+For each feature, write criteria in **Given / when / then** form, one behaviour each, with
+concrete values. Cover the main path, then the error, permission and empty or boundary paths that
+matter. Never invent a rule: unknown values become a question for the product owner, listed under
+`## Questions for the product owner` at the end of the plan.
+
+`References:` on each item names the capability anchor in the summary
+(`docs/sdlc/<slug>/initiative-summary.md#capabilities`), plus the requirement ids it satisfies.
+
+## 3. Write the plan file
+
+Write `.kworum/plans/<slug>-backlog.md` in the [format](format.md), with
+`Initiative: <ref>` at the top. This folder is not committed: the work items will be the record.
+
+## 4. Check it
+
+1. `kworum_review_criteria` for each item's criteria. Fix every mechanical finding (shape, vague
+   words, ambiguity, duplicates).
+2. Run the **quality-validator** subagent on the plan file, giving it the summary's path. Apply
+   its `revise` rewrites. Keep its `question` verdicts and coverage gaps for the product owner.
+3. `kworum_create_backlog` with the file's `path` and `dryRun: true`. Fix every error until it is
+   clean. Warnings may stay if you can say why.
+
+## 5. Hand over for review
+
+Report:
+
+- the plan's path, with a table of items (id, type, title, criteria count, blocked by);
+- coverage: each capability and the items that serve it, with uncovered capabilities in bold;
+- the questions only the product owner can answer;
+- the next step: "Review and edit the plan file, then run `/create-backlog`."
+
+Stop. Do not create anything.

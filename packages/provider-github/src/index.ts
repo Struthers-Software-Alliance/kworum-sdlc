@@ -19,6 +19,7 @@ import type {
   State,
   TrackerProvider,
   WorkItem,
+  WorkItemComment,
   WorkItemDraft,
   WorkItemPatch,
   WorkItemQuery,
@@ -92,6 +93,8 @@ export function createOctokit(token?: string): Octokit {
   });
   return gh;
 }
+
+const sameLoginText = (a: string, b?: string | null) => !!b && a.toLowerCase() === b.toLowerCase();
 
 export class GitHubProvider implements TrackerProvider, RepoProvider {
   readonly backend = "github" as const;
@@ -258,6 +261,12 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
     await this.gh.issues.createComment({ ...this.base, issue_number: Number(ref.id), body: markdown });
   }
 
+  async comments(ref: WorkItemRef, opts: { limit?: number } = {}): Promise<WorkItemComment[]> {
+    const list = await this.gh.paginate(this.gh.issues.listComments, { ...this.base, issue_number: Number(ref.id), per_page: 100 });
+    const all = list.map((c) => ({ author: c.user ? toPerson(c.user) : null, body: c.body ?? "", at: c.created_at }));
+    return opts.limit ? all.slice(-opts.limit) : all;
+  }
+
   async link(from: WorkItemRef, kind: LinkKind, to: WorkItemRef): Promise<void> {
     await this.addBodyLink(from, kind, to);
     const inverse = INVERSE[kind];
@@ -332,6 +341,7 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
     body: string;
     closes: WorkItemRef[];
     draft?: boolean;
+    reviewers?: string[];
   }): Promise<PullRequestRef> {
     const already = new Set(closingRefs(pr.body, this.owner, this.repo).map(String));
     const closing = pr.closes.filter((r) => !already.has(r.id)).map((r) => `Closes #${r.id}`);
@@ -344,6 +354,15 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
       body,
       draft: pr.draft ?? false,
     });
+    const reviewers = (pr.reviewers ?? []).map((r) => r.replace(/^@/, "")).filter((r) => !sameLoginText(r, data.user?.login));
+    if (reviewers.length) {
+      try {
+        await this.gh.pulls.requestReviewers({ ...this.base, pull_number: data.number, reviewers });
+      } catch (e) {
+        // 422: a reviewer is not a collaborator. The pull request is still useful; reviewers can be added by hand.
+        if ((e as { status?: number }).status !== 422) throw e;
+      }
+    }
     return { backend: "github", id: String(data.number), display: `#${data.number}`, url: data.html_url };
   }
 
@@ -384,6 +403,17 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
     const out: PullRequestInfo[] = [];
     for (const n of numbers) out.push(await this.pullRequest({ backend: "github", id: String(n), display: `#${n}` }));
     return out;
+  }
+
+  async readFile(path: string): Promise<string | null> {
+    try {
+      const { data } = await this.gh.repos.getContent({ ...this.base, path: path.replace(/^\.?\//, ""), ref: this.defaultBranch });
+      if (Array.isArray(data) || data.type !== "file" || !("content" in data)) return null;
+      return Buffer.from(data.content, (data.encoding as BufferEncoding) || "base64").toString("utf8");
+    } catch (e) {
+      if ((e as { status?: number }).status === 404) return null;
+      throw e;
+    }
   }
 
   async deployments(q: { environment: string; limit?: number }): Promise<Deployment[]> {

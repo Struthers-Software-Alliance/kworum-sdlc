@@ -16,6 +16,11 @@
 #   comment-required       the transition must carry a comment (e.g. rejection feedback)
 #   has-linked-pr          an open or merged pull request references the item
 #   flag:<flag>            the item carries <flag>
+#   document:<type>        the item's stage document (found through its references: a path ending
+#                          in <type>.md, or a folder holding it) is merged on the default branch and
+#                          has every section config/documents.yml requires. Merging is the review.
+#   parent-started         if the parent is an initiative, its architecture is approved
+#   children-done          every child item is released or cancelled
 #
 # selfApproval: compare the actor with whoever last moved the item into `against`.
 #   policy block -> refuse; warn -> allow, record a warning in the audit comment.
@@ -43,11 +48,50 @@ creation:
   task:       { initial: development, roles: [engineer], requires: [criteria-or-dod], owner: actor }
 
 transitions:
+  # ---------------------------------------------------------------- initiatives
+  # intake (Initiative Summary) -> design (architecture) -> development (delivery) -> released
+
+  - name: summary-complete
+    from: [intake]
+    to: design
+    roles: [product-owner]
+    types: [initiative]
+    requires: [document:initiative-summary]
+    removeFlags: [needs-clarification]
+    owner: role:architect
+
+  - name: revise-summary
+    from: [design]
+    to: intake
+    roles: [architect, engineer]
+    types: [initiative]
+    requires: [comment-required]
+    addFlags: [needs-clarification]
+    owner: actorOf:design
+
+  - name: approve-architecture
+    from: [design]
+    to: development
+    roles: [architect]
+    types: [initiative]
+    requires: [document:architecture-proposal]
+    owner: actorOf:design
+
+  - name: complete
+    from: [development]
+    to: released
+    roles: [product-owner]
+    types: [initiative]
+    requires: [children-done]
+    owner: none
+
+  # ---------------------------------------------------------------- work items
+
   - name: mark-ready
     from: [intake]
     to: ready
     roles: [product-owner]
-    types: [initiative, feature, bug]
+    types: [feature, bug]
     requires: [criteria-or-dod]
     removeFlags: [needs-clarification]
     owner: none
@@ -63,6 +107,7 @@ transitions:
     from: [design]
     to: ready
     roles: [designer, product-owner]
+    types: [feature, bug]
     owner: none
 
   - name: accept
@@ -70,7 +115,7 @@ transitions:
     to: development
     roles: [engineer]
     types: [feature, bug]
-    requires: [criteria-or-dod, no-needs-clarification, dependencies-ready]
+    requires: [criteria-or-dod, no-needs-clarification, dependencies-ready, parent-started]
     owner: actor
     selfApproval: { against: ready, policy: warn }
 
@@ -78,6 +123,7 @@ transitions:
     from: [ready, design, development, testing]
     to: intake
     roles: [engineer, tester]
+    types: [feature, bug, defect, task]
     requires: [comment-required]
     addFlags: [needs-clarification]
     owner: actorOf:ready
@@ -86,6 +132,7 @@ transitions:
     from: [development]
     to: review
     roles: [engineer]
+    types: [feature, bug, defect, task]
     requires: [has-linked-pr, not-blocked]
     owner: keep
 
@@ -93,6 +140,7 @@ transitions:
     from: [review]
     to: development
     roles: [engineer]
+    types: [feature, bug, defect, task]
     owner: keep
 
   - name: merge
@@ -114,6 +162,7 @@ transitions:
     from: [testing]
     to: uat
     roles: [tester]
+    types: [feature, bug, defect]
     requires: [not-blocked]
     owner: actorOf:ready
     selfApproval: { against: development, policy: warn }
@@ -122,6 +171,7 @@ transitions:
     from: [uat]
     to: uat
     roles: [product-owner]
+    types: [feature, bug, defect, task]
     requires: [not-blocked]
     addFlags: [uat-passed]
     owner: none

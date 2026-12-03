@@ -1,4 +1,6 @@
 /** Named preconditions referenced from gates.yml `requires:` lists. */
+import type { DocumentSchemas } from "./config.js";
+import { documentPath, lintDocument } from "./documents.js";
 import type { PullRequestInfo, State, WorkItem, WorkItemRef } from "./types.js";
 import { FLAGS } from "./types.js";
 
@@ -6,6 +8,11 @@ export interface CheckContext {
   comment?: string;
   getItem(ref: WorkItemRef): Promise<WorkItem>;
   pullRequestsFor?(ref: WorkItemRef): Promise<PullRequestInfo[]>;
+  /** Children of an item (items whose parent it is). */
+  childrenOf?(ref: WorkItemRef): Promise<WorkItem[]>;
+  /** A file on the default branch (merged, so reviewed), or null. */
+  readFile?(path: string): Promise<string | null>;
+  documents?: DocumentSchemas;
 }
 
 /** Returns null when the check passes, otherwise a reason a person can act on. */
@@ -18,6 +25,7 @@ export interface DraftLike {
   definitionOfDone: WorkItem["definitionOfDone"];
   flags: WorkItem["flags"];
   links: WorkItem["links"];
+  references?: WorkItem["references"];
   ref?: WorkItemRef;
 }
 
@@ -69,11 +77,61 @@ const CHECKS: Record<string, Check> = {
 
   "has-parent": async (item) =>
     item.links.some((l) => l.kind === "parent") ? null : "A parent item link is required.",
+
+  // Work under an initiative starts only once the initiative's architecture is approved.
+  "parent-started": async (item, ctx) => {
+    const link = item.links.find((l) => l.kind === "parent");
+    if (!link) return null;
+    const parent = await ctx.getItem(link.ref);
+    if (parent.type !== "initiative" || PARENT_STARTED.has(parent.state)) return null;
+    const why =
+      parent.state === "intake"
+        ? "its Initiative Summary is not complete yet (summary-complete)"
+        : parent.state === "design"
+          ? "its architecture is not approved yet (approve-architecture)"
+          : `it is ${parent.state}`;
+    return `The parent initiative ${parent.ref.display} has not started delivery: ${why}.`;
+  },
+
+  "children-done": async (item, ctx) => {
+    if (!item.ref) return "The item has no reference yet.";
+    if (!ctx.childrenOf) return "Cannot list the item's children.";
+    const children = await ctx.childrenOf(item.ref);
+    if (!children.length) return "There are no work items under this initiative.";
+    const open = children.filter((c) => c.state !== "released" && c.state !== "cancelled");
+    return open.length
+      ? `${open.length} work item(s) are not released or cancelled: ${open.slice(0, 10).map((c) => `${c.ref.display} (${c.state})`).join(", ")}${open.length > 10 ? ", …" : ""}.`
+      : null;
+  },
 };
+
+/** Initiative states in which work under it may be accepted. */
+const PARENT_STARTED: ReadonlySet<State> = new Set(["development", "review", "testing", "uat", "released"]);
+
+/** `document:<type>`: the stage document is merged on the default branch and complete. */
+function documentCheck(type: string): Check {
+  return async (item, ctx) => {
+    const title = ctx.documents?.[type]?.title ?? type;
+    const path = documentPath(item.references ?? [], type);
+    if (!path) {
+      return `No ${title} is linked: add the document's path, or the folder that holds ${type}.md, to the item's references.`;
+    }
+    if (!ctx.readFile) return `Cannot read ${path}: no repository provider is configured.`;
+    const text = await ctx.readFile(path);
+    if (text === null) {
+      return `The ${title} (${path}) is not on the default branch yet: merge its pull request first (that review is its approval).`;
+    }
+    if (!ctx.documents) return null;
+    const lint = lintDocument(text, type, ctx.documents);
+    return lint.ok ? null : `The ${title} (${path}) is incomplete: ${lint.errors.join(" ")}`;
+  };
+}
 
 export function getCheck(name: string): Check {
   const known = CHECKS[name];
   if (known) return known;
+  const doc = /^document:([a-z0-9-]+)$/.exec(name)?.[1];
+  if (doc) return documentCheck(doc);
   const flag = /^flag:(.+)$/.exec(name)?.[1];
   if (flag && (FLAGS as readonly string[]).includes(flag)) {
     return async (item) => (item.flags.includes(flag as never) ? null : `The item must carry the ${flag} flag.`);
@@ -82,5 +140,5 @@ export function getCheck(name: string): Check {
 }
 
 export function knownChecks(): string[] {
-  return [...Object.keys(CHECKS), "flag:<flag>"];
+  return [...Object.keys(CHECKS), "flag:<flag>", "document:<type>"];
 }

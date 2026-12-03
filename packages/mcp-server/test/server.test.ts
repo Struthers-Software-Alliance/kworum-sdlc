@@ -1,4 +1,7 @@
 /** The MCP server over an in-memory transport, as a skill would use it. */
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -42,13 +45,17 @@ describe("kworum MCP server", () => {
       "kworum_branch_name",
       "kworum_check_transition",
       "kworum_comment",
+      "kworum_comments",
+      "kworum_create_backlog",
       "kworum_create_work_item",
       "kworum_gate_rules",
       "kworum_get_work_item",
       "kworum_history",
       "kworum_link",
       "kworum_lint_document",
+      "kworum_open_pull_request",
       "kworum_query_work_items",
+      "kworum_review_criteria",
       "kworum_transition",
       "kworum_update_work_item",
       "kworum_whoami",
@@ -100,5 +107,36 @@ describe("kworum MCP server", () => {
     const r = await call("kworum_lint_document", { type: "foundation-plan", markdown: "## Summary\n\nx\n" });
     expect(r.data.ok).toBe(false);
     expect(r.data.errors).toHaveLength(3);
+  });
+it("reviews acceptance criteria mechanically", async () => {
+    const { call } = await connect();
+    const r = await call("kworum_review_criteria", { criteria: ["Given a form, when saved, then it is listed.", "It should be fast."] });
+    expect(r.data.ok).toBe(false);
+    expect(r.data.findings.map((f: { criterion: string }) => f.criterion)).toEqual(["AC-2", "AC-2"]);
+  });
+
+  it("opens a pull request with reviewers resolved from roles, never the author", async () => {
+    const { call, mem } = await connect();
+    await mem.createBranch("docs/summary");
+    const r = await call("kworum_open_pull_request", { branch: "docs/summary", title: "Initiative Summary", body: "Review please.", reviewerRoles: ["engineer"] });
+    expect(r.isError).toBe(false);
+    expect(r.data.reviewers).toEqual(["bob"]);
+    expect(mem.reviewersOf({ backend: "memory", id: "1", display: "!1" })).toEqual(["bob"]);
+  });
+
+  it("creates a backlog from a plan file, dry run first", async () => {
+    const { call, mem } = await connect();
+    const init = await call("kworum_create_work_item", { type: "initiative", title: "Reminders", summary: "S", references: ["docs/sdlc/r/"] });
+    mem.setFile("docs/sdlc/r/initiative-summary.md", ["Overview", "Glossary", "User Roles and Workflows", "Capabilities", "Integrations", "Business Constraints", "Scope and Boundaries", "Blockers", "Next Steps"].map((x) => "## " + x + "\n\nNone identified.\n").join("\n"));
+    expect((await call("kworum_transition", { ref: init.data.created.ref, transition: "summary-complete" })).isError).toBe(false);
+
+    const dir = mkdtempSync(join(tmpdir(), "kworum-mcp-"));
+    const file = join(dir, "backlog.md");
+    writeFileSync(file, "Initiative: " + init.data.created.ref + "\n\n## F1: Send a reminder\nType: feature\n\nOne reminder.\n\n### Acceptance criteria\n- Given progress, when 24h remain, then one reminder is sent.\n");
+    const dry = await call("kworum_create_backlog", { path: file, dryRun: true });
+    expect(dry.data.items).toEqual([expect.objectContaining({ id: "F1", action: "create" })]);
+    const real = await call("kworum_create_backlog", { path: file });
+    expect(real.data.items).toEqual([expect.objectContaining({ id: "F1", action: "created", ref: "#2" })]);
+    expect(readFileSync(file, "utf8")).toContain("Work item: #2");
   });
 });

@@ -84,6 +84,12 @@ export interface WorkItem {
   updatedAt?: string;
 }
 
+export interface WorkItemComment {
+  author: Person | null;
+  body: string;
+  at: string;
+}
+
 export interface WorkItemDraft {
   type: WorkItemType;
   title: string;

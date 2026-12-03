@@ -11,15 +11,18 @@ import {
   FLAGS,
   LINK_KINDS,
   PRIORITIES,
+  ROLES,
   SdlcError,
   STATES,
   WORK_ITEM_TYPES,
   branchName,
+  reviewCriteria,
   type Criterion,
+  type Role,
   type WorkItem,
   type WorkItemLink,
 } from "@kworum-sdlc/core";
-import type { Runtime } from "@kworum-sdlc/runtime";
+import { createBacklogFromFile, type Runtime } from "@kworum-sdlc/runtime";
 
 export const SERVER_NAME = "kworum";
 export const SERVER_VERSION = "0.1.0";
@@ -327,6 +330,18 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
+    "kworum_comments",
+    {
+      title: "Read comments",
+      description: "A work item's comments, oldest first (e.g. the question behind a rejection or a revise-summary). Use limit for the most recent ones.",
+      inputSchema: { ref: RefArg, limit: z.number().int().positive().max(100).optional() },
+    },
+    run(async (rt, a: { ref: string; limit?: number }) =>
+      (await rt.service.tracker.comments(rt.service.ref(a.ref), { limit: a.limit })).map((c) => ({ author: c.author?.login ?? null, at: c.at, body: c.body })),
+    ),
+  );
+
+  server.registerTool(
     "kworum_link",
     {
       title: "Link work items",
@@ -376,6 +391,73 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
       if (!a.markdown && !a.path) throw new Error("Give markdown or path.");
       const text = a.markdown ?? readFileSync(isAbsolute(a.path!) ? a.path! : join(rt.root, a.path!), "utf8");
       return rt.service.lint(text, a.type);
+    }),
+  );
+
+  server.registerTool(
+    "kworum_review_criteria",
+    {
+      title: "Review acceptance criteria",
+      description:
+        "Mechanical review of acceptance criteria: Given/When/Then shape, vague words, ambiguity, placeholders, duplicates. Judgment (missing scenarios, testability) is the quality-validator's job.",
+      inputSchema: { criteria: CriteriaInput },
+    },
+    run((_rt, a: { criteria: z.infer<typeof CriteriaInput> }) => {
+      const findings = reviewCriteria(toCriteria(a.criteria) ?? []);
+      return { ok: findings.length === 0, findings };
+    }),
+  );
+
+  server.registerTool(
+    "kworum_create_backlog",
+    {
+      title: "Create backlog from a plan file",
+      description:
+        "Create the work items of a reviewed backlog plan file under its initiative. Validates everything first and creates nothing if any problem is found. " +
+        "Always run with dryRun first and show the result. Created items' references are written back into the file; items that already have one are skipped, so a failed run can be repeated.",
+      inputSchema: {
+        path: z.string().min(1).describe("Plan file, relative to the repository root (e.g. .kworum/plans/<initiative>-backlog.md)."),
+        dryRun: z.boolean().optional(),
+        markReady: z.boolean().optional().describe("Move created features and bugs to ready (needs the product-owner role)."),
+        initiative: RefArg.optional().describe("The parent initiative, if the file does not name one."),
+      },
+    },
+    run(async (rt, a: { path: string; dryRun?: boolean; markReady?: boolean; initiative?: string }) =>
+      createBacklogFromFile(rt, a.path, { dryRun: a.dryRun, markReady: a.markReady, initiative: a.initiative }),
+    ),
+  );
+
+  server.registerTool(
+    "kworum_open_pull_request",
+    {
+      title: "Open pull request",
+      description:
+        "Open a pull request for a pushed branch (e.g. a stage document for review). Reviewers can be logins or SDLC roles; merging the pull request is the document's approval.",
+      inputSchema: {
+        branch: z.string().min(1),
+        base: z.string().optional().describe("Target branch (default: the repository's default branch)."),
+        title: z.string().min(3),
+        body: z.string().min(1),
+        closes: z.array(RefArg).optional().describe("Work items this pull request completes."),
+        reviewers: z.array(z.string()).optional().describe("Logins to ask for review."),
+        reviewerRoles: z.array(z.enum(ROLES)).optional().describe("Ask every member of these SDLC roles (e.g. architect)."),
+      },
+    },
+    run(async (rt, a: { branch: string; base?: string; title: string; body: string; closes?: string[]; reviewers?: string[]; reviewerRoles?: Role[] }) => {
+      if (!rt.service.repo) throw new Error("No repository provider is configured.");
+      const me = (await rt.service.currentUser()).login.toLowerCase();
+      const logins = new Set((a.reviewers ?? []).map((r) => r.replace(/^@/, "")));
+      for (const role of a.reviewerRoles ?? []) for (const p of await rt.service.roles.membersOf(role)) logins.add(p.login);
+      const reviewers = [...logins].filter((l) => l.toLowerCase() !== me);
+      const pr = await rt.service.repo.openPullRequest({
+        branch: a.branch,
+        base: a.base,
+        title: a.title,
+        body: a.body,
+        closes: (a.closes ?? []).map((r) => rt.service.ref(r)),
+        reviewers,
+      });
+      return { pullRequest: pr.display, url: pr.url, reviewers };
     }),
   );
 
