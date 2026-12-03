@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { parseRepoConfig, type RepositoryInfo } from "@kworum-sdlc/core";
 import type { SetupAnswers } from "./answers.js";
-import type { RepoFacts } from "./facts.js";
+import { WORKFLOW_PATH, type RepoFacts } from "./facts.js";
 import {
   CLAUDE_SECTION_HEADING,
   initiativeSlug,
@@ -15,6 +15,7 @@ import {
   renderInitiativeReadme,
   renderPrBody,
   renderTeamReadme,
+  renderWorkflow,
   renderTesting,
 } from "./render.js";
 
@@ -135,6 +136,10 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
     else files.push({ path: "CLAUDE.md", action: "append", content: renderClaudeSection(a), note: "SDLC section appended; existing content kept" });
   }
   files.push({ path: "docs/sdlc/README.md", action: facts.has.teamReadme ? "replace" : "create", content: renderTeamReadme(a), note: "how the team works: roles, workflow, documents" });
+  if (a.backend === "github") {
+    if (!facts.has.workflow) files.push({ path: WORKFLOW_PATH, action: "create", content: renderWorkflow(), note: "CI: merged pull requests move items to testing; roadmap progress" });
+    else warnings.push(`Kept the existing ${WORKFLOW_PATH}.`);
+  }
   for (const i of inputDestinations(a)) {
     files.push({ path: i.dest, action: "copy", content: readFileSync(i.source, "utf8"), source: i.source, note: `${i.kind} input` });
   }

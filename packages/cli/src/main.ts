@@ -37,8 +37,10 @@ Automation (CI and hooks)
 
   sync [--pr <number>]                 apply what merged pull requests trigger (review → testing);
                                        without --pr, sweep every item waiting on a merge
-  export roadmap [--check]             update the roadmap file (exports.roadmap in the config);
-                                       --check: exit 1 if it is out of date, change nothing
+  export roadmap [--check] [--if-configured]
+                                       update the roadmap file (exports.roadmap in the config);
+                                       --check: exit 1 if it is out of date, change nothing;
+                                       --if-configured: do nothing (exit 0) if none is configured
   hook pre-tool-use                    Claude Code hook: the gate guard, reading the event on stdin
 
 Other
@@ -68,6 +70,7 @@ async function main(argv: string[]): Promise<number> {
       initiative: { type: "string" },
       pr: { type: "string" },
       check: { type: "boolean", default: false },
+      "if-configured": { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -191,12 +194,16 @@ async function main(argv: string[]): Promise<number> {
       return results.some((r) => r.action === "refused") ? 1 : 0;
     }
     case "export": {
-      if (args[0] !== "roadmap") throw new UsageError("Usage: kworum export roadmap [--check]");
+      if (args[0] !== "roadmap") throw new UsageError("Usage: kworum export roadmap [--check] [--if-configured]");
+      if (values["if-configured"] && !rt.config.exports?.roadmap) {
+        out("No roadmap export is configured.", { configured: false });
+        return 0;
+      }
       const r = await exportRoadmapFile(rt, { check: values.check });
       const lines = [r.changed ? `${r.path}: ${values.check ? "out of date" : "updated"}` : `${r.path}: up to date`];
       for (const c of r.changes) lines.push(`  ${c}`);
       for (const w of r.warnings) lines.push(`  warning: ${w}`);
-      out(lines.join("\n"), { ...r, text: undefined });
+      out(lines.join("\n"), { configured: true, ...r, text: undefined });
       return values.check && r.changed ? 1 : 0;
     }
     case "check": {

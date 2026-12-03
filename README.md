@@ -92,7 +92,11 @@ kworum bootstrap                           # (re)create the SDLC labels
 
 In CI: `kworum sync` moves items on when their pull requests merge, and
 `kworum export roadmap` keeps a roadmap file's progress up to date (see
-[ADR-004](docs/decisions/ADR-004-daily-loop-automation.md)).
+[ADR-004](docs/decisions/ADR-004-daily-loop-automation.md)). On GitHub, `kworum init` and
+`kworum adopt` add `.github/workflows/kworum.yml`, which runs both through this repository's
+action (`action.yml`) when a pull request merges, when an issue changes, and daily. The roadmap
+change is proposed in a pull request from `kworum/roadmap`; for the workflow to open it, allow
+GitHub Actions to create pull requests (repository Settings → Actions → General).
 
 The plugin also installs a **gate guard**: before Claude Code runs a shell command, it refuses
 commits to the default branch, code for an item nobody has accepted, merging pull requests, and

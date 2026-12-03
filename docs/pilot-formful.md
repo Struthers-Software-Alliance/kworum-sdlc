@@ -101,6 +101,12 @@ Nothing else in the file is touched, and nothing that no work item links to, so 
 before the SDLC stay as they are. `kworum export roadmap` runs in CI on issue and pull request
 events and proposes the change in a pull request (nothing is pushed to `main`).
 
+The workflow (`.github/workflows/kworum.yml`, added by `kworum adopt`) uses the action in the
+private kworum-sdlc repository, which allows access from the organization's repositories. One
+formful setting is needed: **Settings → Actions → General → "Allow GitHub Actions to create and
+approve pull requests"**, so the workflow can open the roadmap pull request. Without it, the
+workflow pushes `kworum/roadmap` and logs a link to open the pull request by hand.
+
 ## 6. Onboarding steps
 
 1. `git pull` (the local checkout is behind `origin/main`).

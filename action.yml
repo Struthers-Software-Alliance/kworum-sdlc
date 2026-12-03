@@ -1,0 +1,43 @@
+name: Kworum SDLC
+description: Move work items on when their pull requests merge, and keep the roadmap file's progress up to date, proposed in a pull request.
+author: Kworum SDLC maintainers
+
+inputs:
+  token:
+    description: Token for the tracker and the repository. It needs to write issues, pull requests and contents.
+    default: ${{ github.token }}
+  sync:
+    description: Apply what merged pull requests trigger (review → testing). On a merged pull_request event only that pull request; otherwise a sweep of every item waiting on a merge.
+    default: "true"
+  roadmap:
+    description: Bring the roadmap file (exports.roadmap in .kworum/config.yml) up to date and propose the change in a pull request. Does nothing if no roadmap export is configured.
+    default: "true"
+  roadmap-branch:
+    description: The branch the roadmap change is proposed from.
+    default: kworum/roadmap
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+
+    - name: Sync merged pull requests
+      if: inputs.sync == 'true'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.number || '' }}
+      run: node "$GITHUB_ACTION_PATH/bin/kworum.mjs" sync ${PR:+--pr "$PR"}
+
+    - name: Propose roadmap progress
+      if: inputs.roadmap == 'true'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        GH_TOKEN: ${{ inputs.token }}
+        ACTION_PATH: ${{ github.action_path }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        ROADMAP_BRANCH: ${{ inputs.roadmap-branch }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/roadmap-pr.sh"

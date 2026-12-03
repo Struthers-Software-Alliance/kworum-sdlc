@@ -11,7 +11,7 @@ import { parse as parseYaml } from "yaml";
 import { parseRepoConfig, type HostingProvider, type RepositoryInfo } from "@kworum-sdlc/core";
 import { MemoryProvider } from "@kworum-sdlc/provider-memory";
 import { createRuntime } from "@kworum-sdlc/runtime";
-import { ADOPT_BRANCH, SetupError, applyPlan, buildPlan, gatherFacts, suggestAnswers } from "@kworum-sdlc/setup";
+import { ADOPT_BRANCH, KWORUM_ACTION, SetupError, WORKFLOW_PATH, applyPlan, buildPlan, gatherFacts, suggestAnswers } from "@kworum-sdlc/setup";
 
 beforeAll(() => {
   Object.assign(process.env, {
@@ -89,7 +89,7 @@ describe("kworum init", () => {
     expect(result).toMatchObject({ repoUrl: "https://github.com/acme/new-app", initiative: "#1", warnings: [] });
     expect(git(remote, "log", "--format=%s", "main")).toBe("Set up the SDLC");
     expect(git(dir, "ls-files").split("\n").sort()).toEqual([
-      ".claude/testing.md", ".gitignore", ".kworum/config.yml", "CLAUDE.md", "docs/sdlc/README.md", "docs/sdlc/inputs/vision.md", "docs/sdlc/mvp/README.md",
+      ".claude/testing.md", ".github/workflows/kworum.yml", ".gitignore", ".kworum/config.yml", "CLAUDE.md", "docs/sdlc/README.md", "docs/sdlc/inputs/vision.md", "docs/sdlc/mvp/README.md",
     ]);
     expect(readFileSync(join(dir, ".gitignore"), "utf8")).toContain(".kworum/memory.json\n");
     const config = parseRepoConfig(parseYaml(readFileSync(join(dir, ".kworum/config.yml"), "utf8")));
@@ -193,7 +193,11 @@ describe("kworum adopt", () => {
       [".claude/testing.md", "create"],
       ["CLAUDE.md", "append"],
       ["docs/sdlc/README.md", "create"],
+      [".github/workflows/kworum.yml", "create"],
     ]);
+    const workflow = parseYaml(plan.files.find((f) => f.path === WORKFLOW_PATH)!.content);
+    expect(workflow.on.pull_request).toEqual({ types: ["closed"] });
+    expect(workflow.jobs.kworum.steps.map((s: { uses: string }) => s.uses)).toEqual(["actions/checkout@v4", KWORUM_ACTION]);
     expect(plan.nextSteps).toContain("Add a `pull_request` trigger to CI so validation reports can link to CI runs before merge.");
 
     const mem = new MemoryProvider({ currentUser: { login: "alice" } });
@@ -227,10 +231,12 @@ describe("kworum adopt", () => {
     expect(buildPlan(facts, suggestAnswers(facts, "adopt", { me: { login: "alice" } }), { force: true }).files[0]).toMatchObject({ path: ".kworum/config.yml", action: "replace" });
   });
 
-  it("keeps an existing testing.md and does not append the SDLC section or ignore entries twice", () => {
+  it("keeps an existing testing.md and workflow, and does not append the SDLC section or ignore entries twice", () => {
     const { dir } = existingRepo();
     mkdirSync(join(dir, ".claude"));
     writeFileSync(join(dir, ".claude/testing.md"), "# Ours\n");
+    mkdirSync(join(dir, ".github/workflows"), { recursive: true });
+    writeFileSync(join(dir, WORKFLOW_PATH), "name: ours\n");
     writeFileSync(join(dir, "CLAUDE.md"), "# Acme\n\n## SDLC\n\nAlready here.\n");
     writeFileSync(join(dir, ".gitignore"), "node_modules\r\n.kworum/plans/\r\n.kworum/memory.json\r\n");
     git(dir, "add", ".");
@@ -238,6 +244,7 @@ describe("kworum adopt", () => {
     const facts = gatherFacts(dir);
     const plan = buildPlan(facts, suggestAnswers(facts, "adopt", { me: { login: "alice" } }));
     expect(plan.files.map((f) => f.path)).toEqual([".kworum/config.yml", "docs/sdlc/README.md"]);
+    expect(plan.warnings).toContain(`Kept the existing ${WORKFLOW_PATH}.`);
     expect(existsSync(join(dir, ".kworum"))).toBe(false); // planning changed nothing
   });
 });

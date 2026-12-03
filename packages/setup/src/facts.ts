@@ -2,6 +2,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { Git, type Author } from "./git.js";
+
+/** The CI workflow setup writes on GitHub (see render.ts renderWorkflow). */
+export const WORKFLOW_PATH = ".github/workflows/kworum.yml";
 import { parseRemote, type Remote } from "./remote.js";
 import { firstParagraph, listFiles, scanCi, scanDocs, scanStack, type CiFacts, type DocFact, type StackFacts } from "./scan.js";
 
@@ -27,7 +30,7 @@ export interface RepoFacts {
   stack: StackFacts;
   ci: CiFacts;
   docs: DocFact[];
-  has: { claudeMd: boolean; sdlcConfig: boolean; testingMd: boolean; teamReadme: boolean };
+  has: { claudeMd: boolean; sdlcConfig: boolean; testingMd: boolean; teamReadme: boolean; workflow: boolean };
   guess: { name: string; description?: string };
 }
 
@@ -72,6 +75,7 @@ export function gatherFacts(dirInput: string): RepoFacts {
       sdlcConfig: files.includes(".kworum/config.yml"),
       testingMd: files.includes(".claude/testing.md"),
       teamReadme: files.includes("docs/sdlc/README.md"),
+      workflow: files.includes(WORKFLOW_PATH),
     },
     guess: {
       name: stack.manifest?.name?.replace(/^@[^/]+\//, "") || basename(dir),
