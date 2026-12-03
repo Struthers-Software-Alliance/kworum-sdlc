@@ -1,6 +1,7 @@
 {
   "name": "kworum-sdlc",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "private": true,
   "description": "Kworum SDLC, an agentic SDLC: Claude Code skills on a backend-neutral core (GitHub first, Azure DevOps later)",
   "type": "module",
@@ -41,6 +42,8 @@
     "agents/",
     ".claude-plugin/",
     ".mcp.json",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ]
 }

@@ -290,7 +290,7 @@ tests** → Simon UATs.
 
 **Product**
 1. **Name.** Decided: Kworum SDLC (D16). The `@kworum-sdlc` npm org is claimed. Still to do: a trademark search before publishing.
-2. **License and visibility.** For now: **private, and not published to npm** (decided 2026-12-03). The source lives in the private repo `Struthers-Software-Alliance/kworum-sdlc`; the packages keep `"private": true`; teams install from the repository. Still open: the license (open source, source-available or proprietary) for when it is published. Free npm orgs publish public packages only.
+2. **License and visibility.** For now: **private, and not published to npm** (decided 2026-12-03). The source lives in the private repo `Struthers-Software-Alliance/kworum-sdlc`; the packages keep `"private": true`; teams install from the repository. License: **Apache-2.0**, copyright Struthers Software Alliance (decided 2026-12-03; `LICENSE` and `NOTICE`). Free npm orgs publish public packages only.
 5. **Where backlog plan files live.** Claude Code treats `.kworum/` as a sensitive location, so each edit to `.kworum/plans/*.md` needs explicit approval (found in the first plugin run, 2026-12-03). Options: (a) keep them there and accept the prompt; (b) move them to `docs/sdlc/<initiative>/backlog-plan.md` and commit them, so the plan is reviewed in a pull request like the other stage documents.
 
 **Pilot** (see [pilot-formful.md](pilot-formful.md))
