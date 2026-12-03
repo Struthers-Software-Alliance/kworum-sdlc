@@ -252,7 +252,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.merged
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ${KWORUM_ACTION}
 `;
 }

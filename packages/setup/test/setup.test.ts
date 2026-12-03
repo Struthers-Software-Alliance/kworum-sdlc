@@ -197,7 +197,7 @@ describe("kworum adopt", () => {
     ]);
     const workflow = parseYaml(plan.files.find((f) => f.path === WORKFLOW_PATH)!.content);
     expect(workflow.on.pull_request).toEqual({ types: ["closed"] });
-    expect(workflow.jobs.kworum.steps.map((s: { uses: string }) => s.uses)).toEqual(["actions/checkout@v4", KWORUM_ACTION]);
+    expect(workflow.jobs.kworum.steps.map((s: { uses: string }) => s.uses)).toEqual(["actions/checkout@v7", KWORUM_ACTION]);
     expect(plan.nextSteps).toContain("Add a `pull_request` trigger to CI so validation reports can link to CI runs before merge.");
 
     const mem = new MemoryProvider({ currentUser: { login: "alice" } });
