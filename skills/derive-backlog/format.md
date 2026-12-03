@@ -1,6 +1,7 @@
 # Backlog plan format
 
-A backlog plan is a markdown file in `.kworum/plans/`. People review and edit it. Then
+A backlog plan is `docs/sdlc/<initiative>/backlog-plan.md`. People review and edit it in a pull
+request. Then
 `kworum_create_backlog` (or `kworum backlog <file>`) checks it and creates its items under the
 initiative. Every problem is reported before anything is created.
 

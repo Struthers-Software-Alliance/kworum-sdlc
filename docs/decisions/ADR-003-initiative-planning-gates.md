@@ -42,10 +42,13 @@ configure differently. Recording approval only as a work-item transition would l
    is an initiative cannot enter development until the initiative's architecture is approved.
 4. **The backlog waits for the summary.** `createBacklog` refuses while the parent initiative is in
    `intake`. It runs in `design` (in parallel with the architecture) or in `development`.
-5. **Backlog creation is deterministic.** A skill writes a plan file and a person reviews it. Then
+5. **Backlog creation is deterministic.** A skill writes a plan file
+   (`docs/sdlc/<initiative>/backlog-plan.md`) and opens a pull request, where the architect and
+   the tester review it. Then
    one tool call parses the file and validates everything: format, roles, blockers and cycles.
    It creates nothing if anything is wrong. It then creates the items in dependency order and
-   writes each reference back into the file, so a failed run can be repeated.
+   writes each reference back into the file, so a failed run can be repeated. The references are
+   committed to the review branch, so merging records the plan and its work items together.
 
 ## Consequences
 

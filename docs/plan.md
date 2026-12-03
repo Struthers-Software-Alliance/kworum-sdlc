@@ -25,7 +25,7 @@ Related documents: [backend-abstraction.md](backend-abstraction.md) ·
 | D6 | Separation of duties | A configurable `selfApproval` policy per transition: `block` or `warn`. Warnings are recorded in the audit trail. Defaults: PR approval = block (author ≠ reviewer); architecture approval, accept, test pass and UAT = warn |
 | D7 | Manual testing | A **`testing` state** owned by the test team sits between merge and UAT. Engineers' test plans include a **manual test script**, which testers execute through the `test-queue` skill |
 | D8 | Work tracking | **Issues are the unit of work.** Initiatives (e.g. a formful phase) are parent issues of type *initiative*, with their work items as sub-issues. Target repos conform to the SDLC; the SDLC does not bend to them |
-| D9 | Stage documents | Committed to the target repo under `docs/sdlc/<initiative-slug>/`. Approval is a PR review by the required role, and the initiative issue links to them |
+| D9 | Stage documents | Committed to the target repo under `docs/sdlc/<initiative-slug>/`: the Initiative Summary, the architecture proposal and the backlog plan. Approval is a PR review by the required role, and the initiative issue links to them |
 | D10 | Implementation language | TypeScript on Node 22+, with npm workspaces |
 | D11 | Target stacks | **Primary:** Node / Next.js / Postgres on **AWS**. **Secondary:** .NET (ASP.NET Core) on **Azure**. Terraform for IaC on both |
 | D12 | Status reporting | Derived from issue events. Exporters write a dashboard, and pluggable exporters write repo-specific formats (the pilot's `status.json` is one of them) |
@@ -193,7 +193,7 @@ addendum, and a reviewed set of sub-issues in `ready`.
 **Built:**
 - **Skills:** `plan-initiative`, `propose-architecture` (brownfield addendum or full proposal, with live version checks), `derive-backlog`, `create-backlog` and `create-work-item`, plus the `quality-validator` subagent.
 - **Gates:** initiative transitions gated by merged stage documents (`document:<type>`), `parent-started` on `accept`, and `children-done` ([ADR-003](decisions/ADR-003-initiative-planning-gates.md)).
-- **Backlog plan files** (`.kworum/plans/`, which `init` and `adopt` keep out of git), with all-or-nothing validation, dependency-ordered creation and resumable runs. Available as `kworum_create_backlog` and `kworum backlog`.
+- **Backlog plan files** (`docs/sdlc/<initiative>/backlog-plan.md`, reviewed by the architect and the tester in a pull request), with all-or-nothing validation, dependency-ordered creation and resumable runs. Available as `kworum_create_backlog` and `kworum backlog`.
 - **New tools:** `kworum_review_criteria`, `kworum_open_pull_request` (reviewers by login or role) and `kworum_comments`.
 - **Providers:** `RepoProvider.readFile`, which reads the default branch, and `TrackerProvider.comments`. Both are verified live on GitHub.
 
@@ -291,7 +291,7 @@ tests** → Simon UATs.
 **Product**
 1. **Name.** Decided: Kworum SDLC (D16). The `@kworum-sdlc` npm org is claimed. Still to do: a trademark search before publishing.
 2. **License and visibility.** For now: **private, and not published to npm** (decided 2026-12-03). The source lives in the private repo `Struthers-Software-Alliance/kworum-sdlc`; the packages keep `"private": true`; teams install from the repository. Still open: the license (open source, source-available or proprietary) for when it is published. Free npm orgs publish public packages only.
-5. **Where backlog plan files live.** Claude Code treats `.kworum/` as a sensitive location, so each edit to `.kworum/plans/*.md` needs explicit approval (found in the first plugin run, 2026-12-03). Options: (a) keep them there and accept the prompt; (b) move them to `docs/sdlc/<initiative>/backlog-plan.md` and commit them, so the plan is reviewed in a pull request like the other stage documents.
+5. **Where backlog plan files live.** Decided 2026-12-03: `docs/sdlc/<initiative>/backlog-plan.md`, committed and reviewed in a pull request like the other stage documents (D9). They were in `.kworum/plans/`, out of git, until the first plugin run showed that Claude Code asks for approval of every edit under `.kworum/`.
 
 **Pilot** (see [pilot-formful.md](pilot-formful.md))
 
