@@ -216,7 +216,9 @@ addendum, and a reviewed set of sub-issues in `ready`.
 
 - **Skills, [ADR-005](decisions/ADR-005-work-item-records.md):** `review-queue` (accept, accept with comments, reject), `dev-work` (branch, approved test plan before code, tests first, a resumable work plan in `docs/sdlc/work/<id>/`) and `dev-complete` (review, tests per criterion, functional validation, documentation, a linted validation report, the pull request, `submit-for-review`), with the `test-planner`, `code-reviewer` and `doc-writer` subagents. `derive-backlog` and `plan-initiative` link items to the roadmap file.
 
-**Still to build:** the CI action that runs `sync` and `export` in a target repository.
+- **CI:** a composite action (`action.yml`: `kworum sync`, then `kworum export roadmap` proposed in a `kworum/roadmap` pull request), and the workflow `kworum init` / `kworum adopt` write on GitHub.
+
+**Remaining:** run it on formful: `kworum adopt` (which now adds the workflow), the `exports.roadmap` configuration, and the first Phase 10 items through the skills.
 
 ### Phase 3: Testing, UAT and the team workflow (≈2–3 weeks)
 - `test-queue` (tester): items in `testing` with the criteria, manual script, environment URL and what changed. It records step results and evidence, and on failure creates a defect. The `functional-tester` subagent can drive the browser (Chrome DevTools MCP) to reproduce issues and capture screenshots.
