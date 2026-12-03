@@ -14,5 +14,11 @@
   "author": {
     "name": "Kworum SDLC maintainers"
   },
-  "homepage": "https://github.com/Struthers-Software-Alliance/kworum-sdlc"
+  "homepage": "https://github.com/Struthers-Software-Alliance/kworum-sdlc",
+  "network": {
+    "hosts": [
+      "api.github.com",
+      "github.com"
+    ]
+  }
 }

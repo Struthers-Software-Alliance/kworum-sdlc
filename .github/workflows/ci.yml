@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      # The plugin runs the committed bundles in bin/, so they must match the sources.
+      - name: Bundles are up to date
+        run: |
+          npm run bundle
+          if [ -n "$(git status --porcelain -- bin/)" ]; then
+            git status --short -- bin/
+            echo "::error::bin/ is out of date. Run 'npm run bundle' and commit the result."
+            exit 1
+          fi

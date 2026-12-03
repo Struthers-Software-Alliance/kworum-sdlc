@@ -31,8 +31,15 @@ reference. Then:
 - **In `design` or later:** the summary is already complete. Say so, with the item's state and
   owner, and stop. A change of scope goes back through `revise-summary`, done by the architect.
 
-The initiative's folder is `docs/sdlc/<slug>/`, where `<slug>` is the title in lower-case words
-joined by hyphens. If the item's references already name a `docs/sdlc/…/` folder, use that one.
+The initiative's folder, in order of preference:
+
+1. the `docs/sdlc/…/` folder named in the item's references;
+2. an existing folder under `docs/sdlc/` made for this initiative (`kworum init` and
+   `kworum adopt` create one, with a `README.md` whose heading is the initiative's title). List
+   the folders and read their headings: a close match is the same initiative, even when the title
+   is worded a little differently;
+3. otherwise, `docs/sdlc/<slug>/`, where `<slug>` is the title in lower-case words joined by
+   hyphens.
 
 **Finishing instead of writing?** If `docs/sdlc/<slug>/initiative-summary.md` exists, call
 `kworum_check_transition` with `summary-complete`. If it is allowed, go to step 9. If it is

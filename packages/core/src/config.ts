@@ -6,8 +6,14 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { FLAGS, ROLES, STATES, WORK_ITEM_TYPES } from "./types.js";
 
-/** The SDLC repo's config/ folder (works from both src/ and dist/). */
-export const DEFAULT_CONFIG_DIR = fileURLToPath(new URL("../../../config/", import.meta.url));
+/**
+ * The product's config/ folder. From packages/core/src or dist it is three levels up; from the
+ * bundled bin/*.mjs that the plugin runs, one level up.
+ */
+export const DEFAULT_CONFIG_DIR = (() => {
+  const candidates = ["../../../config/", "../config/"].map((rel) => fileURLToPath(new URL(rel, import.meta.url)));
+  return candidates.find((dir) => existsSync(join(dir, "gates.yml"))) ?? candidates[0]!;
+})();
 
 export function readYamlFile(path: string): unknown {
   return parseYaml(readFileSync(path, "utf8"));
