@@ -26,6 +26,10 @@ function fakeGitHub(me = "octo-user") {
   const subIssues: Record<number, number[]> = {};
   const comments: Record<number, string[]> = {};
   const createParams: { labels?: string[]; assignees?: string[] }[] = [];
+  const files: Record<string, string> = {};
+  const contentRequests: { path: string; ref?: string }[] = [];
+  const pulls: { head: string; base: string; title: string; body: string }[] = [];
+  const reviewRequests: { pull_number: number; reviewers: string[] }[] = [];
   let clock = 0;
   const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, clock++)).toISOString();
   const find = (n: number) => {
@@ -103,8 +107,30 @@ function fakeGitHub(me = "octo-user") {
       },
       listForRepo,
       listEvents,
+      listComments: async (p: { issue_number: number }) => ({
+        data: (comments[p.issue_number] ?? []).map((body, i) => ({ body, user: { login: me }, created_at: new Date(Date.UTC(2026, 0, 2, 0, 0, i)).toISOString() })),
+      }),
     },
     users: { getAuthenticated: async () => ({ data: { login: me, name: null } }) },
+    repos: {
+      getContent: async (p: { path: string; ref?: string }) => {
+        contentRequests.push(p);
+        const text = files[p.path];
+        if (text === undefined) throw Object.assign(new Error("Not Found"), { status: 404 });
+        return { data: { type: "file", encoding: "base64", content: Buffer.from(text).toString("base64") } };
+      },
+    },
+    pulls: {
+      create: async (p: { head: string; base: string; title: string; body: string }) => {
+        pulls.push(p);
+        return { data: { number: 100 + pulls.length, html_url: `https://github.com/o/r/pull/${100 + pulls.length}`, user: { login: me } } };
+      },
+      requestReviewers: async (p: { pull_number: number; reviewers: string[] }) => {
+        if (p.reviewers.includes("outsider")) throw Object.assign(new Error("not a collaborator"), { status: 422 });
+        reviewRequests.push(p);
+        return { data: {} };
+      },
+    },
     request: async (route: string, p: { issue_number: number; sub_issue_id: number }) => {
       if (route !== "POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues") throw new Error(`unexpected ${route}`);
       const child = issues.find((i) => i.id === p.sub_issue_id)!;
@@ -120,7 +146,7 @@ function fakeGitHub(me = "octo-user") {
       return (await (fn as (p: unknown) => Promise<{ data: unknown[] }>)(p)).data;
     },
   };
-  return { octokit: octokit as unknown as Octokit, issues, comments, subIssues, createParams };
+  return { octokit: octokit as unknown as Octokit, issues, comments, subIssues, createParams, files, contentRequests, pulls, reviewRequests };
 }
 
 trackerConformance("github (fake REST client)", () => {
@@ -181,6 +207,24 @@ describe("GitHubProvider specifics", () => {
     await gh.link(child, "parent", parent);
     await gh.link(child, "parent", parent);
     expect(subIssues[1]).toEqual([2]);
+  });
+
+  it("reads files from the default branch, null when absent", async () => {
+    const fake = fakeGitHub();
+    const gh = new GitHubProvider({ owner: "o", repo: "r", octokit: fake.octokit, defaultBranch: "trunk" });
+    fake.files["docs/sdlc/a/initiative-summary.md"] = "## Overview\n\nHello ✓\n";
+    expect(await gh.readFile("./docs/sdlc/a/initiative-summary.md")).toBe("## Overview\n\nHello ✓\n");
+    expect(fake.contentRequests[0]).toEqual(expect.objectContaining({ path: "docs/sdlc/a/initiative-summary.md", ref: "trunk" }));
+    expect(await gh.readFile("docs/missing.md")).toBeNull();
+  });
+
+  it("requests reviewers on a new pull request, skipping the author and tolerating non-collaborators", async () => {
+    const { gh, pulls, reviewRequests } = make();
+    const pr = await gh.openPullRequest({ branch: "docs/a", title: "Summary", body: "Please review.", closes: [], reviewers: ["@alice", "octo-user"] });
+    expect(pr.display).toBe("#101");
+    expect(pulls[0]).toMatchObject({ head: "docs/a", base: "main" });
+    expect(reviewRequests).toEqual([expect.objectContaining({ pull_number: 101, reviewers: ["alice"] })]);
+    await expect(gh.openPullRequest({ branch: "docs/b", title: "T", body: "B", closes: [], reviewers: ["outsider"] })).resolves.toMatchObject({ display: "#102" });
   });
 
   it("keeps labels people added by hand when changing state", async () => {

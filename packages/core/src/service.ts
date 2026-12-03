@@ -3,7 +3,9 @@
  * CLI (CI, hooks, people) both go through it, so a gate cannot be skipped by choosing a
  * different front door.
  */
+import { creationOrder, type BacklogItem, type BacklogPlan } from "./backlog.js";
 import type { DocumentSchemas, RepoConfig, TransitionRule } from "./config.js";
+import { reviewCriteria } from "./criteria.js";
 import type { DraftLike } from "./checks.js";
 import { getCheck } from "./checks.js";
 import { lintDocument, type LintResult } from "./documents.js";
@@ -59,6 +61,29 @@ export interface TransitionResult {
   item: WorkItem;
   owner: Person | null;
 }
+
+export interface BacklogOptions {
+  /** Validate and report only. */
+  dryRun?: boolean;
+  /** After creating features and bugs, move them to `ready` (mark-ready) as the reviewed plan's owner. */
+  markReady?: boolean;
+  /** The parent initiative, if the plan does not name one. */
+  initiative?: string;
+  /** Called after each item is created, so the plan file can record it (resume after a failure). */
+  onCreated?: (item: BacklogItem, ref: WorkItemRef) => Promise<void> | void;
+}
+
+export interface BacklogResult {
+  initiative: string | null;
+  dryRun: boolean;
+  /** Problems that stopped creation (nothing was created when there are any). */
+  errors: string[];
+  warnings: string[];
+  items: { id: string; title: string; type: string; action: "create" | "skip-existing" | "created" | "failed"; ref?: string; state?: string; error?: string }[];
+}
+
+/** Initiative states in which its backlog may be created (the Initiative Summary is complete). */
+const BACKLOG_PARENT_STATES: readonly WorkItem["state"][] = ["design", "development"];
 
 export class SdlcService {
   readonly tracker: TrackerProvider;
@@ -199,6 +224,109 @@ export class SdlcService {
     return { evaluation, item: await this.tracker.get(ref), owner: newOwner };
   }
 
+  // ------------------------------------------------------------------ backlog
+
+  /**
+   * Create a reviewed backlog plan's items under its initiative. Everything is validated before
+   * anything is written; items already created (with a `Work item:`) are skipped, so a failed run
+   * can simply be repeated.
+   */
+  async createBacklog(plan: BacklogPlan, opts: BacklogOptions = {}): Promise<BacklogResult> {
+    const errors = [...plan.errors];
+    const warnings: string[] = [];
+    const parentInput = opts.initiative ?? plan.initiative;
+    const result: BacklogResult = { initiative: null, dryRun: !!opts.dryRun, errors, warnings, items: [] };
+
+    let parent: WorkItem | null = null;
+    if (!parentInput) errors.push('The plan names no initiative: add "Initiative: #<n>" above the first item.');
+    else {
+      try {
+        parent = await this.tracker.get(this.ref(parentInput));
+        result.initiative = parent.ref.display;
+        if (parent.type !== "initiative") errors.push(`${parent.ref.display} is a ${parent.type}, not an initiative.`);
+        else if (parent.state === "intake") {
+          errors.push(`${parent.ref.display} is still in intake: finish its Initiative Summary (summary-complete) before creating its backlog.`);
+        } else if (!BACKLOG_PARENT_STATES.includes(parent.state)) {
+          errors.push(`${parent.ref.display} is ${parent.state}; a backlog is created while the initiative is in design or development.`);
+        }
+      } catch (e) {
+        errors.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+
+    const actor = await this.actor();
+    const todo = plan.items.filter((i) => !i.workItem);
+    for (const type of new Set(todo.map((i) => i.type))) {
+      const rule = this.gates.creationRule(type);
+      if (!rule.roles.some((r) => actor.roles.includes(r))) {
+        errors.push(`Creating ${type}s needs role ${rule.roles.join(" or ")}; ${actor.person?.login ?? "you"} has ${actor.roles.join(", ") || "no SDLC roles"}.`);
+      }
+    }
+    if (opts.markReady && todo.some((i) => i.type !== "task")) {
+      const mr = this.gates.rule("mark-ready");
+      if (!mr.roles.some((r) => actor.roles.includes(r))) errors.push(`Marking items ready needs role ${mr.roles.join(" or ")}.`);
+    }
+
+    // Blockers that are existing work items must exist.
+    const external = new Set(todo.flatMap((i) => i.blockedBy).filter((b) => !plan.items.some((x) => x.id.toLowerCase() === b.toLowerCase())));
+    for (const b of external) {
+      try {
+        await this.tracker.get(this.ref(b));
+      } catch {
+        errors.push(`Blocked-by ${b} is not an existing work item.`);
+      }
+    }
+
+    for (const item of todo) {
+      for (const f of reviewCriteria(item.acceptanceCriteria)) warnings.push(`${item.id} ${f.criterion}: ${f.problem}`);
+    }
+
+    for (const item of plan.items) {
+      result.items.push({ id: item.id, title: item.title, type: item.type, action: item.workItem ? "skip-existing" : "create", ref: item.workItem });
+    }
+    if (errors.length || opts.dryRun || !parent) return result;
+
+    // Create in dependency order; resolve planned blockers to the refs just created.
+    const refs = new Map<string, WorkItemRef>();
+    for (const item of plan.items) if (item.workItem) refs.set(item.id.toLowerCase(), this.ref(item.workItem));
+    for (const item of creationOrder(todo)) {
+      const row = result.items.find((r) => r.id === item.id)!;
+      try {
+        const links: WorkItem["links"] = [{ kind: "parent", ref: parent.ref }];
+        for (const b of item.blockedBy) links.push({ kind: "blocked-by", ref: refs.get(b.toLowerCase()) ?? this.ref(b) });
+        const { ref } = await this.create({
+          type: item.type,
+          title: item.title,
+          summary: item.summary,
+          acceptanceCriteria: item.acceptanceCriteria.length ? item.acceptanceCriteria : undefined,
+          definitionOfDone: item.definitionOfDone.length ? item.definitionOfDone : undefined,
+          priority: item.priority,
+          references: item.references,
+          links,
+          notes: item.notes || undefined,
+        });
+        refs.set(item.id.toLowerCase(), ref);
+        row.action = "created";
+        row.ref = ref.display;
+        await opts.onCreated?.(item, ref);
+        if (opts.markReady && item.type !== "task") {
+          try {
+            await this.transition(ref, "mark-ready");
+          } catch (e) {
+            warnings.push(`${item.id} (${ref.display}) was created but not marked ready: ${e instanceof SdlcError ? e.reasons.join(" ") || e.message : String(e)}`);
+          }
+        }
+        row.state = (await this.tracker.get(ref)).state;
+      } catch (e) {
+        row.action = "failed";
+        row.error = e instanceof SdlcError ? e.reasons.join(" ") || e.message : e instanceof Error ? e.message : String(e);
+        errors.push(`${item.id} failed: ${row.error} Fix it and run again: created items are skipped.`);
+        break;
+      }
+    }
+    return result;
+  }
+
   // ------------------------------------------------------------------ other writes
 
   /** Hand the item to someone else outside a transition (recorded). */
@@ -230,6 +358,9 @@ export class SdlcService {
       history: await this.tracker.history(item.ref),
       getItem: (r: WorkItemRef) => this.tracker.get(r),
       pullRequestsFor: this.repo ? (r: WorkItemRef) => this.repo!.pullRequestsFor(r) : undefined,
+      readFile: this.repo ? (path: string) => this.repo!.readFile(path) : undefined,
+      childrenOf: (r: WorkItemRef) => this.tracker.query({ parent: r }),
+      documents: this.documents,
     };
   }
 

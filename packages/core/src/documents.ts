@@ -53,3 +53,14 @@ export function lintDocument(markdown: string, type: string, schemas: DocumentSc
 
   return { type, ok: errors.length === 0, errors, openItems, sections: [...bodies.values()].map((b) => b.heading) };
 }
+
+/**
+ * Where an item's stage document lives, from its references: a reference ending in
+ * `<type>.md` names the file; otherwise a folder reference (ending in "/") holds `<type>.md`.
+ */
+export function documentPath(references: readonly string[], type: string): string | null {
+  const file = references.find((r) => r.replace(/[#?].*$/, "").endsWith(`/${type}.md`) || r === `${type}.md`);
+  if (file) return file.replace(/[#?].*$/, "");
+  const folder = references.find((r) => r.endsWith("/"));
+  return folder ? `${folder}${type}.md` : null;
+}

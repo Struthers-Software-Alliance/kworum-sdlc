@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * sdlc CLI: the same SdlcService the MCP server uses, for people, hooks and CI.
+ * kworum CLI: the same SdlcService the MCP server uses, for people, hooks and CI.
  * Exit codes: 0 ok, 1 refused/failed check, 2 usage or configuration error.
  */
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { SdlcError, STATES, type State, type WorkItem } from "@kworum-sdlc/core";
-import { createRuntime } from "@kworum-sdlc/runtime";
+import { createBacklogFromFile, createRuntime } from "@kworum-sdlc/runtime";
 
 const USAGE = `kworum <command> [options]
 
@@ -27,6 +27,8 @@ Work with items
                                        would the transition be allowed? (exit 1 if not)
   transition <ref> <transition> [--comment text] [--system]
   lint <file> --type <document-type>   check a stage document's required sections
+  backlog <plan.md> [--dry-run] [--mark-ready] [--initiative ref]
+                                       create a reviewed backlog plan's items under its initiative
   bootstrap [--dry-run]                create the SDLC vocabulary (labels…) in the tracker
   rules                                list transitions
 
@@ -49,6 +51,8 @@ async function main(argv: string[]): Promise<number> {
       answers: { type: "string" },
       json: { type: "boolean", default: false },
       cwd: { type: "string" },
+      "mark-ready": { type: "boolean", default: false },
+      initiative: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -82,7 +86,8 @@ async function main(argv: string[]): Promise<number> {
     return result.ok ? 0 : 1;
   }
 
-  const { service } = createRuntime(values.cwd ? { cwd: values.cwd } : {});
+  const rt = createRuntime(values.cwd ? { cwd: values.cwd } : {});
+  const { service } = rt;
   const act = { comment: values.comment, system: values.system };
 
   switch (command) {
@@ -161,6 +166,23 @@ async function main(argv: string[]): Promise<number> {
       const changes = await service.tracker.bootstrap({ dryRun: values["dry-run"] });
       out(changes.length ? (values["dry-run"] ? "Would:\n  " : "Done:\n  ") + changes.join("\n  ") : "Nothing to do.", changes);
       return 0;
+    }
+    case "backlog": {
+      need(1, "<plan.md> [--dry-run] [--mark-ready] [--initiative ref]");
+      const r = await createBacklogFromFile(rt, args[0]!, {
+        dryRun: values["dry-run"],
+        markReady: values["mark-ready"],
+        initiative: values.initiative,
+      });
+      const verb = { create: r.dryRun ? "would create" : "not created", "skip-existing": "exists", created: "created", failed: "FAILED" } as const;
+      const lines = [`Backlog for ${r.initiative ?? "(no initiative)"}${r.dryRun ? " (dry run)" : ""}:`];
+      for (const i of r.items) {
+        lines.push(`  ${i.id.padEnd(5)} ${verb[i.action].padEnd(12)} ${(i.ref ?? "").padEnd(6)} [${i.type}] ${i.title}${i.state ? ` → ${i.state}` : ""}${i.error ? `: ${i.error}` : ""}`);
+      }
+      for (const e of r.errors) lines.push(`  error: ${e}`);
+      for (const w of r.warnings) lines.push(`  warning: ${w}`);
+      out(lines.join("\n"), r);
+      return r.errors.length ? 1 : 0;
     }
     case "rules": {
       const t = service.gates.config.transitions;

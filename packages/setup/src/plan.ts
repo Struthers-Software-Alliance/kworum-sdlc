@@ -20,6 +20,9 @@ import {
 
 export const ADOPT_BRANCH = "kworum/adopt";
 
+/** Paths Kworum writes that are not meant to be committed. */
+export const WORKING_FILES = [".kworum/plans/", ".kworum/memory.json"];
+
 export interface PlannedFile {
   /** Repo-relative path. */
   path: string;
@@ -110,6 +113,17 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
   parseRepoConfig(parseYaml(config)); // never write a config the runtime would reject
 
   files.push({ path: ".kworum/config.yml", action: facts.has.sdlcConfig ? "replace" : "create", content: config, note: "backend, roles, policy, environments, stack, document context" });
+  const gitignore = join(root, ".gitignore");
+  const ignored = existsSync(gitignore) ? readFileSync(gitignore, "utf8").split(/\r?\n/).map((l) => l.trim()) : null;
+  const missing = WORKING_FILES.filter((l) => !ignored?.includes(l));
+  if (missing.length) {
+    files.push({
+      path: ".gitignore",
+      action: ignored === null ? "create" : "append",
+      content: ["# Kworum SDLC working files (backlog plans before review, local state)", ...missing, ""].join("\n"),
+      note: "keep SDLC working files out of git",
+    });
+  }
   if (!facts.has.testingMd) files.push({ path: ".claude/testing.md", action: "create", content: renderTesting(a), note: "test frameworks and commands for the agents" });
   else warnings.push("Kept the existing .claude/testing.md.");
 

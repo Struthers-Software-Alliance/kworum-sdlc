@@ -1,7 +1,7 @@
 # Kworum SDLC: an agentic software delivery lifecycle
 
-> Status: **Phase 0** (core, GitHub provider, MCP server, CLI) is built. The
-> skills that drive the lifecycle are next. See the [plan](docs/plan.md).
+> Status: the core, GitHub provider, MCP server, CLI and setup tool are built (Phase 0), along with
+> the initiative-planning skills (Phase 1). The daily delivery loop is next. See the [plan](docs/plan.md).
 
 Kworum SDLC gives a team an AI-assisted lifecycle that runs from idea to release inside
 [Claude Code](https://claude.com/claude-code):
@@ -59,8 +59,20 @@ node <path-to-kworum-sdlc>/packages/cli/dist/main.js transition 42 accept
 ```
 
 To use it from Claude Code, load this repository as a plugin
-(`claude --plugin-dir <path-to-kworum-sdlc>`). The plugin starts the `kworum` MCP server and adds the
-skills (currently `kworum-status`).
+(`claude --plugin-dir <path-to-kworum-sdlc>`). The plugin starts the `kworum` MCP server and adds
+these skills:
+
+| Skill | Who | What |
+|---|---|---|
+| `/plan-initiative` | product owner | Interview, blockers, Initiative Summary, review PR; then `summary-complete` |
+| `/propose-architecture` | architect, engineer | Architecture proposal (an addendum in existing code), versions checked live; the architect approves |
+| `/derive-backlog` | product owner | Backlog plan file of features with Given/When/Then criteria, checked by the `quality-validator` |
+| `/create-backlog` | product owner | Creates the reviewed plan's items under the initiative (dry run first) |
+| `/create-work-item` | anyone with a role | One feature, bug, defect or task, well formed |
+| `/kworum-status` | anyone | Where work stands, and what you can do next |
+
+A reviewed backlog plan can also be created from the command line:
+`kworum backlog .kworum/plans/<initiative>-backlog.md --dry-run`.
 
 ## Layout
 
@@ -75,7 +87,7 @@ skills (currently `kworum-status`).
 | `packages/cli` | `kworum` for people, hooks and CI |
 | `packages/setup` | `kworum init` / `kworum adopt`: detection, prompts, plan, apply |
 | `config/` | Default workflow (`gates.yml`) and document schemas (`documents.yml`) |
-| `skills/` | Claude Code skills |
+| `skills/`, `agents/` | Claude Code skills and subagents |
 | `docs/` | [Overview](docs/overview.md) · [Plan](docs/plan.md) · [Backend abstraction](docs/backend-abstraction.md) · [Pilot](docs/pilot-formful.md) · [Decisions](docs/decisions/) |
 
 ## Testing against real GitHub

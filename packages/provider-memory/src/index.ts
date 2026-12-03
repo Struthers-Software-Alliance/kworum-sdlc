@@ -4,8 +4,8 @@
  * skill development without touching a real tracker. Optionally persists to a JSON file so the
  * CLI and MCP server can share state.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type {
   Deployment,
   Flag,
@@ -18,6 +18,7 @@ import type {
   State,
   TrackerProvider,
   WorkItem,
+  WorkItemComment,
   WorkItemDraft,
   WorkItemPatch,
   WorkItemQuery,
@@ -42,6 +43,8 @@ interface Snapshot {
   pullRequests: PullRequestInfo[];
   deployments: Deployment[];
   branches: string[];
+  /** Files "on the default branch" (repo-relative path -> content). */
+  files?: Record<string, string>;
 }
 
 const INVERSE: Record<LinkKind, LinkKind | null> = {
@@ -58,6 +61,11 @@ export interface MemoryProviderOptions {
   stateFile?: string;
   /** Clock override for deterministic tests. */
   now?: () => string;
+  /**
+   * For local use: read files that are not set in memory from this directory (the working tree
+   * stands in for the default branch, since there is no review server).
+   */
+  filesRoot?: string;
 }
 
 export class MemoryProvider implements TrackerProvider, RepoProvider {
@@ -65,9 +73,12 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
   private s: Snapshot;
   private readonly stateFile: string | undefined;
   private readonly now: () => string;
+  private readonly filesRoot: string | undefined;
+  private readonly reviewers = new Map<string, string[]>();
 
   constructor(opts: MemoryProviderOptions = {}) {
     this.stateFile = opts.stateFile;
+    this.filesRoot = opts.filesRoot;
     this.now = opts.now ?? (() => new Date().toISOString());
     const loaded = this.stateFile && existsSync(this.stateFile) ? (JSON.parse(readFileSync(this.stateFile, "utf8")) as Snapshot) : null;
     this.s = loaded ?? {
@@ -110,6 +121,19 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
     pr.state = "merged";
     pr.approvals = approvedBy;
     this.save();
+  }
+
+  /** Put a file on the default branch (null removes it), e.g. a merged stage document. */
+  setFile(path: string, content: string | null): void {
+    const files = (this.s.files ??= {});
+    if (content === null) delete files[path];
+    else files[path] = content;
+    this.save();
+  }
+
+  /** Requested reviewers of a pull request (for tests). */
+  reviewersOf(ref: PullRequestRef): string[] {
+    return [...(this.reviewers.get(ref.id) ?? [])];
   }
 
   addDeployment(d: Omit<Deployment, "id" | "at"> & { at?: string }): void {
@@ -218,6 +242,12 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
     this.save();
   }
 
+  async comments(ref: WorkItemRef, opts: { limit?: number } = {}): Promise<WorkItemComment[]> {
+    this.find(ref);
+    const all = (this.s.comments[ref.id] ?? []).map((c) => ({ author: { login: c.author }, body: c.body, at: c.at }));
+    return opts.limit ? all.slice(-opts.limit) : all;
+  }
+
   async link(from: WorkItemRef, kind: LinkKind, to: WorkItemRef): Promise<void> {
     this.addLink(from, kind, to);
     this.save();
@@ -250,9 +280,10 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
     this.save();
   }
 
-  async openPullRequest(pr: { branch: string; title: string; body: string; closes: WorkItemRef[] }): Promise<PullRequestRef> {
+  async openPullRequest(pr: { branch: string; title: string; body: string; closes: WorkItemRef[]; reviewers?: string[] }): Promise<PullRequestRef> {
     if (!this.s.branches.includes(pr.branch)) throw new Error(`No branch ${pr.branch}`);
     const id = String(this.s.nextPr++);
+    if (pr.reviewers?.length) this.reviewers.set(id, pr.reviewers);
     const ref: PullRequestRef = { backend: "memory", id, display: `!${id}` };
     this.s.pullRequests.push({
       ref,
@@ -280,6 +311,15 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
   async deployments(q: { environment: string; limit?: number }): Promise<Deployment[]> {
     const list = this.s.deployments.filter((d) => d.environment === q.environment).reverse();
     return structuredClone(q.limit ? list.slice(0, q.limit) : list);
+  }
+
+  async readFile(path: string): Promise<string | null> {
+    const clean = path.replace(/^\.?\//, "");
+    const inMemory = this.s.files?.[clean];
+    if (inMemory !== undefined) return inMemory;
+    if (!this.filesRoot) return null;
+    const full = join(this.filesRoot, clean);
+    return existsSync(full) && statSync(full).isFile() ? readFileSync(full, "utf8") : null;
   }
 
   // ------------------------------------------------------------ internals

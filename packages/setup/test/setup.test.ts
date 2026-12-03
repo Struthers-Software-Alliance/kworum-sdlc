@@ -89,8 +89,9 @@ describe("kworum init", () => {
     expect(result).toMatchObject({ repoUrl: "https://github.com/acme/new-app", initiative: "#1", warnings: [] });
     expect(git(remote, "log", "--format=%s", "main")).toBe("Set up the SDLC");
     expect(git(dir, "ls-files").split("\n").sort()).toEqual([
-      ".claude/testing.md", ".kworum/config.yml", "CLAUDE.md", "docs/sdlc/README.md", "docs/sdlc/inputs/vision.md", "docs/sdlc/mvp/README.md",
+      ".claude/testing.md", ".gitignore", ".kworum/config.yml", "CLAUDE.md", "docs/sdlc/README.md", "docs/sdlc/inputs/vision.md", "docs/sdlc/mvp/README.md",
     ]);
+    expect(readFileSync(join(dir, ".gitignore"), "utf8")).toContain(".kworum/plans/\n.kworum/memory.json\n");
     const config = parseRepoConfig(parseYaml(readFileSync(join(dir, ".kworum/config.yml"), "utf8")));
     expect(config).toMatchObject({
       project: { name: "New App" },
@@ -188,6 +189,7 @@ describe("kworum adopt", () => {
     const plan = buildPlan(facts, a);
     expect(plan.files.map((f) => [f.path, f.action])).toEqual([
       [".kworum/config.yml", "create"],
+      [".gitignore", "create"],
       [".claude/testing.md", "create"],
       ["CLAUDE.md", "append"],
       ["docs/sdlc/README.md", "create"],
@@ -225,11 +227,12 @@ describe("kworum adopt", () => {
     expect(buildPlan(facts, suggestAnswers(facts, "adopt", { me: { login: "alice" } }), { force: true }).files[0]).toMatchObject({ path: ".kworum/config.yml", action: "replace" });
   });
 
-  it("keeps an existing testing.md and does not append the SDLC section twice", () => {
+  it("keeps an existing testing.md and does not append the SDLC section or ignore entries twice", () => {
     const { dir } = existingRepo();
     mkdirSync(join(dir, ".claude"));
     writeFileSync(join(dir, ".claude/testing.md"), "# Ours\n");
     writeFileSync(join(dir, "CLAUDE.md"), "# Acme\n\n## SDLC\n\nAlready here.\n");
+    writeFileSync(join(dir, ".gitignore"), "node_modules\r\n.kworum/plans/\r\n.kworum/memory.json\r\n");
     git(dir, "add", ".");
     git(dir, "commit", "-m", "x");
     const facts = gatherFacts(dir);

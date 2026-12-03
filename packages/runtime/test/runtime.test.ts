@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createRuntime } from "@kworum-sdlc/runtime";
+import { createBacklogFromFile, createRuntime } from "@kworum-sdlc/runtime";
 
 function repoWith(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "sdlc-rt-"));
@@ -73,5 +73,32 @@ transitions:
   it("rejects an invalid custom gates.yml at startup", () => {
     const root = repoWith({ ".kworum/config.yml": memoryConfig, ".kworum/gates.yml": "version: 2\n" });
     expect(() => createRuntime({ cwd: root })).toThrow();
+  });
+});
+
+describe("planning an initiative locally (memory backend)", () => {
+  it("reads stage documents from the working tree and writes created refs back into the backlog plan", async () => {
+    const sections = ["Overview", "Glossary", "User Roles and Workflows", "Capabilities", "Integrations", "Business Constraints", "Scope and Boundaries", "Blockers", "Next Steps"];
+    const root = repoWith({
+      ".kworum/config.yml": memoryConfig,
+      "docs/sdlc/reminders/initiative-summary.md": sections.map((s) => `## ${s}\n\nNone identified.\n`).join("\n"),
+    });
+    const rt = createRuntime({ cwd: root });
+    const { ref } = await rt.service.create({ type: "initiative", title: "Reminders", summary: "S", references: ["docs/sdlc/reminders/"] });
+    await rt.service.transition(ref, "summary-complete");
+
+    const plan = join(".kworum", "plans", "reminders-backlog.md");
+    mkdirSync(join(root, ".kworum", "plans"), { recursive: true });
+    writeFileSync(
+      join(root, plan),
+      `Initiative: ${ref.display}\n\n## F1: Send a reminder\nType: feature\n\nOne reminder.\n\n### Acceptance criteria\n- Given progress, when 24h remain, then one reminder is sent.\n`,
+    );
+    const first = await createBacklogFromFile(rt, plan, { markReady: true });
+    expect(first.errors).toEqual([]);
+    expect(first.items).toEqual([expect.objectContaining({ id: "F1", action: "created", ref: "#2", state: "ready" })]);
+    expect(readFileSync(join(root, plan), "utf8")).toContain("## F1: Send a reminder\nType: feature\nWork item: #2\n");
+
+    const again = await createBacklogFromFile(rt, plan);
+    expect(again.items.map((i) => i.action)).toEqual(["skip-existing"]);
   });
 });

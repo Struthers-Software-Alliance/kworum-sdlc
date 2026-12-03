@@ -1,8 +1,12 @@
 /** Builds an SdlcService for a target repo from its .kworum/config.yml. Shared by the MCP server and CLI. */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
+  type BacklogOptions,
+  type BacklogResult,
   type DocumentSchemas,
+  parseBacklog,
+  recordWorkItem,
   GateEngine,
   RoleDirectory,
   SdlcService,
@@ -93,7 +97,7 @@ function memoryProvider(config: RepoConfig, root: string): MemoryProvider {
   const path = isAbsolute(file) ? file : join(root, file);
   let p = memoryProviders.get(path);
   if (!p) {
-    p = new MemoryProvider({ stateFile: path, currentUser: { login: process.env.KWORUM_USER || "local-user" } });
+    p = new MemoryProvider({ stateFile: path, filesRoot: root, currentUser: { login: process.env.KWORUM_USER || "local-user" } });
     memoryProviders.set(path, p);
   }
   return p;
@@ -125,4 +129,25 @@ function makeRepo(config: RepoConfig, root: string, tracker: TrackerProvider): R
     case "azure-devops":
       throw new Error("The Azure DevOps provider is not built yet (plan Phase 7).");
   }
+}
+
+/**
+ * Create a backlog from a plan file (see core's backlog.ts for the format). Each created item's
+ * reference is written back into the file as soon as it exists, so a failed run can be repeated.
+ */
+export async function createBacklogFromFile(
+  rt: Runtime,
+  path: string,
+  opts: Omit<BacklogOptions, "onCreated"> = {},
+): Promise<BacklogResult & { path: string }> {
+  const file = isAbsolute(path) ? path : join(rt.root, path);
+  if (!existsSync(file)) throw new Error(`No backlog plan at ${file}.`);
+  const plan = parseBacklog(readFileSync(file, "utf8"));
+  const result = await rt.service.createBacklog(plan, {
+    ...opts,
+    onCreated: (item, ref) => {
+      writeFileSync(file, recordWorkItem(readFileSync(file, "utf8"), item.id, ref.display));
+    },
+  });
+  return { ...result, path: file };
 }
