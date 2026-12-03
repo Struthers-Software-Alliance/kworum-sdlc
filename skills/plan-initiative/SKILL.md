@@ -94,6 +94,10 @@ Tell the user which sections still contain TBD: those are open items, allowed bu
 
 - **New initiative:** `kworum_create_work_item` with `type: "initiative"`, the title, a two- or
   three-sentence summary taken from the Overview, and `references: ["docs/sdlc/<slug>/"]`.
+- **Roadmap:** if `.kworum/config.yml` has `exports.roadmap`, ask which phase of that roadmap
+  file the initiative delivers, and add `roadmap-phase:<phase id>` to its references. The phase
+  is marked closed once the initiative is complete. If the roadmap has no such phase yet, say
+  that the team adds it to the file; never add it yourself.
 - **Existing initiative:** `kworum_update_work_item` with the new short summary. Keep its existing
   references, and add the folder if it is missing.
 

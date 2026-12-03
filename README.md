@@ -1,7 +1,8 @@
 # Kworum SDLC: an agentic software delivery lifecycle
 
 > Status: the core, GitHub provider, MCP server, CLI and setup tool are built (Phase 0), along with
-> the initiative-planning skills (Phase 1). The daily delivery loop is next. See the [plan](docs/plan.md).
+> the initiative-planning skills (Phase 1) and the engineers' daily loop (Phase 2). The CI action, then
+> testing and UAT, are next. See the [plan](docs/plan.md).
 
 Kworum SDLC gives a team an AI-assisted lifecycle that runs from idea to release inside
 [Claude Code](https://claude.com/claude-code):
@@ -73,6 +74,9 @@ In Claude Code, from the repository:
 | `/kworum:derive-backlog` | product owner | Backlog plan file of features with Given/When/Then criteria, checked by the `quality-validator` |
 | `/kworum:create-backlog` | product owner | Creates the reviewed plan's items under the initiative (dry run first) |
 | `/kworum:create-work-item` | anyone with a role | One feature, bug, defect or task, well formed |
+| `/kworum:review-queue` | engineer | Ready work, most urgent first: accept or reject each item |
+| `/kworum:dev-work` | engineer | The item's branch, an approved test plan before code, tests first, a resumable work plan |
+| `/kworum:dev-complete` | engineer | Code review, tests per criterion, validation, docs, then the pull request with its validation report |
 | `/kworum:kworum-status` | anyone | Where work stands, and what you can do next |
 
 From a terminal:
