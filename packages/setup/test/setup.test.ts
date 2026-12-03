@@ -199,7 +199,7 @@ describe("kworum adopt", () => {
     const mem = new MemoryProvider({ currentUser: { login: "alice" } });
     await mem.createBranch(ADOPT_BRANCH); // the hosted side sees the pushed branch
     const result = await applyPlan(plan, { runtime: memoryRuntime(mem) });
-    expect(result.pullRequestUrl).toBe("!1");
+    expect(result.pullRequestUrl).toBe("memory:pull/1");
     const pr = await mem.pullRequest({ backend: "memory", id: "1", display: "!1" });
     expect(pr).toMatchObject({ branch: ADOPT_BRANCH, title: "Adopt the SDLC for all future work" });
 

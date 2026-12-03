@@ -1,0 +1,17 @@
+{
+  "description": "Kworum gate guard: stops shell commands that would go around the SDLC (committing to the default branch, coding an item that is not accepted, merging pull requests, editing issues with gh).",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/kworum.mjs\" hook pre-tool-use",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -38,6 +38,8 @@ export const TransitionRuleSchema = z.object({
   to: State,
   roles: z.array(Role).default([]),
   system: z.boolean().default(false),
+  /** The backend event that performs a system transition (`kworum sync` applies it). */
+  trigger: z.enum(["pull-request-merged"]).optional(),
   types: z.array(WorkItemType).optional(),
   requires: z.array(z.string()).default([]),
   addFlags: z.array(Flag).default([]),
@@ -127,6 +129,19 @@ export const RepoConfigSchema = z.object({
       databases: z.array(z.string()).default([]),
       packageManager: z.string().optional(),
       cloud: z.string().optional(),
+    })
+    .optional(),
+  /** Files Kworum keeps up to date from the tracker (`kworum export`). */
+  exports: z
+    .object({
+      /** A curated roadmap JSON file whose progress is derived from work items (core/roadmap.ts). */
+      roadmap: z
+        .object({
+          path: z.string().min(1),
+          /** When a work item counts as done: once released (default), or once its UAT has passed. */
+          doneWhen: z.enum(["released", "uat-passed"]).default("released"),
+        })
+        .optional(),
     })
     .optional(),
   /** Existing documents the skills read for context (paths relative to the repo root). */

@@ -55,6 +55,7 @@ describe("kworum MCP server", () => {
       "kworum_lint_document",
       "kworum_open_pull_request",
       "kworum_query_work_items",
+      "kworum_queue",
       "kworum_review_criteria",
       "kworum_transition",
       "kworum_update_work_item",
@@ -83,6 +84,8 @@ describe("kworum MCP server", () => {
 
     expect((await call("kworum_branch_name", { ref: "#1" })).data).toBe("feature/issue-1-csv-export");
     expect((await call("kworum_query_work_items", { states: ["ready"] })).data).toHaveLength(1);
+    const queue = await call("kworum_queue", { transition: "accept", states: ["ready"] });
+    expect(queue.data).toEqual([expect.objectContaining({ ref: "#1", state: "ready", allowed: true, reasons: [], criteriaFindings: [] })]);
   });
 
   it("returns refusals as errors with reasons a person can act on", async () => {

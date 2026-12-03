@@ -379,6 +379,7 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
       author: data.user ? toPerson(data.user) : null,
       branch: data.head.ref,
       approvals: [...latest].filter(([, s]) => s === "APPROVED").map(([login]) => ({ login })),
+      ...(data.merged_at ? { mergedAt: data.merged_at } : {}),
       workItems: closingRefs(data.body, this.owner, this.repo).map((x) => this.mkRef(x)),
     };
   }

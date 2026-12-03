@@ -160,6 +160,8 @@ export interface PullRequestInfo {
   author: Person | null;
   branch: string;
   approvals: Person[];
+  /** When it was merged (ISO 8601), if it was. */
+  mergedAt?: string;
   /** Work items this PR closes / references. */
   workItems: WorkItemRef[];
 }

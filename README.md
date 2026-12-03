@@ -82,8 +82,17 @@ kworum whoami                              # your SDLC roles here
 kworum get 42                              # gate, owner, and the transitions open to you
 kworum transition 42 accept
 kworum backlog docs/sdlc/<initiative>/backlog-plan.md --dry-run
+kworum queue accept --state ready          # ready work, most urgent first, and what blocks each
 kworum bootstrap                           # (re)create the SDLC labels
 ```
+
+In CI: `kworum sync` moves items on when their pull requests merge, and
+`kworum export roadmap` keeps a roadmap file's progress up to date (see
+[ADR-004](docs/decisions/ADR-004-daily-loop-automation.md)).
+
+The plugin also installs a **gate guard**: before Claude Code runs a shell command, it refuses
+commits to the default branch, code for an item nobody has accepted, merging pull requests, and
+editing issues with `gh`.
 
 ## Develop
 
@@ -108,7 +117,7 @@ claude --plugin-dir .                     # try the plugin from this checkout
 | `packages/cli` | `kworum` for people, hooks and CI |
 | `packages/setup` | `kworum init` / `kworum adopt`: detection, prompts, plan, apply |
 | `config/` | Default workflow (`gates.yml`) and document schemas (`documents.yml`) |
-| `skills/`, `agents/` | Claude Code skills and subagents |
+| `skills/`, `agents/`, `hooks/` | Claude Code skills, subagents and the gate-guard hook |
 | `bin/` | Generated bundles of the MCP server and CLI, run by the plugin (`npm run bundle`) |
 | `docs/` | [Overview](docs/overview.md) · [Plan](docs/plan.md) · [Backend abstraction](docs/backend-abstraction.md) · [Pilot](docs/pilot-formful.md) · [Decisions](docs/decisions/) |
 

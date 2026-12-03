@@ -208,6 +208,14 @@ addendum, and a reviewed set of sub-issues in `ready`.
 **Exit:** the first Phase 10 issues go from accept to merged PR through the skills, and
 `status.json` updates itself.
 
+**Built so far (2026-12-03), [ADR-004](decisions/ADR-004-daily-loop-automation.md):**
+- **Queues:** `kworum_queue` / `kworum queue <transition>`: the items waiting for a transition, most urgent first, each evaluated for the current user, with criteria findings. `accept` is the engineers' queue.
+- **Merge sync:** `trigger: pull-request-merged` on the `merge` rules; `kworum sync --pr <n>` applies it, and `kworum sync` sweeps missed merges.
+- **Roadmap export:** `exports.roadmap` + `kworum export roadmap [--check]`: a curated JSON roadmap (the pilot's `status.json`) whose progress is derived from linked work items, keeping its hand-written layout.
+- **Gate guard:** a plugin `PreToolUse` hook on Bash and PowerShell (`kworum hook pre-tool-use`), verified in a headless Claude Code session.
+
+**Still to build:** the `review-queue`, `dev-work` and `dev-complete` skills with their subagents, and the CI action that runs `sync` and `export` in a target repository.
+
 ### Phase 3: Testing, UAT and the team workflow (≈2–3 weeks)
 - `test-queue` (tester): items in `testing` with the criteria, manual script, environment URL and what changed. It records step results and evidence, and on failure creates a defect. The `functional-tester` subagent can drive the browser (Chrome DevTools MCP) to reproduce issues and capture screenshots.
 - Testers can also file exploratory bugs through `create-work-item`.

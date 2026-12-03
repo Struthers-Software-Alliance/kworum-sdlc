@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { SdlcError, STATES, type State, type WorkItem } from "@kworum-sdlc/core";
-import { createBacklogFromFile, createRuntime } from "@kworum-sdlc/runtime";
+import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook } from "@kworum-sdlc/runtime";
 
 const USAGE = `kworum <command> [options]
 
@@ -23,6 +23,8 @@ Work with items
   get <ref>                            a work item, its gate and the transitions open to you
   list [--state s,..] [--type t,..] [--owner login|me|none]
   history <ref>                        state/owner/flag changes
+  queue <transition> [--state s,..]    items waiting for a transition, most urgent first
+                                       (accept: the engineers' queue of ready work)
   check <ref> <transition> [--comment text] [--system]
                                        would the transition be allowed? (exit 1 if not)
   transition <ref> <transition> [--comment text] [--system]
@@ -30,6 +32,17 @@ Work with items
   backlog <plan.md> [--dry-run] [--mark-ready] [--initiative ref]
                                        create a reviewed backlog plan's items under its initiative
   bootstrap [--dry-run]                create the SDLC vocabulary (labels…) in the tracker
+
+Automation (CI and hooks)
+
+  sync [--pr <number>]                 apply what merged pull requests trigger (review → testing);
+                                       without --pr, sweep every item waiting on a merge
+  export roadmap [--check]             update the roadmap file (exports.roadmap in the config);
+                                       --check: exit 1 if it is out of date, change nothing
+  hook pre-tool-use                    Claude Code hook: the gate guard, reading the event on stdin
+
+Other
+
   rules                                list transitions
 
   --json                               machine-readable output
@@ -53,6 +66,8 @@ async function main(argv: string[]): Promise<number> {
       cwd: { type: "string" },
       "mark-ready": { type: "boolean", default: false },
       initiative: { type: "string" },
+      pr: { type: "string" },
+      check: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -71,6 +86,14 @@ async function main(argv: string[]): Promise<number> {
   if (command === "init" || command === "adopt") {
     const { runSetup } = await import("./setup-command.js");
     return runSetup(command, args[0], { dryRun: values["dry-run"], yes: values.yes, force: values.force, answers: values.answers });
+  }
+
+  // The hook must never fail the tool call: it prints a decision or nothing, and exits 0.
+  if (command === "hook") {
+    if (args[0] !== "pre-tool-use") throw new UsageError("Usage: kworum hook pre-tool-use");
+    const result = await preToolUseHook(JSON.parse((await readStdin()) || "{}"));
+    if (result) console.log(JSON.stringify(result));
+    return 0;
   }
 
   // lint needs no tracker
@@ -141,6 +164,41 @@ async function main(argv: string[]): Promise<number> {
       );
       return 0;
     }
+    case "queue": {
+      need(1, "<transition> [--state s,..]");
+      const states = values.state?.split(",").map((s) => s.trim()) as State[] | undefined;
+      const entries = await service.queue(args[0]!, { states });
+      const lines = entries.map((e) => {
+        const i = e.item;
+        const head = `${e.evaluation.allowed ? "✓" : "✗"} ${i.ref.display.padEnd(6)} ${i.priority.padEnd(8)} ${i.type.padEnd(8)} ${i.title}`;
+        const notes = [...e.evaluation.reasons.map((r) => `      ${r}`), ...e.criteriaFindings.map((f) => `      criteria ${f.criterion}: ${f.problem}`)];
+        return [head, ...notes].join("\n");
+      });
+      out(lines.join("\n") || "(nothing waiting)", entries);
+      return 0;
+    }
+    case "sync": {
+      let results;
+      if (values.pr) {
+        if (!service.repo) throw new UsageError("No repository is configured.");
+        const id = values.pr.replace(/^[#!]/, "");
+        results = await service.syncPullRequest({ backend: service.repo.backend, id, display: `#${id}` });
+      } else {
+        results = await service.syncMerged();
+      }
+      const lines = results.map((r) => `${r.ref.display} (${r.pullRequest.display}): ${r.action}${r.transition ? ` ${r.transition}` : ""}${r.state ? ` → ${r.state}` : ""}${r.owner !== undefined ? `, owner ${r.owner ?? "unassigned"}` : ""}${r.reason ? `: ${r.reason}` : ""}`);
+      out(lines.join("\n") || "Nothing to sync.", results);
+      return results.some((r) => r.action === "refused") ? 1 : 0;
+    }
+    case "export": {
+      if (args[0] !== "roadmap") throw new UsageError("Usage: kworum export roadmap [--check]");
+      const r = await exportRoadmapFile(rt, { check: values.check });
+      const lines = [r.changed ? `${r.path}: ${values.check ? "out of date" : "updated"}` : `${r.path}: up to date`];
+      for (const c of r.changes) lines.push(`  ${c}`);
+      for (const w of r.warnings) lines.push(`  warning: ${w}`);
+      out(lines.join("\n"), { ...r, text: undefined });
+      return values.check && r.changed ? 1 : 0;
+    }
     case "check": {
       need(2, "<ref> <transition>");
       const ev = await service.evaluate(args[0]!, args[1]!, act);
@@ -195,6 +253,13 @@ async function main(argv: string[]): Promise<number> {
 }
 
 class UsageError extends Error {}
+
+async function readStdin(): Promise<string> {
+  if (process.stdin.isTTY) return "";
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 function formatItem(i: WorkItem, gate: string): string {
   const lines = [
