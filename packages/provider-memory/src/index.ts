@@ -4,6 +4,7 @@
  * skill development without touching a real tracker. Optionally persists to a JSON file so the
  * CLI and MCP server can share state.
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
@@ -63,7 +64,8 @@ export interface MemoryProviderOptions {
   now?: () => string;
   /**
    * For local use: read files that are not set in memory from this directory (the working tree
-   * stands in for the default branch, since there is no review server).
+   * stands in for the default branch, since there is no review server), and accept its local git
+   * branches for pull requests (they cannot be pushed anywhere).
    */
   filesRoot?: string;
 }
@@ -282,7 +284,7 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
   }
 
   async openPullRequest(pr: { branch: string; title: string; body: string; closes: WorkItemRef[]; reviewers?: string[] }): Promise<PullRequestRef> {
-    if (!this.s.branches.includes(pr.branch)) throw new Error(`No branch ${pr.branch}`);
+    if (!this.s.branches.includes(pr.branch) && !this.localBranch(pr.branch)) throw new Error(`No branch ${pr.branch}`);
     const id = String(this.s.nextPr++);
     if (pr.reviewers?.length) this.reviewers.set(id, pr.reviewers);
     const ref: PullRequestRef = { backend: "memory", id, display: `!${id}`, url: `memory:pull/${id}` };
@@ -324,6 +326,17 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
   }
 
   // ------------------------------------------------------------ internals
+
+  /** Whether the local checkout at filesRoot has this branch. */
+  private localBranch(name: string): boolean {
+    if (!this.filesRoot) return false;
+    try {
+      execFileSync("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], { cwd: this.filesRoot, stdio: "ignore" });
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   private mkRef(id: string): WorkItemRef {
     return { backend: "memory", id, display: `#${id}` };

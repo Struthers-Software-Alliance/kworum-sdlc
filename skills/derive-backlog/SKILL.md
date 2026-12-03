@@ -22,6 +22,8 @@ repository's `CLAUDE.md`.
    folder, and `architecture-proposal.md` there if it exists.
 4. `kworum_query_work_items` with `parent: <ref>`: the items already under the initiative. Do not
    plan them again.
+5. If `.kworum/config.yml` has `exports.roadmap`, read the roadmap file it names: its items are
+   the entries the team publishes progress against.
 
 ## 1. Slice the capabilities
 
@@ -47,6 +49,11 @@ matter. Never invent a rule: unknown values become a question for the product ow
 
 `References:` on each item names the capability anchor in the summary
 (`docs/sdlc/<slug>/initiative-summary.md#capabilities`), plus the requirement ids it satisfies.
+
+With a roadmap file, also add `roadmap:<entry id>` for the roadmap entry the item advances. Its
+progress then follows the item. Several items can share an entry. An item that advances none gets
+no link. Never add entries to the roadmap: one the plan needs but that does not exist becomes a
+question for the product owner.
 
 ## 3. Write the plan file
 

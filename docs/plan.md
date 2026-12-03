@@ -200,7 +200,7 @@ addendum, and a reviewed set of sub-issues in `ready`.
 **Remaining:** run it on formful with the team: `kworum adopt` → merge → Simon runs `/plan-initiative` for Phase 10 → architecture addendum → backlog. Also, load the plugin in Claude Code for the first time.
 
 ### Phase 2: Daily loop on Phase 10 (≈3 weeks)
-- `review-queue --dev`: accept or reject.
+- `review-queue` (engineers): accept or reject.
 - `dev-work`: preconditions, branch `feature/issue-{id}-{slug}`, **test plan first** (`test-planner` writes automated tests **and** a manual test script), plan approval, persistent plan file.
 - `dev-complete`: `code-reviewer`, tests per criterion, `doc-writer`, then the PR with the validation report and manual test script.
 - Gate-guard hook. **formful `status.json` exporter** (run in CI on issue and PR events).
@@ -214,7 +214,9 @@ addendum, and a reviewed set of sub-issues in `ready`.
 - **Roadmap export:** `exports.roadmap` + `kworum export roadmap [--check]`: a curated JSON roadmap (the pilot's `status.json`) whose progress is derived from linked work items, keeping its hand-written layout.
 - **Gate guard:** a plugin `PreToolUse` hook on Bash and PowerShell (`kworum hook pre-tool-use`), verified in a headless Claude Code session.
 
-**Still to build:** the `review-queue`, `dev-work` and `dev-complete` skills with their subagents, and the CI action that runs `sync` and `export` in a target repository.
+- **Skills, [ADR-005](decisions/ADR-005-work-item-records.md):** `review-queue` (accept, accept with comments, reject), `dev-work` (branch, approved test plan before code, tests first, a resumable work plan in `docs/sdlc/work/<id>/`) and `dev-complete` (review, tests per criterion, functional validation, documentation, a linted validation report, the pull request, `submit-for-review`), with the `test-planner`, `code-reviewer` and `doc-writer` subagents. `derive-backlog` and `plan-initiative` link items to the roadmap file.
+
+**Still to build:** the CI action that runs `sync` and `export` in a target repository.
 
 ### Phase 3: Testing, UAT and the team workflow (≈2–3 weeks)
 - `test-queue` (tester): items in `testing` with the criteria, manual script, environment URL and what changed. It records step results and evidence, and on failure creates a defect. The `functional-tester` subagent can drive the browser (Chrome DevTools MCP) to reproduce issues and capture screenshots.

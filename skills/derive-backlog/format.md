@@ -47,7 +47,8 @@ References: docs/sdlc/evaluations-and-reminders/initiative-summary.md#capabiliti
   - `Type:` is required: `feature`, `bug` or `task`;
   - `Priority:` is `critical`, `high`, `normal` or `low` (default normal);
   - `Blocked by:` takes ids from this plan, or existing work items (`#12`), separated by commas;
-  - `References:` takes document anchors and requirement ids, separated by commas;
+  - `References:` takes document anchors and requirement ids, separated by commas, and
+    `roadmap:<entry id>` to link the item to an entry of the repository's roadmap file;
   - `Work item:` is written by the tool when the item is created. Do not write it yourself.
 - **Summary:** the paragraph(s) after the fields. Required.
 - **`### Acceptance criteria`:** a list, one criterion per bullet, in Given/When/Then form.
