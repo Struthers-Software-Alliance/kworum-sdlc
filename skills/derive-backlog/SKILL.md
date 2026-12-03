@@ -5,11 +5,12 @@ description: Product owner. Break an initiative's merged Initiative Summary into
 
 # Derive an initiative's backlog
 
-This skill writes a **plan file** and stops. Nothing is created in the tracker until a person has
-reviewed and edited the plan, and then run `/create-backlog`. The plan's format is in
+This skill writes a **plan file**, opens it for review, and stops. Nothing is created in the
+tracker until people have reviewed and edited the plan, and then `/create-backlog` runs. The plan's format is in
 [format.md](format.md).
 
-Use only the `kworum_*` tools for work items. Obey the repository's `CLAUDE.md`.
+Use only the `kworum_*` tools for work items. Use git for files and branches. Obey the
+repository's `CLAUDE.md`.
 
 ## 0. Preconditions
 
@@ -49,8 +50,9 @@ matter. Never invent a rule: unknown values become a question for the product ow
 
 ## 3. Write the plan file
 
-Write `.kworum/plans/<slug>-backlog.md` in the [format](format.md), with
-`Initiative: <ref>` at the top. This folder is not committed: the work items will be the record.
+Write `docs/sdlc/<slug>/backlog-plan.md`, in the initiative's folder (the one that holds the
+summary), in the [format](format.md), with `Initiative: <ref>` at the top. If the file already
+exists, a plan is under way: read it, and change it rather than starting again.
 
 ## 4. Check it
 
@@ -61,13 +63,27 @@ Write `.kworum/plans/<slug>-backlog.md` in the [format](format.md), with
 3. `kworum_create_backlog` with the file's `path` and `dryRun: true`. Fix every error until it is
    clean. Warnings may stay if you can say why.
 
-## 5. Hand over for review
+## 5. Open it for review
 
-Report:
+The architect checks the slicing and ordering; the tester checks that every criterion can be
+tested.
 
-- the plan's path, with a table of items (id, type, title, criteria count, blocked by);
+1. Create a branch `docs/<slug>-backlog` from the default branch, commit only the plan, and push
+   it. Never commit to the default branch.
+2. `kworum_open_pull_request` with:
+   - title `Backlog plan: <title>`;
+   - a body with the table of items, the coverage, the questions for the product owner, and the
+     line `Initiative: <ref>` (do not use "Closes");
+   - `reviewerRoles: ["architect", "tester"]`.
+
+## 6. Report and stop
+
+- the plan's path and pull request, with a table of items (id, type, title, criteria count,
+  blocked by);
 - coverage: each capability and the items that serve it, with uncovered capabilities in bold;
 - the questions only the product owner can answer;
-- the next step: "Review and edit the plan file, then run `/create-backlog`."
+- the next step: "Answer the questions and make the reviewers' changes on the pull request's
+  branch. When it is approved, run `/create-backlog`: it creates the items and records them in
+  the plan, and then the pull request is merged."
 
 Stop. Do not create anything.

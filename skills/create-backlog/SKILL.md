@@ -9,14 +9,20 @@ This is the "create" half of generate → review → create. The plan was writte
 `/derive-backlog` and reviewed by a person. This skill writes nothing until the user confirms a
 dry run.
 
-Use only the `kworum_*` tools.
+Use only the `kworum_*` tools for work items. Use git for files and branches.
 
 ## 1. Find the plan
 
-List `.kworum/plans/*-backlog.md`. If there is more than one, ask which. If there is none, point
-to `/derive-backlog` and stop.
+Plans are `docs/sdlc/<slug>/backlog-plan.md`. Look on the default branch and on the review
+branches `docs/*-backlog` (`git fetch`, then `git branch -a`). If there is more than one plan
+with items still to create (no `Work item:` line), ask which. If there is none, point to
+`/derive-backlog` and stop.
 
-Ask once: "Has this plan been reviewed?" If not, stop. Reviewing it is the point of the step.
+Check out the plan's branch and pull it: the review branch while its pull request is open, or
+the default branch once it is merged.
+
+Ask once: "Has this plan's pull request been approved?" If not, stop. Reviewing it is the point
+of the step.
 
 ## 2. Dry run
 
@@ -54,5 +60,13 @@ as soon as the architecture is approved.
     already is.
   - Items not yet ready need their criteria finished, then `mark-ready`.
 
-The plan file stays in `.kworum/plans/`, which is not committed. The work items are the record
-now.
+## 6. Record it
+
+Commit the plan file, which now holds each item's `Work item: #n`, with the message `Record the
+backlog's work items`, and push.
+
+- **On the review branch:** say that the pull request can now be merged. The merge records the
+  reviewed plan and its work items together.
+- **On the default branch** (the pull request was merged first): never commit there. Move the
+  change to a new branch `docs/<slug>-backlog-items`, push it, and open a pull request with
+  `kworum_open_pull_request` (title `Backlog plan: <title>: work items`).

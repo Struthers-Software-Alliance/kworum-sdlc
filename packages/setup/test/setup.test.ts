@@ -91,7 +91,7 @@ describe("kworum init", () => {
     expect(git(dir, "ls-files").split("\n").sort()).toEqual([
       ".claude/testing.md", ".gitignore", ".kworum/config.yml", "CLAUDE.md", "docs/sdlc/README.md", "docs/sdlc/inputs/vision.md", "docs/sdlc/mvp/README.md",
     ]);
-    expect(readFileSync(join(dir, ".gitignore"), "utf8")).toContain(".kworum/plans/\n.kworum/memory.json\n");
+    expect(readFileSync(join(dir, ".gitignore"), "utf8")).toContain(".kworum/memory.json\n");
     const config = parseRepoConfig(parseYaml(readFileSync(join(dir, ".kworum/config.yml"), "utf8")));
     expect(config).toMatchObject({
       project: { name: "New App" },

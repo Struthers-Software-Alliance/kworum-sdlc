@@ -81,7 +81,7 @@ From a terminal:
 kworum whoami                              # your SDLC roles here
 kworum get 42                              # gate, owner, and the transitions open to you
 kworum transition 42 accept
-kworum backlog .kworum/plans/<initiative>-backlog.md --dry-run
+kworum backlog docs/sdlc/<initiative>/backlog-plan.md --dry-run
 kworum bootstrap                           # (re)create the SDLC labels
 ```
 

@@ -87,8 +87,8 @@ describe("planning an initiative locally (memory backend)", () => {
     const { ref } = await rt.service.create({ type: "initiative", title: "Reminders", summary: "S", references: ["docs/sdlc/reminders/"] });
     await rt.service.transition(ref, "summary-complete");
 
-    const plan = join(".kworum", "plans", "reminders-backlog.md");
-    mkdirSync(join(root, ".kworum", "plans"), { recursive: true });
+    const plan = join("docs", "sdlc", "reminders", "backlog-plan.md");
+    mkdirSync(join(root, "docs", "sdlc", "reminders"), { recursive: true });
     writeFileSync(
       join(root, plan),
       `Initiative: ${ref.display}\n\n## F1: Send a reminder\nType: feature\n\nOne reminder.\n\n### Acceptance criteria\n- Given progress, when 24h remain, then one reminder is sent.\n`,

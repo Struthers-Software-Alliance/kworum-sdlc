@@ -186,7 +186,7 @@ export function renderInitiativeReadme(a: SetupAnswers): string {
     "",
     "1. `initiative-summary.md`: what and why (product owner, via `/plan-initiative`)",
     "2. `architecture-proposal.md`: how (engineer, via `/propose-architecture`; architect approves)",
-    "3. The backlog: work items under the initiative (`/derive-backlog` writes a plan in `.kworum/plans/`; after review, `/create-backlog` creates them)",
+    "3. The backlog: work items under the initiative (`/derive-backlog` writes `backlog-plan.md` here and opens it for review; `/create-backlog` creates the items)",
     "",
   ].join("\n");
 }

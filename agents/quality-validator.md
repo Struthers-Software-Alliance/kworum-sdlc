@@ -10,7 +10,7 @@ change nothing: you report, and the calling skill decides what to apply.
 ## Input
 
 You receive either one work item (title, summary, criteria) or the path of a backlog plan file
-(`.kworum/plans/<initiative>-backlog.md`), plus the path of the Initiative Summary when there is
+(`docs/sdlc/<initiative>/backlog-plan.md`), plus the path of the Initiative Summary when there is
 one. Read the files you are given. Read the summary's **Capabilities**, **User Roles and
 Workflows** and **Scope and Boundaries** sections so you can judge scope.
 

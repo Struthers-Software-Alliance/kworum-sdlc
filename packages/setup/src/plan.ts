@@ -21,7 +21,7 @@ import {
 export const ADOPT_BRANCH = "kworum/adopt";
 
 /** Paths Kworum writes that are not meant to be committed. */
-export const WORKING_FILES = [".kworum/plans/", ".kworum/memory.json"];
+export const WORKING_FILES = [".kworum/memory.json"];
 
 export interface PlannedFile {
   /** Repo-relative path. */
@@ -120,7 +120,7 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
     files.push({
       path: ".gitignore",
       action: ignored === null ? "create" : "append",
-      content: ["# Kworum SDLC working files (backlog plans before review, local state)", ...missing, ""].join("\n"),
+      content: ["# Kworum SDLC local state (the memory backend)", ...missing, ""].join("\n"),
       note: "keep SDLC working files out of git",
     });
   }
