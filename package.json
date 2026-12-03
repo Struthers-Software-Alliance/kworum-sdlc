@@ -19,14 +19,28 @@
     "clean": "tsc -b --clean",
     "test": "vitest run",
     "test:watch": "vitest",
-    "kworum": "node packages/cli/dist/main.js"
+    "kworum": "node packages/cli/dist/main.js",
+    "bundle": "node scripts/bundle.mjs"
   },
   "engines": {
     "node": ">=22"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
-  }
+  },
+  "bin": {
+    "kworum": "bin/kworum.mjs"
+  },
+  "files": [
+    "bin/",
+    "config/",
+    "skills/",
+    "agents/",
+    ".claude-plugin/",
+    ".mcp.json",
+    "README.md"
+  ]
 }

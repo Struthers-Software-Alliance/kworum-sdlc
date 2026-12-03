@@ -234,7 +234,7 @@ tests** → Simon UATs.
 
 ### Phase 6: Productization, quality and scale (≈3 weeks, then ongoing)
 - **Packaging:**
-  - bundle the MCP server and CLI into single files, so the plugin works straight from the marketplace with no `npm install`;
+  - ✅ bundle the MCP server and CLI into single files, so the plugin works straight from the marketplace with no `npm install`. Done early, on 2026-12-03, for the pilot: `npm run bundle` writes `bin/`, and CI checks it is up to date. The plugin installs with `/plugin marketplace add` and the CLI with `npm install -g github:…`;
   - publish the CLI and a reusable CI action;
   - version the config schema, with migration notes.
 - **Docs for adopters:**

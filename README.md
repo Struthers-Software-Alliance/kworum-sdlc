@@ -15,22 +15,36 @@ Kworum SDLC gives a team an AI-assisted lifecycle that runs from idea to release
 It is inspired by the agentic SDLC described at <https://tech.cmgfi.com/agentic-sdlc/>
 (reviewed in [docs/overview.md](docs/overview.md)).
 
-## Try it (development build)
+## Install
 
-Requires Node 22+.
+You need [Claude Code](https://claude.com/claude-code), Node 22 or later, and GitHub access:
+`gh auth login`, or a `GITHUB_TOKEN`. The repository is private for now, so you also need read
+access to it.
 
-```sh
-npm install
-npm run build
-npm test
+**The Claude Code plugin** (skills and the `kworum` MCP server). In Claude Code:
+
+```
+/plugin marketplace add Struthers-Software-Alliance/kworum-sdlc
+/plugin install kworum@kworum-sdlc
 ```
 
-Set up a repository ([docs/setup-tool.md](docs/setup-tool.md)):
+**The `kworum` command line** (setup, scripts and CI):
 
 ```sh
-node <path-to-kworum-sdlc>/packages/cli/dist/main.js init my-app      # new repository: prompts, creates it, pushes
+npm install -g github:Struthers-Software-Alliance/kworum-sdlc
+```
+
+Both run the bundles in `bin/`, which have no dependencies to install. To update, run
+`/plugin marketplace update kworum-sdlc` and install the npm package again.
+
+## Set up a repository
+
+See [docs/setup-tool.md](docs/setup-tool.md).
+
+```sh
+kworum init my-app          # new repository: prompts, creates it, pushes
 cd existing-repo
-node <path-to-kworum-sdlc>/packages/cli/dist/main.js adopt            # existing repository: opens a pull request
+kworum adopt                # existing repository: opens a pull request
 ```
 
 Both show the plan first (`--dry-run` stops there), accept `--answers answers.yml` and
@@ -48,31 +62,38 @@ policy:
   selfApproval: { accept: warn } # block | warn | off, per transition
 ```
 
-Then, from that repository:
+## Use it
 
-```sh
-node <path-to-kworum-sdlc>/packages/cli/dist/main.js bootstrap --dry-run   # labels it would create
-node <path-to-kworum-sdlc>/packages/cli/dist/main.js bootstrap
-node <path-to-kworum-sdlc>/packages/cli/dist/main.js whoami
-node <path-to-kworum-sdlc>/packages/cli/dist/main.js get 42               # gate, owner, open transitions
-node <path-to-kworum-sdlc>/packages/cli/dist/main.js transition 42 accept
-```
-
-To use it from Claude Code, load this repository as a plugin
-(`claude --plugin-dir <path-to-kworum-sdlc>`). The plugin starts the `kworum` MCP server and adds
-these skills:
+In Claude Code, from the repository:
 
 | Skill | Who | What |
 |---|---|---|
-| `/plan-initiative` | product owner | Interview, blockers, Initiative Summary, review PR; then `summary-complete` |
-| `/propose-architecture` | architect, engineer | Architecture proposal (an addendum in existing code), versions checked live; the architect approves |
-| `/derive-backlog` | product owner | Backlog plan file of features with Given/When/Then criteria, checked by the `quality-validator` |
-| `/create-backlog` | product owner | Creates the reviewed plan's items under the initiative (dry run first) |
-| `/create-work-item` | anyone with a role | One feature, bug, defect or task, well formed |
-| `/kworum-status` | anyone | Where work stands, and what you can do next |
+| `/kworum:plan-initiative` | product owner | Interview, blockers, Initiative Summary, review PR; then `summary-complete` |
+| `/kworum:propose-architecture` | architect, engineer | Architecture proposal (an addendum in existing code), versions checked live; the architect approves |
+| `/kworum:derive-backlog` | product owner | Backlog plan file of features with Given/When/Then criteria, checked by the `quality-validator` |
+| `/kworum:create-backlog` | product owner | Creates the reviewed plan's items under the initiative (dry run first) |
+| `/kworum:create-work-item` | anyone with a role | One feature, bug, defect or task, well formed |
+| `/kworum:kworum-status` | anyone | Where work stands, and what you can do next |
 
-A reviewed backlog plan can also be created from the command line:
-`kworum backlog .kworum/plans/<initiative>-backlog.md --dry-run`.
+From a terminal:
+
+```sh
+kworum whoami                              # your SDLC roles here
+kworum get 42                              # gate, owner, and the transitions open to you
+kworum transition 42 accept
+kworum backlog .kworum/plans/<initiative>-backlog.md --dry-run
+kworum bootstrap                           # (re)create the SDLC labels
+```
+
+## Develop
+
+```sh
+npm install
+npm run build      # type-check and compile the packages
+npm test
+npm run bundle     # rebuild bin/ (commit the result; CI checks it is up to date)
+claude --plugin-dir .                     # try the plugin from this checkout
+```
 
 ## Layout
 
@@ -88,6 +109,7 @@ A reviewed backlog plan can also be created from the command line:
 | `packages/setup` | `kworum init` / `kworum adopt`: detection, prompts, plan, apply |
 | `config/` | Default workflow (`gates.yml`) and document schemas (`documents.yml`) |
 | `skills/`, `agents/` | Claude Code skills and subagents |
+| `bin/` | Generated bundles of the MCP server and CLI, run by the plugin (`npm run bundle`) |
 | `docs/` | [Overview](docs/overview.md) · [Plan](docs/plan.md) · [Backend abstraction](docs/backend-abstraction.md) · [Pilot](docs/pilot-formful.md) · [Decisions](docs/decisions/) |
 
 ## Testing against real GitHub
