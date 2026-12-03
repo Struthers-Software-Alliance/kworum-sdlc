@@ -1,0 +1,240 @@
+/**
+ * init and adopt end to end against real git: a local bare repository stands in for the hosted
+ * one, and the memory backend for the tracker.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+import { parse as parseYaml } from "yaml";
+import { parseRepoConfig, type HostingProvider, type RepositoryInfo } from "@kworum-sdlc/core";
+import { MemoryProvider } from "@kworum-sdlc/provider-memory";
+import { createRuntime } from "@kworum-sdlc/runtime";
+import { ADOPT_BRANCH, SetupError, applyPlan, buildPlan, gatherFacts, suggestAnswers } from "@kworum-sdlc/setup";
+
+beforeAll(() => {
+  Object.assign(process.env, {
+    GIT_AUTHOR_NAME: "Alice",
+    GIT_AUTHOR_EMAIL: "1+alice@users.noreply.github.com",
+    GIT_COMMITTER_NAME: "Alice",
+    GIT_COMMITTER_EMAIL: "1+alice@users.noreply.github.com",
+  });
+});
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
+
+function bareRemote(): string {
+  const dir = tmp("sdlc-remote-");
+  git(dir, "init", "--bare", "-b", "main");
+  return dir;
+}
+
+/** The tracker the runtime will use, whatever backend the written config names. */
+function memoryRuntime(mem: MemoryProvider) {
+  return (root: string) =>
+    createRuntime({
+      cwd: root,
+      config: parseRepoConfig({ ...(parseYaml(readFileSync(join(root, ".kworum/config.yml"), "utf8")) as object), tracker: { backend: "memory" }, repo: { backend: "memory" } }),
+      tracker: mem,
+      repo: mem,
+    });
+}
+
+function fakeHosting(remoteDir: string): HostingProvider & { created: unknown[] } {
+  const created: unknown[] = [];
+  return {
+    backend: "github",
+    created,
+    currentUser: async () => ({ login: "alice" }),
+    accounts: async () => ["alice", "acme"],
+    repository: async () => null,
+    contributors: async () => [],
+    createRepository: async (o): Promise<RepositoryInfo> => {
+      created.push(o);
+      return { owner: o.owner, name: o.name, webUrl: `https://github.com/${o.owner}/${o.name}`, cloneUrl: remoteDir, defaultBranch: null, private: o.private, empty: true };
+    },
+  };
+}
+
+describe("kworum init", () => {
+  it("creates the repository, the files, the first commit, labels and the first initiative", async () => {
+    const dir = join(tmp("sdlc-init-"), "new-app");
+    const remote = bareRemote();
+    const overview = join(tmp("sdlc-in-"), "vision.md");
+    writeFileSync(overview, "# Vision\n\nA great app.\n");
+    const facts = gatherFacts(dir);
+    expect(facts.exists).toBe(false);
+
+    const a = suggestAnswers(facts, "init", { me: { login: "alice" } });
+    expect(a).toMatchObject({ target: { owner: "alice", repo: "new-app" }, createRemote: true, policy: "solo" });
+    a.target.owner = "acme";
+    a.project = { name: "New App", description: "A great app." };
+    a.inputs.overview = [overview];
+    a.roles = { "product-owner": ["alice"], engineer: ["alice", "bob"], tester: ["carol"] };
+    a.policy = "team";
+    a.initiative = { title: "MVP" };
+
+    const plan = buildPlan(facts, a, { remote: null });
+    expect(plan.steps.map((s) => s.kind)).toEqual([
+      "create-remote", "clone", "write-files", "commit", "push", "bootstrap-labels", "create-initiative",
+    ]);
+
+    const mem = new MemoryProvider({ currentUser: { login: "alice" } });
+    const hosting = fakeHosting(remote);
+    const result = await applyPlan(plan, { hosting, runtime: memoryRuntime(mem) });
+
+    expect(hosting.created).toEqual([{ owner: "acme", name: "new-app", private: true, description: "A great app." }]);
+    expect(result).toMatchObject({ repoUrl: "https://github.com/acme/new-app", initiative: "#1", warnings: [] });
+    expect(git(remote, "log", "--format=%s", "main")).toBe("Set up the SDLC");
+    expect(git(dir, "ls-files").split("\n").sort()).toEqual([
+      ".claude/testing.md", ".kworum/config.yml", "CLAUDE.md", "docs/sdlc/README.md", "docs/sdlc/inputs/vision.md", "docs/sdlc/mvp/README.md",
+    ]);
+    const config = parseRepoConfig(parseYaml(readFileSync(join(dir, ".kworum/config.yml"), "utf8")));
+    expect(config).toMatchObject({
+      project: { name: "New App" },
+      tracker: { backend: "github", github: { owner: "acme", repo: "new-app" } },
+      roles: { "product-owner": ["alice"], engineer: ["alice", "bob"], tester: ["carol"] },
+      context: { overview: ["docs/sdlc/inputs/vision.md"] },
+    });
+    expect(await mem.get({ backend: "memory", id: "1", display: "#1" })).toMatchObject({ type: "initiative", title: "MVP", state: "intake" });
+  });
+
+  it("works with a SHA-256 hosted repository (it clones rather than inits)", async () => {
+    const remote = tmp("sdlc-sha256-");
+    git(remote, "init", "--bare", "--object-format=sha256", "-b", "main");
+    const dir = join(tmp("sdlc-init-"), "app");
+    const facts = gatherFacts(dir);
+    const a = { ...suggestAnswers(facts, "init", { me: { login: "alice" } }), createRemote: false };
+    const existing: RepositoryInfo = { owner: "alice", name: "app", webUrl: "w", cloneUrl: remote, defaultBranch: null, private: true, empty: true };
+    const plan = buildPlan(facts, a, { remote: existing });
+    expect(plan.steps.map((s) => s.kind)).toEqual(["clone", "write-files", "commit", "push", "bootstrap-labels"]);
+    await applyPlan(plan, { runtime: memoryRuntime(new MemoryProvider({ currentUser: { login: "alice" } })) });
+    expect(git(dir, "rev-parse", "--show-object-format")).toBe("sha256");
+    expect(git(remote, "log", "--format=%s", "main")).toBe("Set up the SDLC");
+  });
+
+  it("refuses a directory that already has history, pointing to adopt", () => {
+    const dir = tmp("sdlc-has-");
+    git(dir, "init", "-b", "main");
+    git(dir, "commit", "--allow-empty", "-m", "x");
+    const facts = gatherFacts(dir);
+    expect(() => buildPlan(facts, { ...suggestAnswers(facts, "init", { me: { login: "alice" } }) })).toThrow(/Use `kworum adopt`/);
+  });
+
+  it("refuses Azure DevOps for now, and a name that is taken", () => {
+    const facts = gatherFacts(join(tmp("sdlc-x-"), "x"));
+    const a = suggestAnswers(facts, "init", { me: { login: "alice" } });
+    const taken: RepositoryInfo = { owner: "alice", name: "x", webUrl: "", cloneUrl: "", defaultBranch: "main", private: true, empty: false };
+    try {
+      buildPlan(facts, { ...a, backend: "azure-devops" }, { remote: taken });
+      throw new Error("expected refusal");
+    } catch (e) {
+      expect(e).toBeInstanceOf(SetupError);
+      expect((e as SetupError).problems).toEqual([
+        "Azure DevOps is not supported yet (it arrives after the GitHub feature set is complete). Choose GitHub.",
+        'alice/x already exists. Choose another name, or answer "no" to creating it (an empty existing repository is used as is).',
+      ]);
+    }
+  });
+});
+
+describe("kworum adopt", () => {
+  /** An existing project: history by two people, docs, Next.js, CI on push only, a CLAUDE.md. */
+  function existingRepo() {
+    const remote = bareRemote();
+    const dir = tmp("sdlc-adopt-");
+    git(dir, "clone", remote, ".");
+    const files: Record<string, string> = {
+      "package.json": JSON.stringify({ name: "acme-web", description: "Acme's web app.", scripts: { test: "vitest run" }, dependencies: { next: "16", pg: "8" }, devDependencies: { vitest: "5" } }),
+      "package-lock.json": "{}",
+      "README.md": "# Acme web\n\nAcme's web app.\n",
+      "docs/architecture.md": "# Architecture\n",
+      "CLAUDE.md": "# Acme\n\n## Hard rules\n\n- Never use floats for money.\n",
+      ".github/workflows/ci.yml": "on:\n  push:\n    branches: [main]\njobs: {}\n",
+    };
+    for (const [p, c] of Object.entries(files)) {
+      mkdirSync(join(dir, p, ".."), { recursive: true });
+      writeFileSync(join(dir, p), c);
+    }
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "Initial");
+    git(dir, "-c", "user.name=Bob", "-c", "user.email=2+bob@users.noreply.github.com", "commit", "--allow-empty", "--author=Bob <2+bob@users.noreply.github.com>", "-m", "Work");
+    git(dir, "push", "-u", "origin", "main");
+    git(dir, "remote", "set-url", "origin", "https://github.com/acme/web.git");
+    git(dir, "remote", "set-url", "--push", "origin", remote); // pushes still go to the local bare repo
+    return { dir, remote };
+  }
+
+  it("learns from the repository and opens a pull request with the SDLC files", async () => {
+    const { dir, remote } = existingRepo();
+    const facts = gatherFacts(dir);
+    expect(facts.git).toMatchObject({ origin: { backend: "github", owner: "acme", repo: "web" }, defaultBranch: "main", commitCount: 2 });
+    expect(facts.git.authors.map((a) => a.githubLogin)).toEqual(["alice", "bob"]);
+
+    const a = suggestAnswers(facts, "adopt", { me: { login: "alice" } });
+    expect(a).toMatchObject({
+      project: { name: "acme-web", description: "Acme's web app." },
+      target: { owner: "acme", repo: "web" },
+      stack: { languages: ["JavaScript"], frameworks: ["Next.js"], databases: ["PostgreSQL"], packageManager: "npm" },
+      testing: { commands: [{ command: "npm test", cwd: "", label: "tests" }] },
+      context: { overview: ["README.md"], architecture: ["docs/architecture.md"] },
+      roles: { "product-owner": ["alice"], engineer: ["alice", "bob"] },
+      policy: "team",
+    });
+    a.roles.tester = ["carol"];
+
+    const plan = buildPlan(facts, a);
+    expect(plan.files.map((f) => [f.path, f.action])).toEqual([
+      [".kworum/config.yml", "create"],
+      [".claude/testing.md", "create"],
+      ["CLAUDE.md", "append"],
+      ["docs/sdlc/README.md", "create"],
+    ]);
+    expect(plan.nextSteps).toContain("Add a `pull_request` trigger to CI so validation reports can link to CI runs before merge.");
+
+    const mem = new MemoryProvider({ currentUser: { login: "alice" } });
+    await mem.createBranch(ADOPT_BRANCH); // the hosted side sees the pushed branch
+    const result = await applyPlan(plan, { runtime: memoryRuntime(mem) });
+    expect(result.pullRequestUrl).toBe("!1");
+    const pr = await mem.pullRequest({ backend: "memory", id: "1", display: "!1" });
+    expect(pr).toMatchObject({ branch: ADOPT_BRANCH, title: "Adopt the SDLC for all future work" });
+
+    // the default branch is untouched; the work is on the adopt branch, pushed
+    expect(git(remote, "log", "--format=%s", "main")).toBe("Work\nInitial");
+    expect(git(remote, "log", "-1", "--format=%s", ADOPT_BRANCH)).toBe("Adopt the SDLC for all future work");
+    const claude = readFileSync(join(dir, "CLAUDE.md"), "utf8");
+    expect(claude).toMatch(/^# Acme\n\n## Hard rules\n\n- Never use floats for money\.\n\n## SDLC\n/);
+  });
+
+  it("will not run on a dirty tree, and not twice without --force", async () => {
+    const { dir } = existingRepo();
+    writeFileSync(join(dir, "scratch.txt"), "x");
+    let facts = gatherFacts(dir);
+    expect(() => buildPlan(facts, suggestAnswers(facts, "adopt", { me: { login: "alice" } }))).toThrow(/uncommitted changes/);
+
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "scratch");
+    mkdirSync(join(dir, ".kworum"));
+    writeFileSync(join(dir, ".kworum/config.yml"), "tracker: { backend: memory }\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "config");
+    facts = gatherFacts(dir);
+    expect(() => buildPlan(facts, suggestAnswers(facts, "adopt", { me: { login: "alice" } }))).toThrow(/already has \.kworum\/config\.yml/);
+    expect(buildPlan(facts, suggestAnswers(facts, "adopt", { me: { login: "alice" } }), { force: true }).files[0]).toMatchObject({ path: ".kworum/config.yml", action: "replace" });
+  });
+
+  it("keeps an existing testing.md and does not append the SDLC section twice", () => {
+    const { dir } = existingRepo();
+    mkdirSync(join(dir, ".claude"));
+    writeFileSync(join(dir, ".claude/testing.md"), "# Ours\n");
+    writeFileSync(join(dir, "CLAUDE.md"), "# Acme\n\n## SDLC\n\nAlready here.\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "x");
+    const facts = gatherFacts(dir);
+    const plan = buildPlan(facts, suggestAnswers(facts, "adopt", { me: { login: "alice" } }));
+    expect(plan.files.map((f) => f.path)).toEqual([".kworum/config.yml", "docs/sdlc/README.md"]);
+    expect(existsSync(join(dir, ".kworum"))).toBe(false); // planning changed nothing
+  });
+});

@@ -1,0 +1,11 @@
+{
+  "name": "kworum-sdlc",
+  "owner": { "name": "Kworum SDLC maintainers" },
+  "plugins": [
+    {
+      "name": "kworum",
+      "source": "./",
+      "description": "Agentic SDLC: AI skills that move work from idea to release through enforced gates."
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/provider-memory"
+    },
+    {
+      "path": "packages/provider-github"
+    },
+    {
+      "path": "packages/conformance"
+    },
+    {
+      "path": "packages/runtime"
+    },
+    {
+      "path": "packages/setup"
+    },
+    {
+      "path": "packages/mcp-server"
+    },
+    {
+      "path": "packages/cli"
+    }
+  ]
+}

@@ -1,0 +1,427 @@
+/**
+ * GitHub provider. State, type, priority and flags are labels; the single owner is the only
+ * assignee; summary, acceptance criteria, DoD, references and links live in the issue body
+ * (core's body codec). Parent links are mirrored to GitHub sub-issues so the hierarchy shows
+ * in GitHub's UI. See docs/decisions/ADR-002.
+ */
+import { execFileSync } from "node:child_process";
+import { Octokit } from "@octokit/rest";
+import type {
+  Deployment,
+  Flag,
+  LinkKind,
+  Person,
+  PullRequestInfo,
+  PullRequestRef,
+  RefCodec,
+  RepoProvider,
+  SdlcEvent,
+  State,
+  TrackerProvider,
+  WorkItem,
+  WorkItemDraft,
+  WorkItemPatch,
+  WorkItemQuery,
+  WorkItemRef,
+} from "@kworum-sdlc/core";
+import { parseBody, renderBody } from "@kworum-sdlc/core";
+import {
+  applyLabelChange,
+  closingRefs,
+  eventsToHistory,
+  issueToWorkItem,
+  labelNames,
+  priorityLabel,
+  sdlcLabels,
+  stateLabel,
+  toPerson,
+  typeLabel,
+  type GhIssue,
+  type GhIssueEvent,
+} from "./mapping.js";
+
+export * from "./mapping.js";
+export { GitHubHosting } from "./hosting.js";
+
+const INVERSE: Record<LinkKind, LinkKind | null> = {
+  parent: null,
+  blocks: "blocked-by",
+  "blocked-by": "blocks",
+  relates: "relates",
+};
+
+/** GitHub REST API version this provider is written and conformance-tested against. */
+export const GITHUB_API_VERSION = "2026-03-10";
+
+/** States in which a closed issue should be reopened (work is not finished). */
+const OPEN_STATES: ReadonlySet<State> = new Set(["intake", "ready", "design", "development", "review"]);
+
+export interface GitHubProviderOptions {
+  owner: string;
+  repo: string;
+  /** Defaults to GITHUB_TOKEN / GH_TOKEN, then `gh auth token`. */
+  token?: string;
+  /** Inject a client (tests). */
+  octokit?: Octokit;
+  defaultBranch?: string;
+  /** Mirror parent links to GitHub sub-issues (default true). */
+  subIssues?: boolean;
+}
+
+export function resolveGitHubToken(): string {
+  const env = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  if (env) return env;
+  try {
+    return execFileSync("gh", ["auth", "token"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    throw new Error("No GitHub token: set GITHUB_TOKEN or sign in with `gh auth login`.");
+  }
+}
+
+/** An Octokit configured the way every SDLC GitHub call expects. */
+export function createOctokit(token?: string): Octokit {
+  const gh = new Octokit({
+    auth: token ?? resolveGitHubToken(),
+    userAgent: "kworum-sdlc",
+    // Failed requests are rethrown with context; don't also print them.
+    log: { debug: () => {}, info: () => {}, warn: console.warn, error: () => {} },
+  });
+  // Pin the REST API version: the unpinned default (2022-11-28) is deprecated by GitHub.
+  gh.hook.before("request", (options) => {
+    options.headers["x-github-api-version"] = GITHUB_API_VERSION;
+  });
+  return gh;
+}
+
+export class GitHubProvider implements TrackerProvider, RepoProvider {
+  readonly backend = "github" as const;
+  readonly owner: string;
+  readonly repo: string;
+  private readonly gh: Octokit;
+  private readonly defaultBranch: string;
+  private readonly subIssues: boolean;
+  readonly refs: RefCodec;
+
+  constructor(opts: GitHubProviderOptions) {
+    this.owner = opts.owner;
+    this.repo = opts.repo;
+    this.gh = opts.octokit ?? createOctokit(opts.token);
+    this.defaultBranch = opts.defaultBranch ?? "main";
+    this.subIssues = opts.subIssues ?? true;
+    this.refs = {
+      format: (r) => r.display,
+      parse: (t) => this.parseRef(t),
+    };
+  }
+
+  private get base() {
+    return { owner: this.owner, repo: this.repo };
+  }
+
+  private mkRef(n: number | string): WorkItemRef {
+    return { backend: "github", id: String(n), display: `#${n}` };
+  }
+
+  // ------------------------------------------------------------ TrackerProvider
+
+  parseRef(input: string): WorkItemRef | null {
+    const t = input.trim();
+    let m = /^#?(\d+)$/.exec(t);
+    if (m) return this.mkRef(m[1]!);
+    m = /^([\w.-]+)\/([\w.-]+)#(\d+)$/.exec(t) ?? /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)/.exec(t);
+    if (m && this.isThisRepo(m[1]!, m[2]!)) return this.mkRef(m[3]!);
+    return null;
+  }
+
+  async get(ref: WorkItemRef): Promise<WorkItem> {
+    return issueToWorkItem(await this.getIssue(ref), ref, this.refs);
+  }
+
+  async query(q: WorkItemQuery): Promise<WorkItem[]> {
+    let issues: GhIssue[];
+    if (q.parent) {
+      issues = await this.gh.paginate("GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", {
+        ...this.base,
+        issue_number: Number(q.parent.id),
+        per_page: 100,
+      });
+    } else {
+      const flagLabels = q.flags ?? [];
+      const stateSets: (string | undefined)[] = q.states?.length ? q.states.map(stateLabel) : [undefined];
+      const owner = q.owner === null ? "none" : (q.owner ?? undefined);
+      issues = [];
+      for (const s of stateSets) {
+        const labels = [s, ...flagLabels].filter(Boolean).join(",") || undefined;
+        issues.push(
+          ...(await this.gh.paginate(this.gh.issues.listForRepo, {
+            ...this.base,
+            state: "all",
+            per_page: 100,
+            ...(labels ? { labels } : {}),
+            ...(owner ? { assignee: owner } : {}),
+          })),
+        );
+      }
+    }
+    let items = issues
+      .filter((i) => !i.pull_request)
+      .map((i) => issueToWorkItem(i, this.mkRef(i.number), this.refs))
+      .filter((i) => {
+        if (q.states && !q.states.includes(i.state)) return false;
+        if (q.types && !q.types.includes(i.type)) return false;
+        if (q.flags && !q.flags.every((f) => i.flags.includes(f))) return false;
+        if (q.owner === null && i.owner) return false;
+        if (typeof q.owner === "string" && i.owner?.login.toLowerCase() !== q.owner.toLowerCase()) return false;
+        return true;
+      });
+    if (q.limit) items = items.slice(0, q.limit);
+    return items;
+  }
+
+  async create(draft: WorkItemDraft, init: { state: State; owner: Person | null }): Promise<WorkItemRef> {
+    const body = renderBody(
+      {
+        summary: draft.summary,
+        acceptanceCriteria: draft.acceptanceCriteria ?? [],
+        definitionOfDone: draft.definitionOfDone ?? [],
+        references: draft.references ?? [],
+        links: [],
+        notes: draft.notes ?? "",
+      },
+      this.refs,
+    );
+    // Labels and assignees are applied in separate calls, not on create: GitHub applies
+    // creation-time labels asynchronously, so their events can land after later label changes
+    // and scramble the history that separation-of-duties checks rely on (see ADR-002).
+    const { data } = await this.gh.issues.create({ ...this.base, title: draft.title, body });
+    const ref = this.mkRef(data.number);
+    await this.gh.issues.setLabels({
+      ...this.base,
+      issue_number: data.number,
+      labels: [stateLabel(init.state), typeLabel(draft.type), priorityLabel(draft.priority ?? "normal")],
+    });
+    if (init.owner) await this.assign(ref, init.owner);
+    for (const l of draft.links ?? []) await this.link(ref, l.kind, l.ref);
+    return ref;
+  }
+
+  async update(ref: WorkItemRef, patch: WorkItemPatch): Promise<void> {
+    const issue = await this.getIssue(ref);
+    const fields = parseBody(issue.body, this.refs);
+    const next = {
+      summary: patch.summary ?? fields.summary,
+      acceptanceCriteria: patch.acceptanceCriteria ?? fields.acceptanceCriteria,
+      definitionOfDone: patch.definitionOfDone ?? fields.definitionOfDone,
+      references: patch.references ?? fields.references,
+      links: patch.links ?? fields.links,
+      notes: patch.notes ?? fields.notes,
+    };
+    await this.gh.issues.update({
+      ...this.base,
+      issue_number: Number(ref.id),
+      ...(patch.title ? { title: patch.title } : {}),
+      body: renderBody(next, this.refs),
+      ...(patch.priority ? { labels: applyLabelChange(labelNames(issue.labels), { priority: patch.priority }) } : {}),
+    });
+  }
+
+  async setState(ref: WorkItemRef, to: State): Promise<void> {
+    const issue = await this.getIssue(ref);
+    const labels = applyLabelChange(labelNames(issue.labels), { state: to });
+    await this.gh.issues.setLabels({ ...this.base, issue_number: Number(ref.id), labels });
+    const isClosed = (issue as { state?: string }).state === "closed";
+    if (to === "released" || to === "cancelled") {
+      if (!isClosed) {
+        await this.gh.issues.update({
+          ...this.base,
+          issue_number: Number(ref.id),
+          state: "closed",
+          state_reason: to === "released" ? "completed" : "not_planned",
+        });
+      }
+    } else if (isClosed && OPEN_STATES.has(to)) {
+      await this.gh.issues.update({ ...this.base, issue_number: Number(ref.id), state: "open" });
+    }
+  }
+
+  async setFlags(ref: WorkItemRef, add: Flag[], remove: Flag[]): Promise<void> {
+    const issue = await this.getIssue(ref);
+    const labels = applyLabelChange(labelNames(issue.labels), { addFlags: add, removeFlags: remove });
+    await this.gh.issues.setLabels({ ...this.base, issue_number: Number(ref.id), labels });
+  }
+
+  async assign(ref: WorkItemRef, person: Person | null): Promise<void> {
+    await this.gh.issues.update({ ...this.base, issue_number: Number(ref.id), assignees: person ? [person.login] : [] });
+  }
+
+  async comment(ref: WorkItemRef, markdown: string): Promise<void> {
+    await this.gh.issues.createComment({ ...this.base, issue_number: Number(ref.id), body: markdown });
+  }
+
+  async link(from: WorkItemRef, kind: LinkKind, to: WorkItemRef): Promise<void> {
+    await this.addBodyLink(from, kind, to);
+    const inverse = INVERSE[kind];
+    if (inverse) await this.addBodyLink(to, inverse, from);
+    if (kind === "parent" && this.subIssues) {
+      const child = await this.getIssue(from);
+      try {
+        await this.gh.request("POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", {
+          ...this.base,
+          issue_number: Number(to.id),
+          sub_issue_id: (child as unknown as { id: number }).id,
+        });
+      } catch (e) {
+        // 422: already a sub-issue (idempotent re-link). Anything else is a real failure.
+        if ((e as { status?: number }).status !== 422) throw e;
+      }
+    }
+  }
+
+  async history(ref: WorkItemRef): Promise<SdlcEvent[]> {
+    const issue = await this.getIssue(ref);
+    const raw = (await this.gh.paginate(this.gh.issues.listEvents, {
+      ...this.base,
+      issue_number: Number(ref.id),
+      per_page: 100,
+    })) as unknown as GhIssueEvent[];
+    const user = (issue as { user?: { login: string } | null }).user;
+    return eventsToHistory(ref, raw, issue.created_at ? { at: issue.created_at, by: user ? toPerson(user) : null } : undefined);
+  }
+
+  async currentUser(): Promise<Person> {
+    const { data } = await this.gh.users.getAuthenticated();
+    return toPerson(data);
+  }
+
+  async resolveGroup(group: string): Promise<Person[]> {
+    const m = /^@([\w.-]+)\/([\w.-]+)$/.exec(group.trim());
+    if (!m) throw new Error(`GitHub groups are written "@org/team-slug"; got "${group}"`);
+    const members = await this.gh.paginate(this.gh.teams.listMembersInOrg, { org: m[1]!, team_slug: m[2]!, per_page: 100 });
+    return members.map((u) => toPerson(u));
+  }
+
+  async bootstrap(opts: { dryRun?: boolean } = {}): Promise<string[]> {
+    const wanted = sdlcLabels();
+    const existing = await this.gh.paginate(this.gh.issues.listLabelsForRepo, { ...this.base, per_page: 100 });
+    const byName = new Map(existing.map((l) => [l.name.toLowerCase(), l]));
+    const changes: string[] = [];
+    for (const w of wanted) {
+      const have = byName.get(w.name.toLowerCase());
+      if (!have) {
+        changes.push(`create label ${w.name}`);
+        if (!opts.dryRun) await this.gh.issues.createLabel({ ...this.base, ...w });
+      } else if (have.color.toLowerCase() !== w.color || (have.description ?? "") !== w.description) {
+        changes.push(`update label ${w.name}`);
+        if (!opts.dryRun) await this.gh.issues.updateLabel({ ...this.base, name: have.name, color: w.color, description: w.description });
+      }
+    }
+    return changes;
+  }
+
+  // ------------------------------------------------------------ RepoProvider
+
+  async createBranch(name: string, from = this.defaultBranch): Promise<void> {
+    const { data } = await this.gh.git.getRef({ ...this.base, ref: `heads/${from}` });
+    await this.gh.git.createRef({ ...this.base, ref: `refs/heads/${name}`, sha: data.object.sha });
+  }
+
+  async openPullRequest(pr: {
+    branch: string;
+    base?: string;
+    title: string;
+    body: string;
+    closes: WorkItemRef[];
+    draft?: boolean;
+  }): Promise<PullRequestRef> {
+    const already = new Set(closingRefs(pr.body, this.owner, this.repo).map(String));
+    const closing = pr.closes.filter((r) => !already.has(r.id)).map((r) => `Closes #${r.id}`);
+    const body = closing.length ? `${pr.body.trimEnd()}\n\n${closing.join("\n")}\n` : pr.body;
+    const { data } = await this.gh.pulls.create({
+      ...this.base,
+      head: pr.branch,
+      base: pr.base ?? this.defaultBranch,
+      title: pr.title,
+      body,
+      draft: pr.draft ?? false,
+    });
+    return { backend: "github", id: String(data.number), display: `#${data.number}`, url: data.html_url };
+  }
+
+  async pullRequest(ref: PullRequestRef): Promise<PullRequestInfo> {
+    const n = Number(ref.id);
+    const { data } = await this.gh.pulls.get({ ...this.base, pull_number: n });
+    const reviews = await this.gh.paginate(this.gh.pulls.listReviews, { ...this.base, pull_number: n, per_page: 100 });
+    const latest = new Map<string, string>();
+    for (const r of reviews) if (r.user && r.state !== "COMMENTED") latest.set(r.user.login, r.state);
+    return {
+      ref: { backend: "github", id: String(data.number), display: `#${data.number}`, url: data.html_url },
+      title: data.title,
+      state: data.merged_at ? "merged" : data.state === "closed" ? "closed" : "open",
+      author: data.user ? toPerson(data.user) : null,
+      branch: data.head.ref,
+      approvals: [...latest].filter(([, s]) => s === "APPROVED").map(([login]) => ({ login })),
+      workItems: closingRefs(data.body, this.owner, this.repo).map((x) => this.mkRef(x)),
+    };
+  }
+
+  async pullRequestsFor(item: WorkItemRef): Promise<PullRequestInfo[]> {
+    const timeline = (await this.gh.paginate(this.gh.issues.listEventsForTimeline, {
+      ...this.base,
+      issue_number: Number(item.id),
+      per_page: 100,
+    })) as unknown as {
+      event?: string;
+      source?: { issue?: { number: number; pull_request?: unknown; repository?: { full_name?: string } } };
+    }[];
+    const numbers = new Set<number>();
+    for (const e of timeline) {
+      const src = e.source?.issue;
+      if (e.event !== "cross-referenced" || !src?.pull_request) continue;
+      const full = src.repository?.full_name;
+      if (full && full.toLowerCase() !== `${this.owner}/${this.repo}`.toLowerCase()) continue;
+      numbers.add(src.number);
+    }
+    const out: PullRequestInfo[] = [];
+    for (const n of numbers) out.push(await this.pullRequest({ backend: "github", id: String(n), display: `#${n}` }));
+    return out;
+  }
+
+  async deployments(q: { environment: string; limit?: number }): Promise<Deployment[]> {
+    const { data } = await this.gh.repos.listDeployments({ ...this.base, environment: q.environment, per_page: q.limit ?? 30 });
+    const out: Deployment[] = [];
+    for (const d of data) {
+      const { data: statuses } = await this.gh.repos.listDeploymentStatuses({ ...this.base, deployment_id: d.id, per_page: 1 });
+      const s = statuses[0]?.state;
+      const status: Deployment["status"] =
+        s === "success" || s === "failure" || s === "pending" || s === "in_progress" ? s : s === "error" ? "failure" : "unknown";
+      out.push({ id: String(d.id), environment: d.environment, status, sha: d.sha, at: statuses[0]?.created_at ?? d.created_at });
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------ internals
+
+  private isThisRepo(owner: string, repo: string) {
+    return owner.toLowerCase() === this.owner.toLowerCase() && repo.toLowerCase() === this.repo.toLowerCase();
+  }
+
+  private async getIssue(ref: WorkItemRef): Promise<GhIssue & { state?: string; created_at?: string }> {
+    let data;
+    try {
+      ({ data } = await this.gh.issues.get({ ...this.base, issue_number: Number(ref.id) }));
+    } catch (e) {
+      if ((e as { status?: number }).status === 404) throw new Error(`Work item ${ref.display} not found in ${this.owner}/${this.repo}`);
+      throw e;
+    }
+    if (data.pull_request) throw new Error(`${ref.display} is a pull request, not an issue`);
+    return data as GhIssue & { state?: string };
+  }
+
+  private async addBodyLink(on: WorkItemRef, kind: LinkKind, to: WorkItemRef): Promise<void> {
+    const issue = await this.getIssue(on);
+    const fields = parseBody(issue.body, this.refs);
+    if (fields.links.some((l) => l.kind === kind && l.ref.id === to.id)) return;
+    fields.links.push({ kind, ref: to });
+    await this.gh.issues.update({ ...this.base, issue_number: Number(on.id), body: renderBody(fields, this.refs) });
+  }
+}

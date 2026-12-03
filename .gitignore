@@ -1,0 +1,25 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local agent state
+.kworum/plans/
+.claude/settings.local.json
+
+# Secrets
+.env
+.env.*
+
+# Build output
+node_modules/
+dist/
+dashboard/build/
+
+# TypeScript build output
+packages/*/dist/
+*.tsbuildinfo
+
+# Local memory-backend state
+.kworum/memory.json

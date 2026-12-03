@@ -1,0 +1,24 @@
+{
+  "name": "@kworum-sdlc/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "kworum": "dist/main.js"
+  },
+  "dependencies": {
+    "@inquirer/prompts": "^8.8.1",
+    "@kworum-sdlc/core": "*",
+    "@kworum-sdlc/runtime": "*",
+    "@kworum-sdlc/setup": "*",
+    "yaml": "^2.9.1"
+  }
+}

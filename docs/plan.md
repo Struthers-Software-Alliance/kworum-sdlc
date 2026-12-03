@@ -1,0 +1,286 @@
+# Build Plan: An Agentic SDLC
+
+The goal is to build an agentic SDLC **as a product that any team can adopt to run its
+software lifecycle**, modeled on the system reviewed in [overview.md](overview.md).
+
+- It is delivered as a **Claude Code plugin** (skills, subagents and hooks) on top of a **backend-neutral core**.
+- **GitHub** is built and proven first; **Azure DevOps** comes last, once everything works on GitHub.
+- It supports anything from a solo developer to a team with separate roles, including a manual test team.
+
+The first customer and pilot is [formful-collaboration](pilot-formful.md), starting with its
+**Phase 10**. The pilot proves the product; it does not shape it (see §2).
+
+Related documents: [backend-abstraction.md](backend-abstraction.md) ·
+[pilot-formful.md](pilot-formful.md)
+
+## 1. Decisions
+
+| # | Decision | Choice |
+|---|---|---|
+| D1 | Agent runtime | Claude Code plugin (skills + subagents + hooks). The Agent SDK is used later for headless and CI agents |
+| D2 | System of record | **Pluggable** through provider interfaces. **GitHub only until every feature works**; the Azure DevOps provider is the final phase. The tracker and repo backends are chosen separately |
+| D3 | How skills reach the backend | Through our own **`kworum` MCP server**, never through `gh`/`az` or the vendor MCP servers. See [backend-abstraction.md](backend-abstraction.md) |
+| D4 | Where gates are enforced | In **`@kworum-sdlc/core`**, shared by the MCP server (agents) and the `kworum` CLI (CI, hooks). Prompts check too, but only to give a friendly message |
+| D5 | Team model | Separate roles: **product-owner, architect, engineer, tester**, plus devops and designer for later use. Roles map to GitHub teams. One person may hold several roles |
+| D6 | Separation of duties | A configurable `selfApproval` policy per transition: `block` or `warn`. Warnings are recorded in the audit trail. Defaults: PR approval = block (author ≠ reviewer); architecture approval, accept, test pass and UAT = warn |
+| D7 | Manual testing | A **`testing` state** owned by the test team sits between merge and UAT. Engineers' test plans include a **manual test script**, which testers execute through the `test-queue` skill |
+| D8 | Work tracking | **Issues are the unit of work.** Initiatives (e.g. a formful phase) are parent issues of type *initiative*, with their work items as sub-issues. Target repos conform to the SDLC; the SDLC does not bend to them |
+| D9 | Stage documents | Committed to the target repo under `docs/sdlc/<initiative-slug>/`. Approval is a PR review by the required role, and the initiative issue links to them |
+| D10 | Implementation language | TypeScript on Node 22+, with npm workspaces |
+| D11 | Target stacks | **Primary:** Node / Next.js / Postgres on **AWS**. **Secondary:** .NET (ASP.NET Core) on **Azure**. Terraform for IaC on both |
+| D12 | Status reporting | Derived from issue events. Exporters write a dashboard, and pluggable exporters write repo-specific formats (the pilot's `status.json` is one of them) |
+| D13 | Product, not a tool | Nothing team-specific in code or defaults: people, teams, repos and stacks come from each repo's configuration. Pilot-specific needs are met by general extension points (config, exporters, standards), never by special cases |
+| D14 | Customization points | Per repo: `.kworum/config.yml` (backend, roles, policy, environments), `.kworum/gates.yml` (replaces the default workflow; validated), `.kworum/documents.yml` (adds or overrides document schemas). Per organization: standards repos. Defaults ship with the product |
+| D15 | Distribution | Claude Code plugin marketplace (skills, agents, hooks, bundled MCP server), plus the CLI and a CI action for server-side checks. Versioned config schemas (`version: 1`), with migration notes on breaking changes |
+| D16 | Name | **Kworum SDLC** ("kworum", a respelling of *quorum*: the right people must agree before work moves on). Identifiers: npm scope `@kworum-sdlc/*`, CLI `kworum`, MCP server and plugin `kworum` (tools `kworum_*`), per-repo folder `.kworum/`, GitHub org `kworum-sdlc` (free when chosen, 2026-12-03). The process is still called "the SDLC" in prose |
+
+## 2. Product principles
+
+1. **Works out of the box, bends where teams differ.** The default workflow, roles and documents follow [overview.md](overview.md). Teams change them through configuration, never by forking.
+2. **Scales from one person to many.** One person may hold every role. Separation of duties is a policy a team turns up or down, not a hard-coded assumption.
+3. **Backend-neutral.** Whatever a skill can do on GitHub it will be able to do on Azure DevOps, proven by the shared conformance suite.
+4. **The team's data stays in the team's tracker.** No hosted service and no telemetry. The plugin acts with the user's own credentials, with least-privilege tokens in CI.
+5. **Every refusal is actionable.** When a gate refuses, it says why and what to do next.
+6. **Pilots are customers.** Pilot feedback becomes general features or configuration, available to everyone.
+
+Example role set-up (the pilot's is in [pilot-formful.md §2](pilot-formful.md#2-team-and-roles)):
+
+```yaml
+roles:
+  product-owner: ["@acme/product"]      # a team, resolved through the tracker
+  architect:     [alice]                # or explicit logins
+  engineer:      ["@acme/engineering"]
+  tester:        ["@acme/qa"]
+policy:
+  selfApproval: { accept: block }       # tighten (block) or loosen (off) separation of duties
+```
+
+## 3. Target architecture
+
+```
+┌──────────────────────────── Claude Code (terminal / VS Code) ─────────────────────────────┐
+│ kworum plugin                                                                                │
+│  skills/   plan-initiative · propose-architecture · request-infrastructure                 │
+│            derive-/create-foundation-tasks · derive-/create-backlog                        │
+│            create-work-item · create-task · review-queue (po|dev) · dev-work               │
+│            dev-complete · pr-review · test-queue · uat · next                              │
+│  agents/   quality-validator · test-planner · code-reviewer · functional-tester            │
+│            doc-writer · dependency-analyzer                                                │
+│  hooks/    gate guard on git push / PR creation · audit log                                │
+└───────────────┬───────────────────────────────────────────────────────────────────────────┘
+                │ MCP (stdio)                             Chrome DevTools MCP → running app
+                ▼
+        kworum MCP server ──┐        kworum CLI  (CI jobs, hooks, exporters)
+                          ▼          ▼
+                     @kworum-sdlc/core: domain model · gates.yml state machine · roles + policy
+                                 document schemas + linter · event model
+                          │
+          ┌───────────────┼──────────────────────────┐
+          ▼               ▼                          ▼
+  provider-github   provider-memory (tests)   provider-azure-devops (final phase)
+          │
+   issues, sub-issues, PRs, Actions, Deployments
+          │
+          └──── events ──► exporters ──► dashboard · formful status.json · …
+```
+
+`provider-memory` is an in-memory fake used by the tests. Because the core and skills are
+built against two implementations from the start, the abstraction stays honest until the
+Azure DevOps provider arrives.
+
+## 4. Repository layout
+
+```
+kworum-sdlc/
+├── .claude-plugin/{plugin.json, marketplace.json}
+├── skills/<name>/SKILL.md            # backend-neutral prompts; call kworum MCP tools only
+├── agents/<name>.md                  # subagents
+├── hooks/hooks.json
+├── packages/
+│   ├── core/                         # domain model, gate engine, roles/policy, schemas, events
+│   ├── provider-github/
+│   ├── provider-memory/              # in-memory fake for tests
+│   ├── provider-azure-devops/        # final phase
+│   ├── conformance/                  # one test suite every provider must pass
+│   ├── mcp-server/                   # exposes core to skills
+│   ├── cli/                          # `kworum check|transition|export|bootstrap`
+│   ├── exporters/                    # dashboard data, formful-status, …
+│   └── dashboard/                    # static site
+├── config/
+│   ├── gates.yml                     # states, transitions, required roles, preconditions, policy
+│   └── documents.yml                 # stage document schemas (required sections)
+├── templates/
+│   ├── docs/                         # initiative-summary, architecture-proposal, infra-request,
+│   │                                 # foundation-plan, validation-report, manual-test-script
+│   ├── testing/                      # testing.md presets: node-nextjs-bun, node-nextjs-npm, dotnet
+│   ├── github/                       # issue forms, workflows (gate-check, pr-validate, events)
+│   └── azure-devops/                 # final phase
+├── standards/
+│   ├── architecture/.claude/{options,instructions,template}.md
+│   └── devops/.claude/{options,instructions,template}.md   # AWS + Azure catalogs
+├── evals/
+└── docs/
+```
+
+## 5. Gate model
+
+```
+intake ──► ready ──► [design] ──► development ──► review ──► testing ──► uat ──► released
+  ▲          │                        ▲   │                    │           │
+  └──────────┴── needs-clarification ─┼───┘                    │           │
+                                      └──── defect (linked) ◄──┴───────────┘
+```
+
+| Transition | Who | Preconditions (checked by core) |
+|---|---|---|
+| intake → ready | product-owner | Acceptance criteria present; quality validator reports no blocking issues |
+| ready → design | product-owner | Designer assigned |
+| ready / design → development (*accept*) | engineer | Owner = accepting engineer; dependencies not in an earlier state |
+| any → intake + `needs-clarification` (*reject*) | engineer, tester | Feedback comment; reassigned to the PO who marked it ready |
+| development → review | engineer (via `dev-complete`) | PR open and linked; validation report valid, **including the manual test script** |
+| review → testing | system | PR merged with an approving review by someone other than the author, **and** the test environment deployment containing the merge succeeded (or merge alone, if no test environment is configured). Owner = a tester |
+| testing → uat (*test pass*) | tester | Every manual test step has a result; evidence attached |
+| testing → (defect) (*test fail*) | tester | Defect created, linked to its parent, assigned to the parent's engineer, state `development`. Parent flagged `blocked` until the defect reaches `testing` again |
+| uat → released | system | Production deployment succeeded and links to the PR |
+| uat → (defect) | product-owner | As for test fail |
+| task: create → development | engineer | DoD checklist present (tasks skip PO review, and skip testing unless flagged) |
+
+`config/gates.yml` is the single source of this table, read by the core, the CLI in CI, and
+the exporters.
+
+## 6. Phased delivery
+
+Features are general, but their order follows the first pilot's needs: **an initiative must
+be planned as issues (Phase 1) before the daily loop can run on it (Phase 2).** Each phase
+ends with something usable on the pilot, and is built so any onboarded repo can use it.
+
+### Phase 0: Core and GitHub provider ✅ (built 2026-12-03)
+- Monorepo; `@kworum-sdlc/core` domain model; `gates.yml` engine with roles and the `selfApproval` policy; document schema linter.
+- Provider interfaces, the conformance suite, `provider-memory`, and `provider-github` (issues, sub-issues, labels, assignment, comments, links, PRs, deployments, label bootstrap).
+- `kworum` MCP server (14 tools) and CLI. Per-repo `.kworum/gates.yml` and `.kworum/documents.yml` overrides. Plugin skeleton with the `kworum-status` skill.
+- ADR-001 (provider abstraction), ADR-002 (state representation on GitHub).
+- **Setup tool** ([setup-tool.md](setup-tool.md)): `kworum init` starts a new repository on the SDLC (prompts for the account, backend, input documents, stack, roles, policy and first initiative); `kworum adopt` retrofits an existing one from its origin, docs, manifests, CI and commit history, on a branch with a pull request. Deterministic, with `--dry-run`, `--answers` and `--yes`.
+
+**Exit (met):**
+- The memory provider, the GitHub provider against a fake REST client, and the **GitHub provider live against a sandbox repo** all pass the conformance suite.
+- The full service path works on GitHub: gates, audit comments, history-based separation-of-duties warnings, and reject → back to the PO.
+- `kworum init` set up the sandbox end to end (clone, files, push, labels, initiative issue); `kworum adopt --dry-run` reads formful correctly.
+- The MCP server, run over stdio, reads and transitions items with role checks.
+
+The live runs found real GitHub behaviors, now handled and recorded in
+[ADR-002](decisions/ADR-002-github-representation.md). **Still to do:** load the plugin in
+Claude Code.
+
+### Phase 1: Onboard formful and plan Phase 10 (≈2–3 weeks)
+- Onboard formful with `kworum adopt` (this replaces the planned `onboard-repo` skill). Still to add: the GitHub teams mapping and the SDLC workflows (Phase 4).
+- `plan-initiative`: interview, blockers, nine-section Initiative Summary, and the initiative issue. Brownfield input: the existing spec, requirements and architecture docs.
+- `propose-architecture` (brownfield mode): an **addendum** to the repo's existing architecture, with new decisions only. Architect approval by PR review.
+- `derive-backlog` → human review of the plan file → `create-backlog`: sub-issues under the initiative, each with Given/When/Then criteria and requirement references.
+- `quality-validator` subagent and `create-work-item` (feature/bug).
+
+**Exit:** formful Phase 10 exists as an approved Initiative Summary, an approved architecture
+addendum, and a reviewed set of sub-issues in `ready`.
+
+### Phase 2: Daily loop on Phase 10 (≈3 weeks)
+- `review-queue --dev`: accept or reject.
+- `dev-work`: preconditions, branch `feature/issue-{id}-{slug}`, **test plan first** (`test-planner` writes automated tests **and** a manual test script), plan approval, persistent plan file.
+- `dev-complete`: `code-reviewer`, tests per criterion, `doc-writer`, then the PR with the validation report and manual test script.
+- Gate-guard hook. **formful `status.json` exporter** (run in CI on issue and PR events).
+
+**Exit:** the first Phase 10 issues go from accept to merged PR through the skills, and
+`status.json` updates itself.
+
+### Phase 3: Testing, UAT and the team workflow (≈2–3 weeks)
+- `test-queue` (tester): items in `testing` with the criteria, manual script, environment URL and what changed. It records step results and evidence, and on failure creates a defect. The `functional-tester` subagent can drive the browser (Chrome DevTools MCP) to reproduce issues and capture screenshots.
+- Testers can also file exploratory bugs through `create-work-item`.
+- `uat` (PO); `review-queue --po` (`needs-clarification` first); `create-task`; `dependency-analyzer`; `CLAUDE.md` learning proposals.
+- `next`: a role-aware "what should I do now" view for engineers, PO, architect and testers.
+- Test environment deployment event → `testing`.
+
+**Exit:** a Phase 10 item completes the full chain: accept → build → review → **Benjamin
+tests** → Simon UATs.
+
+### Phase 4: Server-side enforcement and visibility (≈2 weeks)
+- `gate-check` Action that reverts or flags illegal transitions; `pr-validate` (linked accepted item, valid report, non-author approval).
+- Production deployment → `released`.
+- Dashboard: items by state and owner, time-in-stage, blocked items, cycle time, test pass rate, defect escape rate, **commitment reliability**.
+
+### Phase 5: Greenfield initiative planning (≈3 weeks)
+- Standards seeds:
+  - **Architecture:** Next.js/Node + Postgres (primary) and ASP.NET Core (secondary).
+  - **DevOps:** an AWS catalog (ECS Fargate or App Runner, RDS Postgres, Secrets Manager, CloudWatch) and an Azure catalog (App Service or Container Apps, Azure Database for PostgreSQL, Key Vault, App Insights), both in Terraform.
+- `propose-architecture` greenfield mode, with live npm/NuGet version checks.
+- `request-infrastructure` (TBD for unknowns, never invents; DevOps approval).
+- `derive-/create-foundation-tasks`.
+- Validated on a small greenfield sample app on GitHub.
+
+### Phase 6: Productization, quality and scale (≈3 weeks, then ongoing)
+- **Packaging:**
+  - bundle the MCP server and CLI into single files, so the plugin works straight from the marketplace with no `npm install`;
+  - publish the CLI and a reusable CI action;
+  - version the config schema, with migration notes.
+- **Docs for adopters:**
+  - getting started (onboard a repo in 15 minutes);
+  - configuration reference (config, gates and documents);
+  - example workflows (solo developer, small team, team with a separate QA function);
+  - troubleshooting.
+- **Quality:** `evals/` for the validator, test planner, `dev-complete` (seeded bugs) and `test-queue`, run in CI on skill changes.
+- **Second pilot:** a repo with a different stack and team shape, to flush out anything formful-specific.
+- **Also:**
+  - `pr-review` skill;
+  - headless agents (triage, stale-item nudges);
+  - optional per-PR preview environments, so testing can happen before merge.
+
+### Phase 7: Azure DevOps (≈3–4 weeks, after everything above works on GitHub)
+- `provider-azure-devops` passing the full conformance suite, in both state modes (custom process states and tags). WIQL queries, HTML ↔ markdown, group-based roles, Azure Repos PRs, the `AB#` hybrid with GitHub code, and Epics for initiatives.
+- Azure Pipelines PR validation, plus a service hook → Azure Function running `kworum check`. Environment deployments drive `testing` and `released`.
+- **Validation target:** a sandbox Azure DevOps project with an **ASP.NET Core + Postgres** sample app (xUnit + Playwright), running the whole lifecycle.
+
+## 7. Skill design rules
+
+1. **Backend-neutral.** Use only `kworum` MCP tools. Never name `gh`, `az`, labels or tags in prompts.
+2. **Preconditions first,** with a clear next step when refusing.
+3. **Interview, don't assume.** Record deferred blockers together with their risk.
+4. **Never invent.** Unknown values become `TBD` in an Open Questions section.
+5. **Generate → review → create** for any bulk write to the tracker.
+6. **Handle, stop, report.** Fix trivial issues and list them, stop on judgment calls, and always end with a summary.
+7. **Every handoff sets the single owner** and leaves a comment saying why.
+8. **Process is the SDLC's; technical rules are the repo's.** Tracking, branching, PR format and gates follow the SDLC. The repo's `CLAUDE.md` technical constraints are always obeyed.
+
+## 8. Success measures
+
+- Cycle time: accepted → PR ready → merged → tested → released.
+- Commitment reliability: the share of items released by their committed date.
+- Rejection rate at acceptance, as a proxy for requirements quality.
+- Test fail rate in `testing`, and defects escaping past testing (UAT and production).
+- Validation report and manual test script completeness (target 100%).
+
+## 9. Risks
+
+| Risk | Mitigation |
+|---|---|
+| The abstraction leaks GitHub concepts while ADO waits | `provider-memory` as a second implementation from day one; conformance suite; skills forbidden from naming backend concepts; ADO mapping already designed ([backend-abstraction.md §4](backend-abstraction.md#4-mapping)) |
+| One person holds several roles (common in small teams, including the pilot) | The `selfApproval` policy, audit trail, and non-author PR review |
+| The product grows around one pilot | D13: pilot needs become general extension points; a second pilot with a different shape in Phase 6 |
+| Testing becomes a bottleneck with one tester | The `testing` queue shows wait time on the dashboard; tasks skip testing by default; the functional-tester subagent prepares evidence ahead of time |
+| No shared test environment | Testers run the stack locally (`docker compose`) until a test environment exists; see §10 |
+| Ceremony overhead | `create-task` fast path; skip optional gates; fix overhead in the SDLC, not per repo |
+| People bypass the skills | Server-side checks using the same `gates.yml` |
+| Prompt regressions | `evals/` in CI |
+
+## 10. Remaining open questions
+
+**Product**
+1. **Name.** Decided: Kworum SDLC (D16). Still to do: claim the `kworum-sdlc` GitHub org and the `@kworum-sdlc` npm org, and run a trademark search before publishing.
+2. **License and visibility.** Open source (MIT/Apache-2.0), source-available, or private for now? Where will the repository live?
+
+**Pilot** (see [pilot-formful.md](pilot-formful.md))
+
+3. **The tester's GitHub login,** and whether we can create GitHub teams in the pilot's org.
+4. **Test environment.** Where will the tester test merged work? Options: (a) run it locally (`docker compose`); (b) a shared staging server; (c) AWS staging. (a) works to start; (b) or (c) is needed to drive the `testing` state from deployment events.
+
+## 11. Immediate next steps
+
+1. Load the plugin in Claude Code (`claude --plugin-dir <path-to-kworum-sdlc>`) to try `kworum-status`.
+2. Phase 1: `create-work-item` with the `quality-validator`, then `plan-initiative`, `propose-architecture` (brownfield) and `derive-/create-backlog`.
+3. In the pilot: `git pull`, run `kworum adopt`, merge its pull request, then plan Phase 10 ([pilot-formful.md §4](pilot-formful.md#4-first-initiative-phase-10)).

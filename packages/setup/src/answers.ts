@@ -1,0 +1,140 @@
+/** The answers that drive a setup, and the defaults suggested from what was detected. */
+import { basename } from "node:path";
+import type { Person, Role } from "@kworum-sdlc/core";
+import type { RepoFacts } from "./facts.js";
+import type { TestCommand } from "./scan.js";
+
+export type SetupMode = "init" | "adopt";
+export type PolicyPreset = "solo" | "team" | "strict";
+export type DocContext = { overview: string[]; architecture: string[]; requirements: string[]; other: string[] };
+
+export interface SetupAnswers {
+  mode: SetupMode;
+  /** Target directory (repository root). */
+  dir: string;
+  project: { name: string; description?: string };
+  backend: "github" | "azure-devops";
+  target: { owner: string; repo: string };
+  /** init: create the hosted repository (it must not exist yet). */
+  createRemote: boolean;
+  private: boolean;
+  defaultBranch: string;
+  stack: { languages: string[]; frameworks: string[]; databases: string[]; packageManager?: string; cloud?: string };
+  testing: { frameworks: string[]; commands: TestCommand[] };
+  /** Documents already in the repository that skills should read (repo-relative paths). */
+  context: DocContext;
+  /** init: documents to copy into the new repository as inputs (paths on this machine). */
+  inputs: { overview: string[]; architecture: string[]; requirements: string[] };
+  /** Logins, or one backend group reference ("@org/team"), per role. */
+  roles: Partial<Record<Role, string[]>>;
+  policy: PolicyPreset;
+  environments: { test?: string; production?: string };
+  /** An optional first initiative to open (e.g. "MVP", "Phase 10"). */
+  initiative?: { title: string; summary?: string };
+  bootstrapLabels: boolean;
+}
+
+/** Transitions whose separation-of-duties policy the presets set. */
+export const POLICY_PRESETS: Record<PolicyPreset, { label: string; selfApproval: Record<string, "block" | "warn" | "off"> }> = {
+  solo: { label: "Solo: one person may do everything (no separation-of-duties checks)", selfApproval: { accept: "off", "test-pass": "off", "uat-pass": "off" } },
+  team: { label: "Small team: allowed, but recorded with a warning", selfApproval: {} },
+  strict: { label: "Strict: someone else must accept, test and approve", selfApproval: { accept: "block", "test-pass": "block", "uat-pass": "block" } },
+};
+
+export const STACK_PRESETS = {
+  "node-next-postgres": {
+    label: "Node.js + Next.js + PostgreSQL",
+    stack: { languages: ["TypeScript"], frameworks: ["Next.js", "React"], databases: ["PostgreSQL"], packageManager: "npm", cloud: "AWS" },
+    testing: {
+      frameworks: ["Vitest", "Playwright"],
+      commands: [
+        { command: "npm test", cwd: "", label: "tests" },
+        { command: "npx playwright test", cwd: "", label: "e2e" },
+      ],
+    },
+  },
+  "dotnet-postgres": {
+    label: ".NET (ASP.NET Core) + PostgreSQL",
+    stack: { languages: ["C#"], frameworks: ["ASP.NET Core"], databases: ["PostgreSQL"], packageManager: "dotnet", cloud: "Azure" },
+    testing: {
+      frameworks: ["xUnit", "Playwright"],
+      commands: [{ command: "dotnet test", cwd: "", label: "tests" }],
+    },
+  },
+  other: {
+    label: "Other / decide later",
+    stack: { languages: [], frameworks: [], databases: [] },
+    testing: { frameworks: [], commands: [] },
+  },
+} as const;
+export type StackPreset = keyof typeof STACK_PRESETS;
+
+export interface Suggestions {
+  me?: Person;
+  /** Contributors from the hosting backend, most active first. */
+  contributors?: Person[];
+}
+
+/** Defaults for every answer, from the facts. The prompts start from these. */
+export function suggestAnswers(facts: RepoFacts, mode: SetupMode, s: Suggestions = {}): SetupAnswers {
+  const origin = facts.git.origin;
+  const me = s.me?.login;
+  const people = suggestedPeople(facts, s);
+  const context: DocContext = { overview: [], architecture: [], requirements: [], other: [] };
+  // "other" documents are offered but not selected by default: skills can still find them.
+  for (const d of facts.docs) if (d.kind !== "other") context[d.kind].push(d.path);
+  const detected = facts.stack;
+  return {
+    mode,
+    dir: facts.dir,
+    project: { name: facts.guess.name, description: facts.guess.description },
+    backend: origin?.backend === "azure-devops" ? "azure-devops" : "github",
+    target:
+      origin?.backend === "github"
+        ? { owner: origin.owner, repo: origin.repo }
+        : { owner: me ?? "", repo: slugName(basename(facts.dir)) },
+    createRemote: mode === "init" && !origin,
+    private: true,
+    defaultBranch: facts.git.defaultBranch ?? "main",
+    stack: {
+      languages: detected.languages,
+      frameworks: detected.frameworks,
+      databases: detected.databases,
+      packageManager: detected.packageManager,
+    },
+    testing: { frameworks: detected.testFrameworks, commands: detected.testCommands },
+    context: mode === "adopt" ? context : { overview: [], architecture: [], requirements: [], other: [] },
+    inputs: { overview: [], architecture: [], requirements: [] },
+    roles: me
+      ? { "product-owner": [me], architect: [me], engineer: people.length ? people : [me], tester: [] }
+      : { engineer: people },
+    policy: people.length <= 1 ? "solo" : "team",
+    environments: { test: "staging", production: "production" },
+    bootstrapLabels: true,
+  };
+}
+
+/** Automation and AI-agent accounts: they contribute commits but do not hold SDLC roles. */
+export const NON_HUMAN_LOGIN = /(\[bot\]|-bot$|^bot-|^(claude|copilot|github-actions|dependabot|renovate|codex|devin|cursor|sweep|snyk)$)/i;
+
+/** Logins of people who have worked on the repository, most active first. */
+export function suggestedPeople(facts: RepoFacts, s: Suggestions = {}): string[] {
+  const out: string[] = [];
+  const add = (login?: string) => {
+    if (!login || NON_HUMAN_LOGIN.test(login)) return;
+    if (!out.some((o) => o.toLowerCase() === login.toLowerCase())) out.push(login);
+  };
+  for (const c of s.contributors ?? []) add(c.login);
+  for (const a of facts.git.authors) add(a.githubLogin);
+  if (!out.length && s.me) add(s.me.login);
+  return out.slice(0, 10);
+}
+
+export function slugName(text: string): string {
+  return (
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "project"
+  );
+}

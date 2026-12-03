@@ -1,0 +1,38 @@
+---
+name: kworum-status
+description: Show where SDLC work stands — the current user's roles and queue, or one work item with its gate, owner, acceptance criteria and the transitions open to the user. Use when the user asks "what's on my plate", "where is #42", "what can I do with this issue", or similar.
+---
+
+# SDLC status
+
+Report SDLC state using only the `kworum` MCP tools. Never call `gh`, `az`, or read labels or tags
+directly: the tools already translate the backend into SDLC terms.
+
+## A single work item ("where is #42?")
+
+1. Call `kworum_get_work_item` with the reference the user gave.
+2. Report, in this order:
+   - title, type, **state** and **gate**, owner (or "unassigned: waiting in a queue"), flags;
+   - acceptance criteria verbatim (or the Definition of Done for tasks);
+   - links (parent, blocked-by) and references.
+3. List the transitions the user **can** perform now. For the ones they cannot, give the
+   reasons exactly as the tool returned them. If nothing is open to them, say who owns the next
+   step.
+4. If the user asks for history, call `kworum_history` and summarise who moved it when.
+
+## The user's queue ("what's on my plate?")
+
+1. Call `kworum_whoami` for the user's roles.
+2. Call `kworum_query_work_items` with `owner: "me"` and report each item's ref, state and title.
+3. Add what their roles can pick up, unowned:
+   - product-owner: `states: ["intake"]` (and anything flagged `needs-clarification`, first);
+   - engineer: `states: ["ready"]`;
+   - tester: `states: ["testing"]`.
+4. End with the single most useful next action.
+
+## Rules
+
+- Do not transition, assign or edit anything in this skill. It only reports. If the user asks
+  for a change, say which transition would do it and whether they are allowed.
+- If a tool returns an error about a missing `.kworum/config.yml`, tell the user the repository
+  has not been onboarded to the SDLC yet.

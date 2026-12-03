@@ -1,0 +1,142 @@
+# The SDLC state machine. Single source of truth for the core (agents via MCP), the CLI (CI),
+# and the exporters. See docs/plan.md §5.
+#
+# owner rules after a transition:
+#   keep              leave the owner unchanged
+#   none              unassign (the item waits in a queue)
+#   actor             the person performing the transition
+#   role:<role>       the single member of <role>, or unassigned if the role has several
+#   actorOf:<state>   whoever last moved the item into <state>
+#
+# preconditions (implemented in packages/core/src/checks.ts):
+#   criteria-or-dod        features/bugs/defects need acceptance criteria; tasks need a DoD
+#   no-needs-clarification the item is not flagged needs-clarification
+#   not-blocked            the item is not flagged blocked
+#   dependencies-ready     every blocked-by item is at least in `development` (or released/cancelled)
+#   comment-required       the transition must carry a comment (e.g. rejection feedback)
+#   has-linked-pr          an open or merged pull request references the item
+#   flag:<flag>            the item carries <flag>
+#
+# selfApproval: compare the actor with whoever last moved the item into `against`.
+#   policy block -> refuse; warn -> allow, record a warning in the audit comment.
+#   A repo's .kworum/config.yml can override the policy per transition.
+
+version: 1
+
+states:
+  intake:      { gate: Intake,       terminal: false }
+  ready:       { gate: Requirements, terminal: false }
+  design:      { gate: Design,       terminal: false }
+  development: { gate: Development,  terminal: false }
+  review:      { gate: Development,  terminal: false }
+  testing:     { gate: Testing,      terminal: false }
+  uat:         { gate: UAT,          terminal: false }
+  released:    { gate: Released,     terminal: true }
+  cancelled:   { gate: Cancelled,    terminal: true }
+
+# Where a new work item starts, and who may create it.
+creation:
+  initiative: { initial: intake,      roles: [product-owner] }
+  feature:    { initial: intake,      roles: [product-owner] }
+  bug:        { initial: intake,      roles: [product-owner, engineer, tester] }
+  defect:     { initial: development, roles: [product-owner, tester, engineer], requires: [criteria-or-dod, has-parent], owner: actorOf:development@parent }
+  task:       { initial: development, roles: [engineer], requires: [criteria-or-dod], owner: actor }
+
+transitions:
+  - name: mark-ready
+    from: [intake]
+    to: ready
+    roles: [product-owner]
+    types: [initiative, feature, bug]
+    requires: [criteria-or-dod]
+    removeFlags: [needs-clarification]
+    owner: none
+
+  - name: request-design
+    from: [ready]
+    to: design
+    roles: [product-owner]
+    types: [feature, bug]
+    owner: role:designer
+
+  - name: design-complete
+    from: [design]
+    to: ready
+    roles: [designer, product-owner]
+    owner: none
+
+  - name: accept
+    from: [ready, design]
+    to: development
+    roles: [engineer]
+    types: [feature, bug]
+    requires: [criteria-or-dod, no-needs-clarification, dependencies-ready]
+    owner: actor
+    selfApproval: { against: ready, policy: warn }
+
+  - name: reject
+    from: [ready, design, development, testing]
+    to: intake
+    roles: [engineer, tester]
+    requires: [comment-required]
+    addFlags: [needs-clarification]
+    owner: actorOf:ready
+
+  - name: submit-for-review
+    from: [development]
+    to: review
+    roles: [engineer]
+    requires: [has-linked-pr, not-blocked]
+    owner: keep
+
+  - name: rework
+    from: [review]
+    to: development
+    roles: [engineer]
+    owner: keep
+
+  - name: merge
+    from: [review]
+    to: testing
+    system: true
+    types: [feature, bug, defect]
+    owner: role:tester
+
+  - name: merge-task
+    from: [review]
+    to: uat
+    system: true
+    types: [task]
+    addFlags: [uat-passed]
+    owner: none
+
+  - name: test-pass
+    from: [testing]
+    to: uat
+    roles: [tester]
+    requires: [not-blocked]
+    owner: actorOf:ready
+    selfApproval: { against: development, policy: warn }
+
+  - name: uat-pass
+    from: [uat]
+    to: uat
+    roles: [product-owner]
+    requires: [not-blocked]
+    addFlags: [uat-passed]
+    owner: none
+    selfApproval: { against: development, policy: warn }
+
+  - name: release
+    from: [uat]
+    to: released
+    system: true
+    requires: [flag:uat-passed]
+    owner: none
+
+  - name: cancel
+    from: [intake, ready, design, development, review, testing, uat]
+    to: cancelled
+    roles: [product-owner]
+    requires: [comment-required]
+    owner: none

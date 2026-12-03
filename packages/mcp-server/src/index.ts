@@ -1,0 +1,383 @@
+/**
+ * The kworum MCP server: the only door skills use to reach the tracker. Every write goes through
+ * SdlcService, so gate rules, role checks and the audit trail apply to agents automatically.
+ * Tool names and arguments use SDLC vocabulary only, never backend concepts.
+ */
+import { readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import {
+  FLAGS,
+  LINK_KINDS,
+  PRIORITIES,
+  SdlcError,
+  STATES,
+  WORK_ITEM_TYPES,
+  branchName,
+  type Criterion,
+  type WorkItem,
+  type WorkItemLink,
+} from "@kworum-sdlc/core";
+import type { Runtime } from "@kworum-sdlc/runtime";
+
+export const SERVER_NAME = "kworum";
+export const SERVER_VERSION = "0.1.0";
+
+type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+
+const ok = (value: unknown): ToolResult => ({
+  content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
+});
+
+const fail = (e: unknown): ToolResult => {
+  const message =
+    e instanceof SdlcError
+      ? JSON.stringify({ error: e.message.split("\n")[0], reasons: e.reasons }, null, 2)
+      : e instanceof Error
+        ? e.message
+        : String(e);
+  return { content: [{ type: "text", text: message }], isError: true };
+};
+
+/** Criteria may arrive as plain strings (ids assigned in order) or {id, text}. */
+const CriteriaInput = z
+  .array(z.union([z.string().min(1), z.object({ id: z.string().regex(/^AC-\d+$/), text: z.string().min(1) })]))
+  .describe('Acceptance criteria, ideally "Given …, when …, then …". Strings get ids AC-1, AC-2… in order.');
+
+function toCriteria(input: z.infer<typeof CriteriaInput> | undefined): Criterion[] | undefined {
+  if (!input) return undefined;
+  return input.map((c, i) => (typeof c === "string" ? { id: `AC-${i + 1}`, text: c } : c));
+}
+
+const DodInput = z
+  .array(z.union([z.string().min(1), z.object({ text: z.string().min(1), done: z.boolean() })]))
+  .describe("Definition of Done checklist (tasks).");
+
+const toDod = (input: z.infer<typeof DodInput> | undefined) =>
+  input?.map((d) => (typeof d === "string" ? { text: d, done: false } : d));
+
+const RefArg = z.string().min(1).describe('A work item reference, e.g. "#42" or "42".');
+
+/** Compact view of an item for agents. */
+function present(item: WorkItem, gate?: string) {
+  return {
+    ref: item.ref.display,
+    type: item.type,
+    title: item.title,
+    state: item.state,
+    ...(gate ? { gate } : {}),
+    flags: item.flags,
+    owner: item.owner?.login ?? null,
+    priority: item.priority,
+    summary: item.summary,
+    acceptanceCriteria: item.acceptanceCriteria,
+    definitionOfDone: item.definitionOfDone,
+    references: item.references,
+    links: item.links.map((l) => ({ kind: l.kind, ref: l.ref.display })),
+    notes: item.notes || undefined,
+    url: item.url,
+  };
+}
+
+export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
+  const server = new McpServer(
+    { name: SERVER_NAME, version: SERVER_VERSION },
+    {
+      instructions:
+        "SDLC work tracking. Use these tools (never gh/az or labels directly) to read and move work items. " +
+        "Transitions are checked against the SDLC gate rules and the caller's roles; a refusal lists reasons a person can act on. " +
+        "Call kworum_check_transition before kworum_transition when unsure, and relay refusal reasons verbatim.",
+    },
+  );
+
+  const run =
+    <A,>(fn: (rt: Runtime, args: A) => Promise<unknown> | unknown) =>
+    async (args: A): Promise<ToolResult> => {
+      try {
+        return ok(await fn(getRuntime(), args));
+      } catch (e) {
+        return fail(e);
+      }
+    };
+
+  server.registerTool(
+    "kworum_whoami",
+    { title: "Who am I", description: "The current user and their SDLC roles.", inputSchema: {} },
+    run(async (rt) => rt.service.whoami()),
+  );
+
+  server.registerTool(
+    "kworum_gate_rules",
+    {
+      title: "Gate rules",
+      description: "The SDLC states and transitions (who may perform each, and its preconditions).",
+      inputSchema: {},
+    },
+    run((rt) => ({
+      states: rt.service.gates.config.states,
+      transitions: rt.service.gates.config.transitions.map((t) => ({
+        name: t.name,
+        from: t.from,
+        to: t.to,
+        by: t.system ? "automation" : t.roles,
+        types: t.types,
+        requires: t.requires,
+        selfApproval: t.selfApproval,
+      })),
+      creation: rt.service.gates.config.creation,
+    })),
+  );
+
+  server.registerTool(
+    "kworum_get_work_item",
+    {
+      title: "Get work item",
+      description: "A work item with its gate, and which transitions the current user can perform now (with reasons if not).",
+      inputSchema: { ref: RefArg },
+    },
+    run(async (rt, { ref }: { ref: string }) => {
+      const view = await rt.service.view(ref);
+      return {
+        ...present(view.item, view.gate),
+        transitions: view.transitions.map((t) => ({
+          name: t.transition,
+          to: t.to,
+          allowed: t.allowed,
+          reasons: t.reasons,
+          warnings: t.warnings,
+        })),
+      };
+    }),
+  );
+
+  server.registerTool(
+    "kworum_query_work_items",
+    {
+      title: "Query work items",
+      description: 'Find work items by state, type, flags, owner ("me", "none" or a login) or parent.',
+      inputSchema: {
+        states: z.array(z.enum(STATES)).optional(),
+        types: z.array(z.enum(WORK_ITEM_TYPES)).optional(),
+        flags: z.array(z.enum(FLAGS)).optional(),
+        owner: z.string().optional(),
+        parent: RefArg.optional(),
+        limit: z.number().int().positive().max(500).optional(),
+      },
+    },
+    run(async (rt, a: { states?: WorkItem["state"][]; types?: WorkItem["type"][]; flags?: WorkItem["flags"]; owner?: string; parent?: string; limit?: number }) => {
+      let owner: string | null | undefined = a.owner;
+      if (owner === "none") owner = null;
+      else if (owner === "me") owner = (await rt.service.currentUser()).login;
+      const items = await rt.service.query({
+        states: a.states,
+        types: a.types,
+        flags: a.flags,
+        owner,
+        parent: a.parent ? rt.service.ref(a.parent) : undefined,
+        limit: a.limit,
+      });
+      return items.map((i) => ({
+        ref: i.ref.display,
+        type: i.type,
+        title: i.title,
+        state: i.state,
+        flags: i.flags,
+        owner: i.owner?.login ?? null,
+        priority: i.priority,
+      }));
+    }),
+  );
+
+  server.registerTool(
+    "kworum_create_work_item",
+    {
+      title: "Create work item",
+      description:
+        "Create a work item. Its starting state and allowed creators come from the gate rules (e.g. features start in intake; tasks start in development and need a Definition of Done; defects need a parent).",
+      inputSchema: {
+        type: z.enum(WORK_ITEM_TYPES),
+        title: z.string().min(3),
+        summary: z.string().min(1),
+        acceptanceCriteria: CriteriaInput.optional(),
+        definitionOfDone: DodInput.optional(),
+        priority: z.enum(PRIORITIES).optional(),
+        references: z.array(z.string()).optional().describe("Requirement ids, decision ids, document paths."),
+        parent: RefArg.optional(),
+        blockedBy: z.array(RefArg).optional(),
+        notes: z.string().optional(),
+      },
+    },
+    run(async (rt, a: {
+      type: WorkItem["type"]; title: string; summary: string; acceptanceCriteria?: z.infer<typeof CriteriaInput>;
+      definitionOfDone?: z.infer<typeof DodInput>; priority?: WorkItem["priority"]; references?: string[];
+      parent?: string; blockedBy?: string[]; notes?: string;
+    }) => {
+      const links: WorkItemLink[] = [];
+      if (a.parent) links.push({ kind: "parent", ref: rt.service.ref(a.parent) });
+      for (const b of a.blockedBy ?? []) links.push({ kind: "blocked-by", ref: rt.service.ref(b) });
+      const { ref, warnings } = await rt.service.create({
+        type: a.type,
+        title: a.title,
+        summary: a.summary,
+        acceptanceCriteria: toCriteria(a.acceptanceCriteria),
+        definitionOfDone: toDod(a.definitionOfDone),
+        priority: a.priority,
+        references: a.references,
+        links,
+        notes: a.notes,
+      });
+      const item = await rt.service.tracker.get(ref);
+      return { created: present(item, rt.service.gates.gateOf(item.state)), warnings };
+    }),
+  );
+
+  server.registerTool(
+    "kworum_update_work_item",
+    {
+      title: "Update work item",
+      description: "Change a work item's content (not its state or owner: use transitions and kworum_assign for those).",
+      inputSchema: {
+        ref: RefArg,
+        title: z.string().min(3).optional(),
+        summary: z.string().optional(),
+        acceptanceCriteria: CriteriaInput.optional(),
+        definitionOfDone: DodInput.optional(),
+        priority: z.enum(PRIORITIES).optional(),
+        references: z.array(z.string()).optional(),
+        notes: z.string().optional(),
+      },
+    },
+    run(async (rt, a: {
+      ref: string; title?: string; summary?: string; acceptanceCriteria?: z.infer<typeof CriteriaInput>;
+      definitionOfDone?: z.infer<typeof DodInput>; priority?: WorkItem["priority"]; references?: string[]; notes?: string;
+    }) => {
+      await rt.service.update(a.ref, {
+        title: a.title,
+        summary: a.summary,
+        acceptanceCriteria: toCriteria(a.acceptanceCriteria),
+        definitionOfDone: toDod(a.definitionOfDone),
+        priority: a.priority,
+        references: a.references,
+        notes: a.notes,
+      });
+      return present(await rt.service.tracker.get(rt.service.ref(a.ref)));
+    }),
+  );
+
+  const transitionArgs = {
+    ref: RefArg,
+    transition: z.string().min(1).describe("Transition name from kworum_gate_rules, e.g. mark-ready, accept, reject."),
+    comment: z.string().optional().describe("Why; required by some transitions (reject, cancel)."),
+  };
+
+  server.registerTool(
+    "kworum_check_transition",
+    {
+      title: "Check transition",
+      description: "Dry run: would this transition be allowed for the current user right now? Returns reasons and warnings.",
+      inputSchema: transitionArgs,
+    },
+    run(async (rt, a: { ref: string; transition: string; comment?: string }) =>
+      rt.service.evaluate(a.ref, a.transition, { comment: a.comment }),
+    ),
+  );
+
+  server.registerTool(
+    "kworum_transition",
+    {
+      title: "Transition work item",
+      description:
+        "Move a work item through a gate. Enforces roles, preconditions and separation of duties; sets the next owner; writes an audit comment.",
+      inputSchema: transitionArgs,
+    },
+    run(async (rt, a: { ref: string; transition: string; comment?: string }) => {
+      const r = await rt.service.transition(a.ref, a.transition, { comment: a.comment });
+      return {
+        transition: r.evaluation.transition,
+        from: r.evaluation.from,
+        to: r.evaluation.to,
+        owner: r.owner?.login ?? null,
+        warnings: r.evaluation.warnings,
+        item: present(r.item, rt.service.gates.gateOf(r.item.state)),
+      };
+    }),
+  );
+
+  server.registerTool(
+    "kworum_assign",
+    {
+      title: "Reassign work item",
+      description: "Hand a work item to someone (login) or back to the queue (null). Recorded with an audit comment.",
+      inputSchema: { ref: RefArg, login: z.string().nullable(), comment: z.string().optional() },
+    },
+    run(async (rt, a: { ref: string; login: string | null; comment?: string }) => {
+      await rt.service.assign(a.ref, a.login, { comment: a.comment });
+      return { ref: a.ref, owner: a.login };
+    }),
+  );
+
+  server.registerTool(
+    "kworum_comment",
+    { title: "Comment", description: "Add a markdown comment to a work item.", inputSchema: { ref: RefArg, markdown: z.string().min(1) } },
+    run(async (rt, a: { ref: string; markdown: string }) => {
+      await rt.service.comment(a.ref, a.markdown);
+      return { ok: true };
+    }),
+  );
+
+  server.registerTool(
+    "kworum_link",
+    {
+      title: "Link work items",
+      description: "Link two work items (parent, blocks, blocked-by, relates). The inverse link is recorded too.",
+      inputSchema: { from: RefArg, kind: z.enum(LINK_KINDS), to: RefArg },
+    },
+    run(async (rt, a: { from: string; kind: WorkItemLink["kind"]; to: string }) => {
+      await rt.service.link(a.from, a.kind, a.to);
+      return { ok: true };
+    }),
+  );
+
+  server.registerTool(
+    "kworum_history",
+    { title: "History", description: "State, owner and flag changes of a work item, oldest first.", inputSchema: { ref: RefArg } },
+    run(async (rt, a: { ref: string }) =>
+      (await rt.service.history(a.ref)).map((e) => ({ ...e, ref: e.ref.display, actor: e.actor?.login ?? null })),
+    ),
+  );
+
+  server.registerTool(
+    "kworum_branch_name",
+    {
+      title: "Branch name",
+      description: "The branch name the SDLC convention gives a work item.",
+      inputSchema: { ref: RefArg },
+    },
+    run(async (rt, a: { ref: string }) => {
+      const item = await rt.service.tracker.get(rt.service.ref(a.ref));
+      return branchName(rt.config.repo?.branchPattern ?? "feature/issue-{id}-{slug}", item);
+    }),
+  );
+
+  server.registerTool(
+    "kworum_lint_document",
+    {
+      title: "Lint stage document",
+      description:
+        "Check a stage document (initiative-summary, architecture-proposal, infrastructure-request, foundation-plan, validation-report) has every required section, non-empty.",
+      inputSchema: {
+        type: z.string().min(1),
+        markdown: z.string().optional(),
+        path: z.string().optional().describe("Path relative to the repo root, instead of markdown."),
+      },
+    },
+    run((rt, a: { type: string; markdown?: string; path?: string }) => {
+      if (!a.markdown && !a.path) throw new Error("Give markdown or path.");
+      const text = a.markdown ?? readFileSync(isAbsolute(a.path!) ? a.path! : join(rt.root, a.path!), "utf8");
+      return rt.service.lint(text, a.type);
+    }),
+  );
+
+  return server;
+}

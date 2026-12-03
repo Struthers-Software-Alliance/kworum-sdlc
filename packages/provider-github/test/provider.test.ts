@@ -1,0 +1,193 @@
+/** GitHubProvider against a small in-process fake of the REST client (no network). */
+import { describe, expect, it } from "vitest";
+import type { Octokit } from "@octokit/rest";
+import { GitHubProvider } from "@kworum-sdlc/provider-github";
+import { trackerConformance } from "@kworum-sdlc/conformance";
+
+interface FakeIssue {
+  id: number;
+  number: number;
+  title: string;
+  body: string | null;
+  state: "open" | "closed";
+  state_reason?: string | null;
+  labels: { name: string }[];
+  assignees: { login: string }[];
+  user: { login: string };
+  created_at: string;
+  updated_at: string;
+  html_url: string;
+}
+
+/** Just enough of Octokit for the tracker side of the provider. */
+function fakeGitHub(me = "octo-user") {
+  const issues: FakeIssue[] = [];
+  const events: Record<number, { event: string; created_at: string; actor: { login: string }; label?: { name: string }; assignee?: { login: string } }[]> = {};
+  const subIssues: Record<number, number[]> = {};
+  const comments: Record<number, string[]> = {};
+  const createParams: { labels?: string[]; assignees?: string[] }[] = [];
+  let clock = 0;
+  const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, clock++)).toISOString();
+  const find = (n: number) => {
+    const i = issues.find((x) => x.number === n);
+    if (!i) throw Object.assign(new Error("Not Found"), { status: 404 });
+    return i;
+  };
+  const log = (n: number, e: Omit<(typeof events)[number][number], "created_at" | "actor">) =>
+    (events[n] ??= []).push({ ...e, created_at: now(), actor: { login: me } });
+  const setLabels = (i: FakeIssue, names: string[]) => {
+    const before = i.labels.map((l) => l.name);
+    for (const n of before) if (!names.includes(n)) log(i.number, { event: "unlabeled", label: { name: n } });
+    for (const n of names) if (!before.includes(n)) log(i.number, { event: "labeled", label: { name: n } });
+    i.labels = names.map((name) => ({ name }));
+  };
+  const setAssignees = (i: FakeIssue, logins: string[]) => {
+    for (const a of i.assignees) if (!logins.includes(a.login)) log(i.number, { event: "unassigned", assignee: a });
+    for (const l of logins) if (!i.assignees.some((a) => a.login === l)) log(i.number, { event: "assigned", assignee: { login: l } });
+    i.assignees = logins.map((login) => ({ login }));
+  };
+
+  const listForRepo = async (p: { labels?: string; assignee?: string }) => {
+    const want = p.labels?.split(",") ?? [];
+    return {
+      data: issues.filter(
+        (i) =>
+          want.every((w) => i.labels.some((l) => l.name === w)) &&
+          (!p.assignee || (p.assignee === "none" ? i.assignees.length === 0 : i.assignees.some((a) => a.login === p.assignee))),
+      ),
+    };
+  };
+  const listEvents = async (p: { issue_number: number }) => ({ data: events[p.issue_number] ?? [] });
+
+  const octokit = {
+    issues: {
+      create: async (p: { title: string; body: string; labels?: string[]; assignees?: string[] }) => {
+        const n = issues.length + 1;
+        const at = now();
+        const issue: FakeIssue = {
+          id: 1000 + n, number: n, title: p.title, body: p.body, state: "open", labels: [], assignees: [],
+          user: { login: me }, created_at: at, updated_at: at, html_url: `https://github.com/o/r/issues/${n}`,
+        };
+        issues.push(issue);
+        createParams.push(p);
+        // Like real GitHub: labels/assignees given on create are applied by a background job, so
+        // their events are recorded after whatever the caller does next.
+        if (p.labels?.length || p.assignees?.length) {
+          setTimeout(() => {
+            setLabels(issue, [...issue.labels.map((l) => l.name), ...(p.labels ?? [])]);
+            setAssignees(issue, p.assignees ?? []);
+          }, 0);
+        }
+        return { data: issue };
+      },
+      get: async (p: { issue_number: number }) => ({ data: structuredClone(find(p.issue_number)) }),
+      update: async (p: { issue_number: number; title?: string; body?: string; state?: "open" | "closed"; state_reason?: string; labels?: string[]; assignees?: string[] }) => {
+        const i = find(p.issue_number);
+        if (p.title) i.title = p.title;
+        if (p.body !== undefined) i.body = p.body;
+        if (p.state) {
+          i.state = p.state;
+          i.state_reason = p.state_reason ?? null;
+        }
+        if (p.labels) setLabels(i, p.labels);
+        if (p.assignees) setAssignees(i, p.assignees);
+        return { data: i };
+      },
+      setLabels: async (p: { issue_number: number; labels: string[] }) => {
+        setLabels(find(p.issue_number), p.labels);
+        return { data: [] };
+      },
+      createComment: async (p: { issue_number: number; body: string }) => {
+        (comments[p.issue_number] ??= []).push(p.body);
+        return { data: {} };
+      },
+      listForRepo,
+      listEvents,
+    },
+    users: { getAuthenticated: async () => ({ data: { login: me, name: null } }) },
+    request: async (route: string, p: { issue_number: number; sub_issue_id: number }) => {
+      if (route !== "POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues") throw new Error(`unexpected ${route}`);
+      const child = issues.find((i) => i.id === p.sub_issue_id)!;
+      const list = (subIssues[p.issue_number] ??= []);
+      if (list.includes(child.number)) throw Object.assign(new Error("already a sub-issue"), { status: 422 });
+      list.push(child.number);
+      return { data: {} };
+    },
+    paginate: async (fn: unknown, p: Record<string, unknown>) => {
+      if (fn === "GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues") {
+        return (subIssues[p.issue_number as number] ?? []).map((n) => find(n));
+      }
+      return (await (fn as (p: unknown) => Promise<{ data: unknown[] }>)(p)).data;
+    },
+  };
+  return { octokit: octokit as unknown as Octokit, issues, comments, subIssues, createParams };
+}
+
+trackerConformance("github (fake REST client)", () => {
+  const { octokit } = fakeGitHub();
+  return { tracker: new GitHubProvider({ owner: "o", repo: "r", octokit }), assignee: { login: "someone" } };
+});
+
+describe("GitHubProvider specifics", () => {
+  const make = () => {
+    const fake = fakeGitHub();
+    return { ...fake, gh: new GitHubProvider({ owner: "o", repo: "r", octokit: fake.octokit }) };
+  };
+  const draft = { type: "feature" as const, title: "T", summary: "S", acceptanceCriteria: [{ id: "AC-1", text: "Given…" }] };
+
+  it("never sets labels or assignees on create (GitHub applies those asynchronously)", async () => {
+    const { gh, createParams } = make();
+    const ref = await gh.create(draft, { state: "ready", owner: { login: "bob" } });
+    expect(createParams).toEqual([{ ...createParams[0], labels: undefined, assignees: undefined }]);
+    await gh.setState(ref, "development");
+    await new Promise((r) => setTimeout(r, 5)); // let any background job run
+    const states = (await gh.history(ref)).flatMap((e) => (e.kind === "state-changed" ? [e.to] : []));
+    expect(states).toEqual(["ready", "development"]);
+    expect((await gh.get(ref)).owner).toEqual({ login: "bob" });
+  });
+
+  it("parses references in all the forms people paste, for this repo only", () => {
+    const { gh } = make();
+    for (const t of ["42", "#42", "o/r#42", "O/R#42", "https://github.com/o/r/issues/42"]) expect(gh.parseRef(t)?.id).toBe("42");
+    expect(gh.parseRef("other/r#42")).toBeNull();
+    expect(gh.parseRef("https://github.com/o/r/pull/42")).toBeNull();
+  });
+
+  it("closes the issue on released/cancelled, and reopens it when work goes back", async () => {
+    const { gh, issues } = make();
+    const ref = await gh.create(draft, { state: "uat", owner: null });
+    await gh.setState(ref, "released");
+    expect(issues[0]).toMatchObject({ state: "closed", state_reason: "completed" });
+    // e.g. a merged PR closed it while it was in testing; a rejection reopens it
+    await gh.setState(ref, "intake");
+    expect(issues[0]?.state).toBe("open");
+    const other = await gh.create(draft, { state: "intake", owner: null });
+    await gh.setState(other, "cancelled");
+    expect(issues[1]).toMatchObject({ state: "closed", state_reason: "not_planned" });
+  });
+
+  it("leaves a closed issue closed while it is in testing or UAT", async () => {
+    const { gh, issues } = make();
+    const ref = await gh.create(draft, { state: "review", owner: null });
+    issues[0]!.state = "closed"; // the PR's "Closes #1" closed it on merge
+    await gh.setState(ref, "testing");
+    expect(issues[0]?.state).toBe("closed");
+  });
+
+  it("mirrors parent links to sub-issues, idempotently", async () => {
+    const { gh, subIssues } = make();
+    const parent = await gh.create({ ...draft, type: "initiative" }, { state: "intake", owner: null });
+    const child = await gh.create(draft, { state: "intake", owner: null });
+    await gh.link(child, "parent", parent);
+    await gh.link(child, "parent", parent);
+    expect(subIssues[1]).toEqual([2]);
+  });
+
+  it("keeps labels people added by hand when changing state", async () => {
+    const { gh, issues } = make();
+    const ref = await gh.create(draft, { state: "intake", owner: null });
+    issues[0]!.labels.push({ name: "accessibility" });
+    await gh.setState(ref, "ready");
+    expect(issues[0]!.labels.map((l) => l.name).sort()).toEqual(["accessibility", "priority:normal", "state:ready", "type:feature"]);
+  });
+});

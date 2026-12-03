@@ -1,0 +1,213 @@
+/** The files setup writes, rendered from the answers. Pure functions. */
+import { ROLES, slugify, type Role } from "@kworum-sdlc/core";
+import { stringify } from "yaml";
+import { POLICY_PRESETS, type SetupAnswers } from "./answers.js";
+import type { RepoFacts } from "./facts.js";
+
+const ROLE_DUTIES: Record<Role, string> = {
+  "product-owner": "Writes and readies requirements; resolves clarifications; signs off UAT",
+  architect: "Approves architecture proposals and decisions",
+  engineer: "Accepts work, builds it test-first, opens pull requests, reviews others' pull requests",
+  tester: "Tests merged work against its manual test script; records results; raises defects",
+  devops: "Reviews infrastructure requests; owns environments and deployments",
+  designer: "Owns the optional design step",
+};
+
+export function initiativeSlug(title: string): string {
+  return slugify(title, 40);
+}
+
+export function renderConfig(a: SetupAnswers): string {
+  const roles: Record<string, string[]> = {};
+  for (const r of ROLES) if (a.roles[r]?.length) roles[r] = a.roles[r]!;
+  const selfApproval = POLICY_PRESETS[a.policy].selfApproval;
+  const config = {
+    project: { name: a.project.name, ...(a.project.description ? { description: a.project.description } : {}) },
+    tracker: { backend: a.backend, ...(a.backend === "github" ? { github: { owner: a.target.owner, repo: a.target.repo } } : {}) },
+    repo: {
+      backend: a.backend,
+      defaultBranch: a.defaultBranch,
+      branchPattern: "feature/issue-{id}-{slug}",
+    },
+    roles,
+    policy: { selfApproval },
+    environments: Object.fromEntries(Object.entries(a.environments).filter(([, v]) => v)),
+    stack: Object.fromEntries(Object.entries(a.stack).filter(([, v]) => (Array.isArray(v) ? v.length : v))),
+    context: contextWithInputs(a),
+  };
+  return [
+    "# SDLC configuration for this repository.",
+    `# Policy preset: ${a.policy} (${POLICY_PRESETS[a.policy].label}).`,
+    "# Customise the workflow with .kworum/gates.yml and document templates with .kworum/documents.yml.",
+    "",
+    stringify(config, { lineWidth: 0 }).trimEnd(),
+    "",
+  ].join("\n");
+}
+
+/** Repo-relative destination of each copied input document. */
+export function inputDestinations(a: SetupAnswers): { source: string; dest: string; kind: keyof SetupAnswers["inputs"] }[] {
+  const out: { source: string; dest: string; kind: keyof SetupAnswers["inputs"] }[] = [];
+  const used = new Set<string>();
+  for (const kind of ["overview", "architecture", "requirements"] as const) {
+    for (const source of a.inputs[kind]) {
+      const base = source.replace(/\\/g, "/").split("/").pop() || `${kind}.md`;
+      let dest = `docs/sdlc/inputs/${base}`;
+      for (let i = 2; used.has(dest); i++) dest = `docs/sdlc/inputs/${i}-${base}`;
+      used.add(dest);
+      out.push({ source, dest, kind });
+    }
+  }
+  return out;
+}
+
+function contextWithInputs(a: SetupAnswers) {
+  const ctx = { overview: [...a.context.overview], architecture: [...a.context.architecture], requirements: [...a.context.requirements], other: [...a.context.other] };
+  for (const i of inputDestinations(a)) ctx[i.kind].push(i.dest);
+  return Object.fromEntries(Object.entries(ctx).filter(([, v]) => v.length));
+}
+
+export function renderTesting(a: SetupAnswers): string {
+  const lines = [
+    "# Testing",
+    "",
+    "How the SDLC's agents test this repository. They read this before planning, writing or running",
+    "tests. Edit it whenever the setup changes.",
+    "",
+    "## Frameworks",
+    "",
+    ...(a.testing.frameworks.length ? a.testing.frameworks.map((f) => `- ${f}`) : ["- TBD: none detected yet."]),
+    "",
+    "## Commands",
+    "",
+  ];
+  if (a.testing.commands.length) {
+    lines.push("| What | Where | Command |", "|---|---|---|");
+    for (const c of a.testing.commands) lines.push(`| ${c.label} | ${c.cwd ? `\`${c.cwd}/\`` : "root"} | \`${c.command}\` |`);
+  } else {
+    lines.push("TBD: add the commands that run the test suites.");
+  }
+  lines.push(
+    "",
+    "## Conventions",
+    "",
+    "<!-- Where tests live, naming patterns, fixtures, services they need (databases, browsers),",
+    "     and anything that must be built first. -->",
+    "TBD",
+    "",
+  );
+  return lines.join("\n");
+}
+
+export const CLAUDE_SECTION_HEADING = "## SDLC";
+
+export function renderClaudeSection(a: SetupAnswers): string {
+  return [
+    CLAUDE_SECTION_HEADING,
+    "",
+    "This repository runs its work through the SDLC ([docs/sdlc/README.md](docs/sdlc/README.md)).",
+    "",
+    "- All work is tracked as issues and moves through gates: intake → ready → development → review →",
+    "  testing → uat → released. Use the SDLC skills and the `sdlc_*` tools to read and move work;",
+    "  never edit state labels or assignees by hand.",
+    "- Branches are named `feature/issue-{id}-{slug}`. Pull request titles start with `#<issue>:` and",
+    "  the body carries the validation report.",
+    `- Work on a branch and open a pull request; never push to \`${a.defaultBranch}\`.`,
+    "- Test commands and conventions: `.claude/testing.md`.",
+    "",
+  ].join("\n");
+}
+
+export function renderClaudeMd(a: SetupAnswers): string {
+  return [`# ${a.project.name}`, "", ...(a.project.description ? [a.project.description, ""] : []), renderClaudeSection(a)].join("\n");
+}
+
+export function renderTeamReadme(a: SetupAnswers): string {
+  const roleRows = ROLES.filter((r) => a.roles[r]?.length).map(
+    (r) => `| ${r} | ${a.roles[r]!.map((p) => (p.startsWith("@") ? p : `@${p}`)).join(", ")} | ${ROLE_DUTIES[r]} |`,
+  );
+  const ctx = contextWithInputs(a) as Record<string, string[]>;
+  const ctxRows = Object.entries(ctx).flatMap(([k, paths]) => paths.map((p) => `| ${k} | [${p}](../../${p}) |`));
+  return [
+    `# How ${a.project.name} works`,
+    "",
+    "Work on this repository runs through the SDLC: every change starts as an issue, moves through",
+    "gates with one named owner at a time, and reaches production through a reviewed, tested pull request.",
+    "",
+    "## Roles",
+    "",
+    "| Role | People | Responsible for |",
+    "|---|---|---|",
+    ...roleRows,
+    "",
+    `Separation of duties: **${a.policy}**. ${POLICY_PRESETS[a.policy].label}.`,
+    "",
+    "## Workflow",
+    "",
+    "```",
+    "intake ──► ready ──► [design] ──► development ──► review ──► testing ──► uat ──► released",
+    "  ▲  product owner      engineer accepts    PR open    merged; tester  PO signs off",
+    "  └── needs-clarification (an engineer or tester sends it back) ◄──┘",
+    "```",
+    "",
+    "| You are… | Start with |",
+    "|---|---|",
+    "| Product owner | `/create-work-item`, `/review-queue --po`, `/plan-initiative` |",
+    "| Engineer | `/review-queue --dev`, `/dev-work #<issue>`, `/dev-complete` |",
+    "| Tester | `/test-queue` |",
+    "| Anyone | `/kworum-status`, `/next` |",
+    "",
+    "## Documents",
+    "",
+    "Stage documents for each initiative live in `docs/sdlc/<initiative>/`. Skills read these existing documents for context:",
+    "",
+    ...(ctxRows.length ? ["| Kind | Document |", "|---|---|", ...ctxRows] : ["None recorded yet; add paths under `context:` in `.kworum/config.yml`."]),
+    "",
+    "Configuration: `.kworum/config.yml` · tests: `.claude/testing.md`.",
+    "",
+  ].join("\n");
+}
+
+export function renderInitiativeReadme(a: SetupAnswers): string {
+  const i = a.initiative!;
+  return [
+    `# ${i.title}`,
+    "",
+    ...(i.summary ? [i.summary, ""] : []),
+    "Stage documents for this initiative, in order:",
+    "",
+    "1. `initiative-summary.md`: what and why (product owner, via `/plan-initiative`)",
+    "2. `architecture-proposal.md`: how (engineer, via `/propose-architecture`; architect approves)",
+    "3. `infrastructure-request.md`: environments (if needed; devops reviews)",
+    "4. The backlog: issues under the initiative issue (via `/derive-backlog`, reviewed, then `/create-backlog`)",
+    "",
+  ].join("\n");
+}
+
+export function renderPrBody(facts: RepoFacts, a: SetupAnswers, files: { path: string; action: string }[]): string {
+  const lines = [
+    `This pull request moves **${a.project.name}** onto the SDLC for all future work. Past work is left as it is.`,
+    "",
+    "### What changes for the team",
+    "",
+    "- Work is tracked as **issues** that move through gates (intake → ready → development → review → testing → uat → released), with one named owner at a time. See `docs/sdlc/README.md`.",
+    "- Branches become `feature/issue-{id}-{slug}`" +
+      (facts.git.conventions.branchSamples.length ? ` (recently: ${facts.git.conventions.branchSamples.map((b) => `\`${b}\``).join(", ")})` : "") +
+      ".",
+    "- Pull request titles start with `#<issue>:` and the body carries a validation report against the issue's acceptance criteria.",
+  ];
+  const noPrCi = facts.ci.workflows.filter((w) => !w.onPullRequest);
+  if (facts.ci.system === "github-actions" && noPrCi.length === facts.ci.workflows.length) {
+    lines.push(`- **Recommended:** CI does not run on pull requests today (${noPrCi.map((w) => `\`${w.path}\``).join(", ")}). Add a \`pull_request\` trigger so validation reports can link to CI runs before merge.`);
+  }
+  lines.push("", "### Files", "", ...files.map((f) => `- \`${f.path}\`: ${f.action}`));
+  lines.push("", "### Detected", "");
+  if (a.stack.languages.length || a.stack.frameworks.length) lines.push(`- Stack: ${[...a.stack.languages, ...a.stack.frameworks, ...a.stack.databases].join(", ")}`);
+  if (a.testing.commands.length) lines.push(`- Test commands: ${a.testing.commands.map((c) => `\`${c.command}\`${c.cwd ? ` in \`${c.cwd}\`` : ""}`).join(", ")}`);
+  const ctx = Object.values(a.context).flat();
+  if (ctx.length) lines.push(`- Context documents for the agents: ${ctx.map((p) => `\`${p}\``).join(", ")}`);
+  lines.push(`- History: ${facts.git.commitCount} commits, ${facts.git.authors.length} authors, ${facts.git.conventions.pullRequestMerges} pull-request merges in the last 100 merges`);
+  lines.push("", "Please check the roles in `.kworum/config.yml` and the commands in `.claude/testing.md` before merging.", "");
+  lines.push("_Generated by `kworum adopt`._");
+  return lines.join("\n");
+}

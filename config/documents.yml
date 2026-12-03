@@ -1,0 +1,63 @@
+# Stage document schemas. Every listed section is required as a level-2 heading ("## Name"),
+# in any order, with a non-empty body. Write "None identified." rather than leaving one empty.
+# "TBD" is allowed in a body but is reported as an open item.
+
+initiative-summary:
+  title: Initiative Summary
+  sections:
+    - Overview
+    - Glossary
+    - User Roles and Workflows
+    - Capabilities
+    - Integrations
+    - Business Constraints
+    - Scope and Boundaries
+    - Blockers
+    - Next Steps
+
+architecture-proposal:
+  title: Architecture Proposal
+  sections:
+    - Context
+    - Decisions
+    - Components
+    - Data
+    - Security
+    - Observability
+    - Alternatives Considered
+    - Risks
+    - Open Questions
+
+infrastructure-request:
+  title: Infrastructure Request
+  sections:
+    - Summary
+    - Environments
+    - Compute
+    - Data Stores
+    - Networking
+    - Security and Secrets
+    - Monitoring and Alerting
+    - Disaster Recovery
+    - Timeline
+    - Open Questions
+
+foundation-plan:
+  title: Foundation Plan
+  sections:
+    - Summary
+    - Tasks
+    - Dependencies
+    - Out of Scope
+
+validation-report:
+  title: Validation Report
+  sections:
+    - Summary
+    - Acceptance Criteria
+    - Automated Tests
+    - Functional Validation
+    - Manual Test Script
+    - Code Review
+    - Documentation
+    - Discrepancies and Decisions

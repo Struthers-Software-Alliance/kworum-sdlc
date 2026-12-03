@@ -1,0 +1,162 @@
+/** Loading of the SDLC's own rule files (config/*.yml) and a target repo's .kworum/config.yml. */
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
+import { z } from "zod";
+import { FLAGS, ROLES, STATES, WORK_ITEM_TYPES } from "./types.js";
+
+/** The SDLC repo's config/ folder (works from both src/ and dist/). */
+export const DEFAULT_CONFIG_DIR = fileURLToPath(new URL("../../../config/", import.meta.url));
+
+export function readYamlFile(path: string): unknown {
+  return parseYaml(readFileSync(path, "utf8"));
+}
+
+// ---------------------------------------------------------------- gates.yml
+
+const State = z.enum(STATES);
+const Role = z.enum(ROLES);
+const Flag = z.enum(FLAGS);
+const WorkItemType = z.enum(WORK_ITEM_TYPES);
+
+const OwnerRule = z
+  .string()
+  .regex(/^(keep|none|actor|role:[a-z-]+|actorOf:[a-z]+(@parent)?)$/, "invalid owner rule");
+
+const SelfApprovalPolicy = z.enum(["block", "warn", "off"]);
+
+export const TransitionRuleSchema = z.object({
+  name: z.string().regex(/^[a-z][a-z-]*$/),
+  from: z.array(State).min(1),
+  to: State,
+  roles: z.array(Role).default([]),
+  system: z.boolean().default(false),
+  types: z.array(WorkItemType).optional(),
+  requires: z.array(z.string()).default([]),
+  addFlags: z.array(Flag).default([]),
+  removeFlags: z.array(Flag).default([]),
+  owner: OwnerRule.default("keep"),
+  selfApproval: z.object({ against: State, policy: SelfApprovalPolicy }).optional(),
+});
+export type TransitionRule = z.infer<typeof TransitionRuleSchema>;
+
+export const CreationRuleSchema = z.object({
+  initial: State,
+  roles: z.array(Role).min(1),
+  requires: z.array(z.string()).default([]),
+  owner: OwnerRule.default("none"),
+});
+export type CreationRule = z.infer<typeof CreationRuleSchema>;
+
+export const GatesConfigSchema = z
+  .object({
+    version: z.literal(1),
+    states: z.record(State, z.object({ gate: z.string(), terminal: z.boolean() })),
+    creation: z.record(WorkItemType, CreationRuleSchema),
+    transitions: z.array(TransitionRuleSchema).min(1),
+  })
+  .superRefine((cfg, ctx) => {
+    const names = new Set<string>();
+    for (const t of cfg.transitions) {
+      if (names.has(t.name)) ctx.addIssue({ code: "custom", message: `duplicate transition ${t.name}` });
+      names.add(t.name);
+      if (!t.system && t.roles.length === 0) {
+        ctx.addIssue({ code: "custom", message: `transition ${t.name} needs roles or system: true` });
+      }
+    }
+  });
+export type GatesConfig = z.infer<typeof GatesConfigSchema>;
+
+export function loadGatesConfig(path = join(DEFAULT_CONFIG_DIR, "gates.yml")): GatesConfig {
+  return GatesConfigSchema.parse(readYamlFile(path));
+}
+
+// ---------------------------------------------------------------- documents.yml
+
+export const DocumentSchemasSchema = z.record(
+  z.string(),
+  z.object({ title: z.string(), sections: z.array(z.string()).min(1) }),
+);
+export type DocumentSchemas = z.infer<typeof DocumentSchemasSchema>;
+
+export function loadDocumentSchemas(path = join(DEFAULT_CONFIG_DIR, "documents.yml")): DocumentSchemas {
+  return DocumentSchemasSchema.parse(readYamlFile(path));
+}
+
+// ---------------------------------------------------------------- .kworum/config.yml
+
+const GitHubTarget = z.object({ owner: z.string().min(1), repo: z.string().min(1) });
+const MemoryTarget = z.object({ stateFile: z.string().optional() });
+/** A backend group reference ("@org/team") or an explicit list of logins. */
+const RoleRef = z.union([z.string().min(1), z.array(z.string().min(1))]);
+
+export const RepoConfigSchema = z.object({
+  tracker: z.object({
+    backend: z.enum(["github", "memory", "azure-devops"]),
+    github: GitHubTarget.optional(),
+    memory: MemoryTarget.optional(),
+  }),
+  repo: z
+    .object({
+      backend: z.enum(["github", "memory", "azure-devops"]),
+      github: GitHubTarget.optional(),
+      defaultBranch: z.string().default("main"),
+      branchPattern: z.string().default("feature/issue-{id}-{slug}"),
+    })
+    .optional(),
+  roles: z.partialRecord(Role, RoleRef).default({}),
+  policy: z
+    .object({ selfApproval: z.record(z.string(), SelfApprovalPolicy).default({}) })
+    .default({ selfApproval: {} }),
+  environments: z
+    .object({ test: z.string().optional(), production: z.string().optional() })
+    .default({}),
+  project: z.object({ name: z.string().min(1), description: z.string().optional() }).optional(),
+  /** What the repository is built with; guides architecture and test skills. */
+  stack: z
+    .object({
+      languages: z.array(z.string()).default([]),
+      frameworks: z.array(z.string()).default([]),
+      databases: z.array(z.string()).default([]),
+      packageManager: z.string().optional(),
+      cloud: z.string().optional(),
+    })
+    .optional(),
+  /** Existing documents the skills read for context (paths relative to the repo root). */
+  context: z
+    .object({
+      overview: z.array(z.string()).default([]),
+      architecture: z.array(z.string()).default([]),
+      requirements: z.array(z.string()).default([]),
+      other: z.array(z.string()).default([]),
+    })
+    .optional(),
+});
+export type RepoConfig = z.infer<typeof RepoConfigSchema>;
+
+export const REPO_CONFIG_PATH = join(".kworum", "config.yml");
+
+/** Walk up from `start` to find a directory containing .kworum/config.yml. */
+export function findRepoConfig(start: string): string | null {
+  let dir = resolve(start);
+  for (;;) {
+    const candidate = join(dir, REPO_CONFIG_PATH);
+    if (existsSync(candidate)) return candidate;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+export function parseRepoConfig(raw: unknown): RepoConfig {
+  const cfg = RepoConfigSchema.parse(raw);
+  if (cfg.tracker.backend === "github" && !cfg.tracker.github) {
+    throw new Error("tracker.github { owner, repo } is required when tracker.backend is github");
+  }
+  return cfg;
+}
+
+export function loadRepoConfig(path: string): RepoConfig {
+  return parseRepoConfig(readYamlFile(path));
+}

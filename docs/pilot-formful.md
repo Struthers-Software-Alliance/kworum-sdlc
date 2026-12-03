@@ -1,0 +1,107 @@
+# Pilot: formful-collaboration
+
+Pilot repository: `Struthers-Software-Alliance/formful-collaboration` (local checkout at
+`C:\source\formful-collaboration`).
+
+**Principle: the pilot repo conforms to the SDLC, not the other way round.** From the
+pilot's start, all new work is tracked as issues and moves through the SDLC gates. Past work
+stays as it is; nothing is migrated backwards.
+
+## 1. Where the repo is today
+
+Formful is **brownfield** with a document-driven process:
+
+- `readme.md` is the product spec. `docs/ProductUses.md` holds numbered requirements (`REG-04`). `docs/Architecture.md` holds numbered decisions (`D148`).
+- `docs/ImplementationPlan.md` lists the phases. `docs/implementation/phase-N.md` breaks each phase into tasks (`P12-7`) written in markdown.
+- `vision/web/content/status.json` holds `phases[]` and `items[]`, edited by hand and flipped by each phase's closing task. Each item has `{id, title, phase, state: planned|in-progress|done, pr, requirements[]}`; each phase has `{id, title, order, closed, summary}`.
+- GitHub issues are barely used (a few coarse ones, such as #140 and #152), and the labels are GitHub's defaults.
+- CI runs only on pushes to `main`, not on pull requests.
+- PR titles use `P12-7:`, and branches use `claude/…`.
+
+**Stack:** Bun workspaces. A framework-free JS core sits at the root. `builder/api` is Bun +
+Postgres (`pg`, `pg-boss`, better-auth). `vision/web` is Next.js 16 / React 19. Tests are
+`bun test`, plus `vision/web`'s `test:a11y`, `test:e2e` and `test:bundles` (Playwright in a
+container, real Postgres).
+
+## 2. Team and roles
+
+| Person | Roles |
+|---|---|
+| Simon | product-owner, architect, engineer |
+| Dan | engineer |
+| Benjamin | tester |
+
+Each role maps to a GitHub team in the org: `product-owners`, `architects`, `engineers` and
+`testers`. Until the teams exist, `.kworum/config.yml` lists the logins directly.
+
+## 3. What changes going forward
+
+| Area | Before | After (SDLC) |
+|---|---|---|
+| Unit of work | Task in `docs/implementation/phase-N.md` | **GitHub issue**: a sub-issue of the phase's *initiative* issue, with one owner and an SDLC state |
+| Planning a phase | Write `ImplementationPlan.md` section + `phase-N.md` guide | `plan-initiative` → `propose-architecture` (an addendum to `Architecture.md`) → `derive-/create-backlog`. Documents live in `docs/sdlc/<initiative>/` |
+| Acceptance criteria | Prose in the guide / `ProductUses.md` | Given/When/Then in the issue, validated. Issues cite requirement ids (`REG-13`) and decisions (`D148`) |
+| Acceptance | Implicit | `review-queue --dev` (Dan or Simon) |
+| Testing | Automated only | Automated, plus **manual testing by Benjamin** (`test-queue`), then UAT by Simon |
+| Branches | `claude/…` | `feature/issue-{id}-{slug}` |
+| PR titles / bodies | `P12-7: …` | `#<issue>: …`, with the validation report and manual test script, and `Closes #<issue>` |
+| Status | Hand-edited `status.json` | **Generated from issues** (§5) |
+| CI | Push to `main` only | **Also on `pull_request`**, plus the SDLC `gate-check` / `pr-validate` workflows |
+| Labels | GitHub defaults | SDLC taxonomy, applied by `kworum adopt` |
+| Agent instructions | `CLAUDE.md` + guide README §5 | `CLAUDE.md` keeps the technical hard rules; process rules point at the SDLC skills |
+
+**What stays:**
+- The spec, `ProductUses.md` and `Architecture.md`, which issues cite.
+- The technical hard rules in `CLAUDE.md`: never push to `main`, no symlinks, LF/CRLF handling, exact numbers, a framework-free core, don't reformat `parse.js`/`doc.js`.
+
+**What becomes historical:** the existing `docs/implementation/*.md` guides, which get no
+new tasks.
+
+## 4. First initiative: Phase 10
+
+From `docs/ImplementationPlan.md` on `main`: **Phase 10, evaluations and reminders.** It has
+no implementation guide yet, so it starts cleanly under the SDLC.
+
+- Evaluation subjects (`PRF-04`–`PRF-07`): one form issued about each of several people, scheduled, with scores per subject.
+- Reminders (`REG-13`) before unfinished progress expires.
+- Accommodations (`TST-14`, `A11Y-09`): extra time for named respondents.
+- After a test: correct answers and per-question feedback once submitted, plus "my results" for signed-in respondents. **These are not requirements yet.** `plan-initiative` will raise them as a blocker for Simon, as PO, to resolve (add requirements) or defer.
+- Done when an evaluation round issues one form about each of five people, reminds the slow ones, and reports each person's scores.
+
+**Flow:**
+1. Simon (PO) runs `plan-initiative`, with the plan section, the requirements, the spec and `Architecture.md` as inputs. Output: `docs/sdlc/phase-10/initiative-summary.md` plus the initiative issue.
+2. Dan runs `propose-architecture` in brownfield mode. Output: an architecture addendum with new decisions (e.g. how rounds are scheduled on `pg-boss`, how reminders are sent). Simon approves it by PR review.
+3. Simon runs `derive-backlog` and reviews the plan file; `create-backlog` then creates the sub-issues in `ready`.
+4. Dan and Simon accept and build the items. Benjamin tests them, and Simon does UAT.
+
+## 5. `status.json`: generated from issues (decided)
+
+`kworum export --format formful-status` writes `vision/web/content/status.json` in CI on issue
+and PR events. The mapping:
+
+| status.json | Source |
+|---|---|
+| `phases[]` entry | Initiative issue: `id` from its `phase:<id>` label, plus title, summary, and `closed` = the closing PR once every sub-issue is done |
+| `items[]` entry | Sub-issue: `id` = issue slug, plus title and `phase`; `requirements` = its requirement references |
+| `state` | `intake`/`ready`/`design` → `planned`; `development`/`review`/`testing`/`uat` → `in-progress`; `released` → `done` (until production deploys are tracked, a UAT pass counts as `done`) |
+| `pr` | The merged PR that closes the issue |
+
+Items from phases planned before the SDLC are kept from the last hand-edited version (frozen as
+a legacy input to the exporter). Phases planned through the SDLC, starting with Phase 10, come
+from issues.
+
+## 6. Onboarding steps
+
+1. `git pull` (the local checkout is behind `origin/main`).
+2. Create the GitHub teams (or list logins in config).
+3. Run `onboard-repo` on a branch. It writes `.kworum/config.yml` and `.claude/testing.md` (`bun test`; `cd vision/web && bun run build` when `parse.js`/`doc.js`/`form.js`/`test-docs/` change; `test:a11y`, `test:e2e`, `test:bundles`), creates the labels, installs the workflows, adds a `pull_request` trigger to `ci.yml`, and updates `CLAUDE.md` / the guide README to point process at the SDLC.
+4. Re-triage the open issues #140 and #152 through `create-work-item`, closing the originals with links.
+5. Plan Phase 10 (§4), then run the daily loop on it.
+
+## 7. Pilot success criteria
+
+- All Phase 10 work is issues, each with a single owner at all times and a derived history.
+- Every PR has a validation report and a manual test script, CI runs on the PR, and Benjamin's test results are recorded.
+- `status.json` is never hand-edited for Phase 10.
+- No technical hard rule from `CLAUDE.md` is broken by the agents.
+- Where the team finds the overhead too high, the fix goes into the SDLC, not into a per-repo exception.

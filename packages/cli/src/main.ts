@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+/**
+ * sdlc CLI: the same SdlcService the MCP server uses, for people, hooks and CI.
+ * Exit codes: 0 ok, 1 refused/failed check, 2 usage or configuration error.
+ */
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import { SdlcError, STATES, type State, type WorkItem } from "@kworum-sdlc/core";
+import { createRuntime } from "@kworum-sdlc/runtime";
+
+const USAGE = `kworum <command> [options]
+
+Set up a repository
+  init [dir]                           new repository: prompts, files, hosted repo, labels
+  adopt [dir]                          existing repository: detects, writes files on a branch, opens a PR
+      --dry-run                        show the plan only
+      --answers <file.yml>             pre-filled answers;  --yes  accept them without prompting
+      --force                          regenerate the SDLC files of an adopted repository
+
+Work with items
+
+  whoami                               current user and SDLC roles
+  get <ref>                            a work item, its gate and the transitions open to you
+  list [--state s,..] [--type t,..] [--owner login|me|none]
+  history <ref>                        state/owner/flag changes
+  check <ref> <transition> [--comment text] [--system]
+                                       would the transition be allowed? (exit 1 if not)
+  transition <ref> <transition> [--comment text] [--system]
+  lint <file> --type <document-type>   check a stage document's required sections
+  bootstrap [--dry-run]                create the SDLC vocabulary (labels…) in the tracker
+  rules                                list transitions
+
+  --json                               machine-readable output
+  --cwd <dir>                          target repo (default: current directory)`;
+
+async function main(argv: string[]): Promise<number> {
+  const { positionals, values } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      state: { type: "string" },
+      type: { type: "string" },
+      owner: { type: "string" },
+      comment: { type: "string" },
+      system: { type: "boolean", default: false },
+      "dry-run": { type: "boolean", default: false },
+      yes: { type: "boolean", short: "y", default: false },
+      force: { type: "boolean", default: false },
+      answers: { type: "string" },
+      json: { type: "boolean", default: false },
+      cwd: { type: "string" },
+      help: { type: "boolean", short: "h", default: false },
+    },
+  });
+  const [command, ...args] = positionals;
+  if (!command || values.help) {
+    console.log(USAGE);
+    return command ? 0 : 2;
+  }
+
+  const out = (human: string, data: unknown) => console.log(values.json ? JSON.stringify(data, null, 2) : human);
+  const need = (n: number, what: string) => {
+    if (args.length < n) throw new UsageError(`Usage: kworum ${command} ${what}`);
+  };
+
+  // setup runs before a repository has an SDLC configuration
+  if (command === "init" || command === "adopt") {
+    const { runSetup } = await import("./setup-command.js");
+    return runSetup(command, args[0], { dryRun: values["dry-run"], yes: values.yes, force: values.force, answers: values.answers });
+  }
+
+  // lint needs no tracker
+  if (command === "lint") {
+    need(1, "<file> --type <document-type>");
+    if (!values.type) throw new UsageError("lint needs --type");
+    const { loadDocumentSchemas, lintDocument } = await import("@kworum-sdlc/core");
+    const result = lintDocument(readFileSync(args[0]!, "utf8"), values.type, loadDocumentSchemas());
+    const lines = [result.ok ? `OK: ${args[0]} is a valid ${values.type}` : `FAIL: ${args[0]}`];
+    for (const e of result.errors) lines.push(`  error: ${e}`);
+    for (const s of result.openItems) lines.push(`  open (TBD): ${s}`);
+    out(lines.join("\n"), result);
+    return result.ok ? 0 : 1;
+  }
+
+  const { service } = createRuntime(values.cwd ? { cwd: values.cwd } : {});
+  const act = { comment: values.comment, system: values.system };
+
+  switch (command) {
+    case "whoami": {
+      const me = await service.whoami();
+      out(`${me.person.login}: ${me.roles.join(", ") || "no SDLC roles"}`, me);
+      return 0;
+    }
+    case "get": {
+      need(1, "<ref>");
+      const v = await service.view(args[0]!);
+      const lines = [formatItem(v.item, v.gate), "", "Transitions:"];
+      for (const t of v.transitions) {
+        lines.push(`  ${t.allowed ? "✓" : "✗"} ${t.transition} → ${t.to}`);
+        for (const r of t.reasons) lines.push(`      ${r}`);
+        for (const w of t.warnings) lines.push(`      ⚠ ${w}`);
+      }
+      out(lines.join("\n"), v);
+      return 0;
+    }
+    case "list": {
+      const states = values.state?.split(",").map((s) => s.trim()) as State[] | undefined;
+      for (const s of states ?? []) if (!(STATES as readonly string[]).includes(s)) throw new UsageError(`Unknown state ${s}`);
+      let owner: string | null | undefined = values.owner;
+      if (owner === "none") owner = null;
+      else if (owner === "me") owner = (await service.currentUser()).login;
+      const items = await service.query({
+        states,
+        types: values.type?.split(",").map((t) => t.trim()) as WorkItem["type"][] | undefined,
+        owner,
+      });
+      out(items.map((i) => `${i.ref.display.padEnd(6)} ${i.state.padEnd(12)} ${i.type.padEnd(10)} ${(i.owner?.login ?? "-").padEnd(16)} ${i.title}`).join("\n") || "(none)", items);
+      return 0;
+    }
+    case "history": {
+      need(1, "<ref>");
+      const h = await service.history(args[0]!);
+      out(
+        h
+          .map((e) => {
+            const who = e.actor?.login ?? "?";
+            switch (e.kind) {
+              case "created": return `${e.at}  created by ${who}`;
+              case "state-changed": return `${e.at}  ${e.from ?? "∅"} → ${e.to} by ${who}`;
+              case "owner-changed": return `${e.at}  owner → ${e.owner?.login ?? "none"} by ${who}`;
+              case "flag-changed": return `${e.at}  ${e.added ? "+" : "-"}${e.flag} by ${who}`;
+            }
+          })
+          .join("\n"),
+        h,
+      );
+      return 0;
+    }
+    case "check": {
+      need(2, "<ref> <transition>");
+      const ev = await service.evaluate(args[0]!, args[1]!, act);
+      const lines = [`${ev.allowed ? "ALLOWED" : "REFUSED"}: ${ev.transition} (${ev.from} → ${ev.to})`];
+      for (const r of ev.reasons) lines.push(`  - ${r}`);
+      for (const w of ev.warnings) lines.push(`  ⚠ ${w}`);
+      out(lines.join("\n"), ev);
+      return ev.allowed ? 0 : 1;
+    }
+    case "transition": {
+      need(2, "<ref> <transition>");
+      const r = await service.transition(args[0]!, args[1]!, act);
+      const lines = [`${r.item.ref.display}: ${r.evaluation.from} → ${r.evaluation.to}; owner ${r.owner?.login ?? "unassigned"}`];
+      for (const w of r.evaluation.warnings) lines.push(`  ⚠ ${w}`);
+      out(lines.join("\n"), r);
+      return 0;
+    }
+    case "bootstrap": {
+      if (!service.tracker.bootstrap) {
+        out("This backend needs no bootstrap.", []);
+        return 0;
+      }
+      const changes = await service.tracker.bootstrap({ dryRun: values["dry-run"] });
+      out(changes.length ? (values["dry-run"] ? "Would:\n  " : "Done:\n  ") + changes.join("\n  ") : "Nothing to do.", changes);
+      return 0;
+    }
+    case "rules": {
+      const t = service.gates.config.transitions;
+      out(t.map((r) => `${r.name.padEnd(18)} ${r.from.join("|")} → ${r.to}  by ${r.system ? "automation" : r.roles.join("|")}${r.requires.length ? `  requires ${r.requires.join(", ")}` : ""}`).join("\n"), t);
+      return 0;
+    }
+    default:
+      throw new UsageError(`Unknown command "${command}"\n\n${USAGE}`);
+  }
+}
+
+class UsageError extends Error {}
+
+function formatItem(i: WorkItem, gate: string): string {
+  const lines = [
+    `${i.ref.display} [${i.type}] ${i.title}`,
+    `  state: ${i.state} (gate ${gate})  owner: ${i.owner?.login ?? "unassigned"}  priority: ${i.priority}${i.flags.length ? `  flags: ${i.flags.join(", ")}` : ""}`,
+  ];
+  if (i.summary) lines.push("", `  ${i.summary.replace(/\n/g, "\n  ")}`);
+  if (i.acceptanceCriteria.length) {
+    lines.push("", "  Acceptance criteria:");
+    for (const c of i.acceptanceCriteria) lines.push(`    ${c.id}: ${c.text}`);
+  }
+  if (i.definitionOfDone.length) {
+    lines.push("", "  Definition of done:");
+    for (const d of i.definitionOfDone) lines.push(`    [${d.done ? "x" : " "}] ${d.text}`);
+  }
+  if (i.links.length) lines.push("", `  Links: ${i.links.map((l) => `${l.kind} ${l.ref.display}`).join(", ")}`);
+  if (i.references.length) lines.push(`  References: ${i.references.join(", ")}`);
+  return lines.join("\n");
+}
+
+// Set exitCode rather than calling process.exit(): exiting while HTTP keep-alive sockets are
+// still closing trips a libuv assertion on Windows ("UV_HANDLE_CLOSING") and crashes the process.
+main(process.argv.slice(2)).then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (e: unknown) => {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exitCode = e instanceof SdlcError ? 1 : 2;
+  },
+);

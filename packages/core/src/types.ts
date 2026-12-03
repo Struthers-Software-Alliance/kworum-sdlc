@@ -1,0 +1,167 @@
+/** Backend-neutral SDLC domain model. Nothing here may mention a specific backend's concepts. */
+
+export type Backend = "github" | "azure-devops" | "memory";
+
+/** An opaque, backend-qualified reference to a work item. Format `display` only for people. */
+export interface WorkItemRef {
+  backend: Backend;
+  /** Backend-native id (GitHub issue number, ADO work item id), as a string. */
+  id: string;
+  /** Human form: "#42" (GitHub), "AB#42" (ADO). */
+  display: string;
+}
+
+export const WORK_ITEM_TYPES = ["initiative", "feature", "bug", "defect", "task"] as const;
+export type WorkItemType = (typeof WORK_ITEM_TYPES)[number];
+
+export const STATES = [
+  "intake",
+  "ready",
+  "design",
+  "development",
+  "review",
+  "testing",
+  "uat",
+  "released",
+  "cancelled",
+] as const;
+export type State = (typeof STATES)[number];
+
+export const FLAGS = ["needs-clarification", "blocked", "uat-passed"] as const;
+export type Flag = (typeof FLAGS)[number];
+
+export const PRIORITIES = ["critical", "high", "normal", "low"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
+export const ROLES = ["product-owner", "architect", "engineer", "tester", "devops", "designer"] as const;
+export type Role = (typeof ROLES)[number];
+
+export const LINK_KINDS = ["parent", "blocks", "blocked-by", "relates"] as const;
+export type LinkKind = (typeof LINK_KINDS)[number];
+
+export interface Person {
+  /** Backend login / unique name. Comparisons use this, case-insensitively. */
+  login: string;
+  name?: string;
+}
+
+export interface Criterion {
+  /** Stable id within the item: "AC-1", "AC-2"… */
+  id: string;
+  /** The full criterion text, ideally Given/When/Then. */
+  text: string;
+}
+
+export interface DodItem {
+  text: string;
+  done: boolean;
+}
+
+export interface WorkItemLink {
+  kind: LinkKind;
+  ref: WorkItemRef;
+}
+
+export interface WorkItem {
+  ref: WorkItemRef;
+  type: WorkItemType;
+  title: string;
+  summary: string;
+  acceptanceCriteria: Criterion[];
+  definitionOfDone: DodItem[];
+  state: State;
+  flags: Flag[];
+  /** Exactly one person owns the next step, or nobody (waiting in a queue). */
+  owner: Person | null;
+  priority: Priority;
+  links: WorkItemLink[];
+  /** References to documents: requirement ids (REG-13), decisions (D148), doc paths. */
+  references: string[];
+  /** Free-form notes section, preserved round-trip. */
+  notes: string;
+  url?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface WorkItemDraft {
+  type: WorkItemType;
+  title: string;
+  summary: string;
+  acceptanceCriteria?: Criterion[];
+  definitionOfDone?: DodItem[];
+  priority?: Priority;
+  references?: string[];
+  links?: WorkItemLink[];
+  notes?: string;
+}
+
+export type WorkItemPatch = Partial<Omit<WorkItemDraft, "type">>;
+
+export interface WorkItemQuery {
+  states?: State[];
+  flags?: Flag[];
+  types?: WorkItemType[];
+  /** Owner login; null = unowned items only. */
+  owner?: string | null;
+  /** Children of this item. */
+  parent?: WorkItemRef;
+  limit?: number;
+}
+
+export type SdlcEvent =
+  | {
+      kind: "state-changed";
+      ref: WorkItemRef;
+      from: State | null;
+      to: State;
+      actor: Person | null;
+      at: string;
+    }
+  | {
+      kind: "owner-changed";
+      ref: WorkItemRef;
+      owner: Person | null;
+      actor: Person | null;
+      at: string;
+    }
+  | {
+      kind: "flag-changed";
+      ref: WorkItemRef;
+      flag: Flag;
+      added: boolean;
+      actor: Person | null;
+      at: string;
+    }
+  | {
+      kind: "created";
+      ref: WorkItemRef;
+      actor: Person | null;
+      at: string;
+    };
+
+export interface PullRequestRef {
+  backend: Backend;
+  id: string;
+  display: string;
+  url?: string;
+}
+
+export interface PullRequestInfo {
+  ref: PullRequestRef;
+  title: string;
+  state: "open" | "merged" | "closed";
+  author: Person | null;
+  branch: string;
+  approvals: Person[];
+  /** Work items this PR closes / references. */
+  workItems: WorkItemRef[];
+}
+
+export interface Deployment {
+  id: string;
+  environment: string;
+  status: "success" | "failure" | "pending" | "in_progress" | "unknown";
+  sha: string;
+  at: string;
+}
