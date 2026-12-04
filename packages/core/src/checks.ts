@@ -1,12 +1,17 @@
 /** Named preconditions referenced from gates.yml `requires:` lists. */
 import type { DocumentSchemas } from "./config.js";
 import { documentPath, lintDocument } from "./documents.js";
-import type { PullRequestInfo, State, WorkItem, WorkItemRef } from "./types.js";
+import { manualTestSteps, parseTestRuns, runShortfalls } from "./testing.js";
+import type { PullRequestInfo, SdlcEvent, State, WorkItem, WorkItemComment, WorkItemRef } from "./types.js";
 import { FLAGS } from "./types.js";
 
 export interface CheckContext {
   comment?: string;
+  /** The item's state, owner and flag history, oldest first. */
+  history?: SdlcEvent[];
   getItem(ref: WorkItemRef): Promise<WorkItem>;
+  /** The item's comments, oldest first. */
+  comments?(ref: WorkItemRef): Promise<WorkItemComment[]>;
   pullRequestsFor?(ref: WorkItemRef): Promise<PullRequestInfo[]>;
   /** Children of an item (items whose parent it is). */
   childrenOf?(ref: WorkItemRef): Promise<WorkItem[]>;
@@ -103,7 +108,35 @@ const CHECKS: Record<string, Check> = {
       ? `${open.length} work item(s) are not released or cancelled: ${open.slice(0, 10).map((c) => `${c.ref.display} (${c.state})`).join(", ")}${open.length > 10 ? ", …" : ""}.`
       : null;
   },
+
+  "test-run-passed": testRunPassed,
 };
+
+/**
+ * `test-run-passed`: since the item last entered testing, a test run recorded a pass for every
+ * step of the Manual Test Script in its merged validation report (ADR-006).
+ */
+async function testRunPassed(item: WorkItem | DraftLike, ctx: CheckContext): Promise<string | null> {
+  if (!item.ref) return "The item has no reference yet.";
+  const path = documentPath(item.references ?? [], "validation-report");
+  if (!path) {
+    return "No validation report is linked, so there is no manual test script to test against: the item's references need its work record folder (docs/sdlc/work/<id>/).";
+  }
+  if (!ctx.readFile) return `Cannot read ${path}: no repository provider is configured.`;
+  const report = await ctx.readFile(path);
+  if (report === null) return `The validation report (${path}) is not on the default branch: its pull request must be merged first.`;
+  const steps = manualTestSteps(report);
+  if (!steps.length) return `The validation report (${path}) has no numbered steps under "## Manual Test Script".`;
+  if (!ctx.comments) return "Cannot read the item's comments to find its test runs.";
+
+  let since = "";
+  for (const e of ctx.history ?? []) if (e.kind === "state-changed" && e.to === "testing") since = e.at;
+  const runs = parseTestRuns(await ctx.comments(item.ref)).filter((r) => r.at >= since);
+  const last = runs.at(-1);
+  if (!last) return `No test run has been recorded since the item entered testing: record the results of steps ${steps.join(", ")}.`;
+  const short = runShortfalls(last, steps);
+  return short.length ? `The last test run (by ${last.by ? `@${last.by}` : "unknown"}, ${last.at}) did not pass: ${short.join("; ")}.` : null;
+}
 
 /** Initiative states in which work under it may be accepted. */
 const PARENT_STARTED: ReadonlySet<State> = new Set(["development", "review", "testing", "uat", "released"]);

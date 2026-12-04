@@ -86,7 +86,9 @@ kworum whoami                              # your SDLC roles here
 kworum get 42                              # gate, owner, and the transitions open to you
 kworum transition 42 accept
 kworum backlog docs/sdlc/<initiative>/backlog-plan.md --dry-run
+kworum next                                # what you can do now, by role: your queues, then your own work
 kworum queue accept --state ready          # ready work, most urgent first, and what blocks each
+kworum test-runs 42                        # the test runs recorded on an item, against its manual test script
 kworum bootstrap                           # (re)create the SDLC labels
 ```
 

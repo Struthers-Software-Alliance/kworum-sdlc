@@ -98,6 +98,12 @@ describe("the full lifecycle of a feature", () => {
     const merged = await as("ci-bot").transition(ref, "merge", { system: true });
     expect(merged.item).toMatchObject({ state: "testing", owner: { login: "carol" } }); // the only tester
 
+    // passing needs a recorded run of the merged manual test script (ADR-006)
+    expect((await refused(as("carol").transition(ref, "test-pass")))[0]).toMatch(/No validation report is linked/);
+    await as("bob").update(ref, { references: ["REG-13", `docs/sdlc/work/${ref.id}/`] });
+    mem.setFile(`docs/sdlc/work/${ref.id}/validation-report.md`, "## Manual Test Script\n\n| Step | Criterion | Action | Expected result |\n|---|---|---|---|\n| 1 | AC-1 | Wait | A reminder |\n");
+    expect((await refused(as("carol").transition(ref, "test-pass")))[0]).toMatch(/No test run has been recorded/);
+    await as("carol").recordTestRun(ref, { environment: "local", steps: [{ step: 1, result: "pass", observed: "The reminder arrived." }] });
     const tested = await as("carol").transition(ref, "test-pass");
     expect(tested.item).toMatchObject({ state: "uat", owner: { login: "alice" } }); // whoever marked it ready
 

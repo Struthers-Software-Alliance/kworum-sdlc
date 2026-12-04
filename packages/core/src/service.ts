@@ -13,8 +13,11 @@ import { GateEngine, lastActorInto, type Actor, type Evaluation } from "./gates.
 import type { RepoProvider, TrackerProvider } from "./providers.js";
 import { exportRoadmap, type RoadmapOptions, type RoadmapResult } from "./roadmap.js";
 import { RoleDirectory, sameLogin } from "./roles.js";
-import { PRIORITIES } from "./types.js";
+import { documentPath } from "./documents.js";
+import { manualTestSteps, parseTestRuns, renderTestRun, runShortfalls, validateTestRun, type TestRun, type TestStepResult } from "./testing.js";
+import { PRIORITIES, STATES } from "./types.js";
 import type {
+  Flag,
   LinkKind,
   Person,
   PullRequestInfo,
@@ -95,6 +98,44 @@ export interface TransitionResult {
   evaluation: Evaluation;
   item: WorkItem;
   owner: Person | null;
+  /** The parent whose flag this move cleared (e.g. its last open defect reached testing). */
+  unblocked?: string;
+}
+
+export interface CreateResult {
+  ref: WorkItemRef;
+  warnings: string[];
+  /** The parent this item flagged (e.g. a defect blocks the feature it was found in). */
+  flaggedParent?: { ref: string; flag: Flag };
+}
+
+export interface TestRunInput {
+  environment: string;
+  version?: string;
+  steps: TestStepResult[];
+  notes?: string;
+}
+
+export interface TestRunResult {
+  run: TestRun;
+  /** The Manual Test Script's step numbers, when the validation report can be read. */
+  scriptSteps: number[] | null;
+  /** Why the run does not pass the script yet (empty when it does). */
+  shortfalls: string[];
+}
+
+export interface NextView {
+  person: Person;
+  roles: Role[];
+  /** Queues the user's roles can act on: the items they own, or nobody owns. */
+  queues: { transition: string; label: string; entries: QueueEntry[] }[];
+  /** The user's other unfinished items, with the transitions they could perform now. */
+  mine: { item: WorkItem; next: Evaluation[] }[];
+}
+
+/** Whether `state` is at or past `until` in the lifecycle (terminal states always are). */
+function reached(state: State, until: State, terminal: (s: State) => boolean): boolean {
+  return terminal(state) || STATES.indexOf(state) >= STATES.indexOf(until);
 }
 
 export interface BacklogOptions {
@@ -193,7 +234,7 @@ export class SdlcService {
 
   // ------------------------------------------------------------------ creation
 
-  async create(draft: WorkItemDraft, opts: ActOptions = {}): Promise<{ ref: WorkItemRef; warnings: string[] }> {
+  async create(draft: WorkItemDraft, opts: ActOptions = {}): Promise<CreateResult> {
     const rule = this.gates.creationRule(draft.type);
     const actor = await this.actor(opts);
     const reasons: string[] = [];
@@ -218,7 +259,48 @@ export class SdlcService {
 
     const owner = await this.resolveOwner(rule.owner, { actor, history: [], parentOf: draft.links ?? [] });
     const ref = await this.tracker.create(draft, { state: rule.initial, owner: owner === "keep" ? null : owner });
-    return { ref, warnings: [] };
+    const flaggedParent = await this.flagParent(draft, ref);
+    return { ref, warnings: [], ...(flaggedParent ? { flaggedParent } : {}) };
+  }
+
+  /** `blocksParent`: a new item of this type flags its (unfinished) parent, and says why there. */
+  private async flagParent(draft: WorkItemDraft, ref: WorkItemRef): Promise<{ ref: string; flag: Flag } | null> {
+    const rule = this.gates.creationRule(draft.type).blocksParent;
+    const link = (draft.links ?? []).find((l) => l.kind === "parent");
+    if (!rule || !link) return null;
+    const parent = await this.tracker.get(link.ref);
+    if (this.gates.isTerminal(parent.state)) return null;
+    if (!parent.flags.includes(rule.flag)) await this.tracker.setFlags(parent.ref, [rule.flag], []);
+    await this.tracker.comment(
+      parent.ref,
+      `**SDLC** \`${rule.flag}\` by ${draft.type} ${ref.display}: ${draft.title}\n\n` +
+        `The flag clears once every ${draft.type} of this item has reached \`${rule.until}\`.`,
+    );
+    return { ref: parent.ref.display, flag: rule.flag };
+  }
+
+  /**
+   * The other half of `blocksParent`: once the moved item, and every other child of its type,
+   * has reached `until` (or a terminal state), the parent's flag is cleared.
+   */
+  private async releaseParent(item: WorkItem): Promise<string | undefined> {
+    const rule = this.gates.config.creation[item.type]?.blocksParent;
+    const link = item.links.find((l) => l.kind === "parent");
+    const done = (s: State) => reached(s, rule!.until, (x) => this.gates.isTerminal(x));
+    if (!rule || !link || !done(item.state)) return undefined;
+    const parent = await this.tracker.get(link.ref);
+    if (!parent.flags.includes(rule.flag)) return undefined;
+    for (const sibling of await this.tracker.query({ parent: parent.ref, types: [item.type] })) {
+      if (sibling.ref.id === item.ref.id) continue;
+      // The list may lag; the item itself is read fresh.
+      if (!done((await this.tracker.get(sibling.ref)).state)) return undefined;
+    }
+    await this.tracker.setFlags(parent.ref, [], [rule.flag]);
+    await this.tracker.comment(
+      parent.ref,
+      `**SDLC** \`${rule.flag}\` cleared: ${item.type} ${item.ref.display} reached \`${item.state}\`, and no other ${item.type} of this item is open.`,
+    );
+    return parent.ref.display;
   }
 
   async update(input: string | WorkItemRef, patch: WorkItemPatch): Promise<void> {
@@ -256,7 +338,91 @@ export class SdlcService {
     }
     await this.tracker.comment(ref, auditComment(rule, evaluation, actor, newOwner, opts.comment));
 
-    return { evaluation, item: await this.tracker.get(ref), owner: newOwner };
+    const after = await this.tracker.get(ref);
+    const unblocked = await this.releaseParent(after);
+    return { evaluation, item: after, owner: newOwner, ...(unblocked ? { unblocked } : {}) };
+  }
+
+  // ------------------------------------------------------------------ test runs
+
+  /**
+   * Record a tester's results for the item's manual test script (ADR-006). Returns the run and,
+   * when the validation report can be read, whether it covers and passes every step.
+   */
+  async recordTestRun(input: string | WorkItemRef, run: TestRunInput): Promise<TestRunResult> {
+    const ref = this.ref(input);
+    const item = await this.tracker.get(ref);
+    const actor = await this.actor();
+    const reasons: string[] = [];
+    if (!actor.roles.length) reasons.push(`Recording a test run needs an SDLC role; ${actor.person?.login ?? "you"} has none.`);
+    if (item.state !== "testing" && item.state !== "uat") {
+      reasons.push(`${ref.display} is in ${item.state}: test runs are recorded while an item is in testing or uat.`);
+    }
+    reasons.push(...validateTestRun(run));
+    if (reasons.length) throw new SdlcError(`Cannot record a test run on ${ref.display}`, reasons);
+
+    const recorded: TestRun = {
+      by: actor.person?.login ?? null,
+      at: new Date().toISOString(),
+      environment: run.environment.trim(),
+      ...(run.version?.trim() ? { version: run.version.trim() } : {}),
+      steps: run.steps.map((s) => ({ ...s, observed: s.observed.trim(), ...(s.evidence?.length ? { evidence: s.evidence } : {}) })),
+      ...(run.notes?.trim() ? { notes: run.notes.trim() } : {}),
+    };
+    await this.tracker.comment(ref, renderTestRun(recorded));
+    const scriptSteps = await this.scriptSteps(item);
+    return { run: recorded, scriptSteps, shortfalls: scriptSteps ? runShortfalls(recorded, scriptSteps) : [] };
+  }
+
+  /** The test runs recorded on an item, oldest first. */
+  async testRuns(input: string | WorkItemRef): Promise<{ runs: TestRun[]; scriptSteps: number[] | null }> {
+    const ref = this.ref(input);
+    const item = await this.tracker.get(ref);
+    return { runs: parseTestRuns(await this.tracker.comments(ref)), scriptSteps: await this.scriptSteps(item) };
+  }
+
+  /** The Manual Test Script's step numbers from the item's merged validation report, or null. */
+  private async scriptSteps(item: WorkItem): Promise<number[] | null> {
+    const path = documentPath(item.references, "validation-report");
+    const text = path && this.repo ? await this.repo.readFile(path) : null;
+    return text === null ? null : manualTestSteps(text);
+  }
+
+  // ------------------------------------------------------------------ what next
+
+  /**
+   * What the current user can do now: each queue (a transition marked `queue:` in the gate
+   * rules) their roles can act on, with the items they own or nobody owns; then their other
+   * unfinished items, with the transitions they could perform on each.
+   */
+  async next(opts: { limit?: number } = {}): Promise<NextView> {
+    const { person, roles } = await this.whoami();
+    const actor: Actor = { person, roles, system: false };
+    const queues: NextView["queues"] = [];
+    const listed = new Set<string>();
+    for (const rule of this.gates.config.transitions) {
+      if (!rule.queue || rule.system || !rule.roles.some((r) => roles.includes(r))) continue;
+      const entries = (await this.queue(rule.name, { limit: opts.limit })).filter(
+        (e) => !e.item.owner || sameLogin(e.item.owner.login, person.login),
+      );
+      if (!entries.length) continue;
+      entries.forEach((e) => listed.add(e.item.ref.id));
+      queues.push({ transition: rule.name, label: rule.queue, entries });
+    }
+
+    const open = STATES.filter((s) => !this.gates.isTerminal(s));
+    const mine: NextView["mine"] = [];
+    for (const item of (await this.tracker.query({ owner: person.login, states: open })).sort(byUrgency)) {
+      if (listed.has(item.ref.id)) continue;
+      const ctx = await this.evalContext(item);
+      const next: Evaluation[] = [];
+      for (const rule of this.gates.candidates(item)) {
+        if (rule.system || !rule.roles.some((r) => roles.includes(r))) continue;
+        next.push(await this.gates.evaluate(item, rule, actor, ctx));
+      }
+      mine.push({ item, next });
+    }
+    return { person, roles, queues, mine };
   }
 
   // ------------------------------------------------------------------ queues
@@ -271,7 +437,14 @@ export class SdlcService {
     const rule = this.gates.rule(transition);
     const states = opts.states ? opts.states.filter((s) => rule.from.includes(s)) : rule.from;
     if (!states.length) throw new SdlcError(`${transition} applies only from ${rule.from.join(", ")}.`);
-    const items = (await this.tracker.query({ states, types: rule.types })).sort(byUrgency);
+    // Items sent back carry the flag this transition clears (needs-clarification, for
+    // mark-ready): they come first. Items that already carry what it adds have nothing left to
+    // do (uat-pass on an item that has passed UAT).
+    const sentBack = (i: WorkItem) => (rule.removeFlags.some((f) => i.flags.includes(f)) ? 0 : 1);
+    const done = (i: WorkItem) => rule.to === i.state && rule.addFlags.length > 0 && rule.addFlags.every((f) => i.flags.includes(f));
+    const items = (await this.tracker.query({ states, types: rule.types }))
+      .filter((i) => !done(i))
+      .sort((a, b) => sentBack(a) - sentBack(b) || byUrgency(a, b));
     const actor = await this.actor();
     const out: QueueEntry[] = [];
     for (const item of items.slice(0, opts.limit ?? 50)) {
@@ -484,6 +657,7 @@ export class SdlcService {
       pullRequestsFor: this.repo ? (r: WorkItemRef) => this.repo!.pullRequestsFor(r) : undefined,
       readFile: this.repo ? (path: string) => this.repo!.readFile(path) : undefined,
       childrenOf: (r: WorkItemRef) => this.tracker.query({ parent: r }),
+      comments: (r: WorkItemRef) => this.tracker.comments(r),
       documents: this.documents,
     };
   }
