@@ -22,14 +22,14 @@ You need [Claude Code](https://claude.com/claude-code), Node 22 or later, and Gi
 `gh auth login`, or a `GITHUB_TOKEN`. The repository is private for now, so you also need read
 access to it.
 
-**The Claude Code plugin** (skills and the `kworum` MCP server). In Claude Code:
+**The Claude Code plugin** (skills and the `kw` MCP server). In Claude Code:
 
 ```
 /plugin marketplace add Struthers-Software-Alliance/kworum-sdlc
-/plugin install kworum@kworum-sdlc
+/plugin install kw@kworum-sdlc
 ```
 
-**The `kworum` command line** (setup, scripts and CI):
+**The `kw` command line** (setup, scripts and CI):
 
 ```sh
 npm install -g github:Struthers-Software-Alliance/kworum-sdlc
@@ -43,9 +43,9 @@ Both run the bundles in `bin/`, which have no dependencies to install. To update
 See [docs/setup-tool.md](docs/setup-tool.md).
 
 ```sh
-kworum init my-app          # new repository: prompts, creates it, pushes
+kw init my-app          # new repository: prompts, creates it, pushes
 cd existing-repo
-kworum adopt                # existing repository: opens a pull request
+kw adopt                # existing repository: opens a pull request
 ```
 
 Both show the plan first (`--dry-run` stops there), accept `--answers answers.yml` and
@@ -69,33 +69,38 @@ In Claude Code, from the repository:
 
 | Skill | Who | What |
 |---|---|---|
-| `/kworum:plan-initiative` | product owner | Interview, blockers, Initiative Summary, review PR; then `summary-complete` |
-| `/kworum:propose-architecture` | architect, engineer | Architecture proposal (an addendum in existing code), versions checked live; the architect approves |
-| `/kworum:derive-backlog` | product owner | Backlog plan file of features with Given/When/Then criteria, checked by the `quality-validator` |
-| `/kworum:create-backlog` | product owner | Creates the reviewed plan's items under the initiative (dry run first) |
-| `/kworum:create-work-item` | anyone with a role | One feature, bug, defect or task, well formed |
-| `/kworum:review-queue` | engineer | Ready work, most urgent first: accept or reject each item |
-| `/kworum:dev-work` | engineer | The item's branch, an approved test plan before code, tests first, a resumable work plan |
-| `/kworum:dev-complete` | engineer | Code review, tests per criterion, validation, docs, then the pull request with its validation report |
-| `/kworum:kworum-status` | anyone | Where work stands, and what you can do next |
+| `/kw:plan-initiative` | product owner | Interview, blockers, Initiative Summary, review PR; then `summary-complete` |
+| `/kw:propose-architecture` | architect, engineer | Architecture proposal (an addendum in existing code), versions checked live; the architect approves |
+| `/kw:derive-backlog` | product owner | Backlog plan file of features with Given/When/Then criteria, checked by the `quality-validator` |
+| `/kw:create-backlog` | product owner | Creates the reviewed plan's items under the initiative (dry run first) |
+| `/kw:create-work-item` | anyone with a role | One feature, bug, defect or task, well formed |
+| `/kw:review-queue` | engineer | Ready work, most urgent first: accept or reject each item |
+| `/kw:review-queue --po` | product owner | Items to refine, rejected ones first: answer, revise and mark ready |
+| `/kw:create-task` | engineer | A task with a Definition of Done, straight into development |
+| `/kw:dev-work` | engineer | The item's branch, an approved test plan before code, tests first, a resumable work plan |
+| `/kw:dev-complete` | engineer | Code review, tests per criterion, validation, docs, then the pull request with its validation report |
+| `/kw:test-queue` | tester | Items ready to test: run the manual test script (the `functional-tester` can drive the browser), record the run, then pass or file defects |
+| `/kw:uat` | product owner | Work that passed testing: review it against the need, then pass UAT or file defects |
+| `/kw:next` | anyone | Your queues and your own work, and the one thing to do next |
+| `/kw:status` | anyone | Where work stands, and what you can do next |
 
 From a terminal:
 
 ```sh
-kworum whoami                              # your SDLC roles here
-kworum get 42                              # gate, owner, and the transitions open to you
-kworum transition 42 accept
-kworum backlog docs/sdlc/<initiative>/backlog-plan.md --dry-run
-kworum next                                # what you can do now, by role: your queues, then your own work
-kworum queue accept --state ready          # ready work, most urgent first, and what blocks each
-kworum test-runs 42                        # the test runs recorded on an item, against its manual test script
-kworum bootstrap                           # (re)create the SDLC labels
+kw whoami                              # your SDLC roles here
+kw get 42                              # gate, owner, and the transitions open to you
+kw transition 42 accept
+kw backlog docs/sdlc/<initiative>/backlog-plan.md --dry-run
+kw next                                # what you can do now, by role: your queues, then your own work
+kw queue accept --state ready          # ready work, most urgent first, and what blocks each
+kw test-runs 42                        # the test runs recorded on an item, against its manual test script
+kw bootstrap                           # (re)create the SDLC labels
 ```
 
-In CI: `kworum sync` moves items on when their pull requests merge, and
-`kworum export roadmap` keeps a roadmap file's progress up to date (see
-[ADR-004](docs/decisions/ADR-004-daily-loop-automation.md)). On GitHub, `kworum init` and
-`kworum adopt` add `.github/workflows/kworum.yml`, which runs both through this repository's
+In CI: `kw sync` moves items on when their pull requests merge, and
+`kw export roadmap` keeps a roadmap file's progress up to date (see
+[ADR-004](docs/decisions/ADR-004-daily-loop-automation.md)). On GitHub, `kw init` and
+`kw adopt` add `.github/workflows/kworum.yml`, which runs both through this repository's
 action (`action.yml`) when a pull request merges, when an issue changes, and daily. The roadmap
 change is proposed in a pull request from `kworum/roadmap`; for the workflow to open it, allow
 GitHub Actions to create pull requests (repository Settings → Actions → General).
@@ -123,9 +128,9 @@ claude --plugin-dir .                     # try the plugin from this checkout
 | `packages/provider-memory` | In-memory backend for tests and local experiments |
 | `packages/conformance` | The test suite every provider must pass |
 | `packages/runtime` | Builds a service from a repo's `.kworum/` configuration |
-| `packages/mcp-server` | The `kworum_*` tools skills use |
-| `packages/cli` | `kworum` for people, hooks and CI |
-| `packages/setup` | `kworum init` / `kworum adopt`: detection, prompts, plan, apply |
+| `packages/mcp-server` | The `kw_*` tools skills use |
+| `packages/cli` | `kw` for people, hooks and CI |
+| `packages/setup` | `kw init` / `kw adopt`: detection, prompts, plan, apply |
 | `config/` | Default workflow (`gates.yml`) and document schemas (`documents.yml`) |
 | `skills/`, `agents/`, `hooks/` | Claude Code skills, subagents and the gate-guard hook |
 | `bin/` | Generated bundles of the MCP server and CLI, run by the plugin (`npm run bundle`) |

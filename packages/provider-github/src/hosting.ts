@@ -1,4 +1,4 @@
-/** GitHub account-level operations for `kworum init` / `kworum adopt`. */
+/** GitHub account-level operations for `kw init` / `kw adopt`. */
 import { Octokit } from "@octokit/rest";
 import type { HostingProvider, Person, RepositoryInfo } from "@kworum-sdlc/core";
 import { toPerson } from "./mapping.js";

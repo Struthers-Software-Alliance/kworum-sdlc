@@ -72,7 +72,7 @@ export interface RepositoryInfo {
 }
 
 /**
- * Account-level hosting operations used when setting a repository up (`kworum init` / `adopt`):
+ * Account-level hosting operations used when setting a repository up (`kw init` / `adopt`):
  * not tied to one repository, unlike TrackerProvider and RepoProvider.
  */
 export interface HostingProvider {

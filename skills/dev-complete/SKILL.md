@@ -16,14 +16,14 @@ Only then does it open the pull request. The pull request carries the **validati
 how each criterion was checked, with evidence. It also carries the **manual test script** the
 tester runs once it is merged.
 
-Use only the `kworum_*` tools for work items. Use git for branches and commits. Obey the
+Use only the `kw_*` tools for work items. Use git for branches and commits. Obey the
 repository's `CLAUDE.md`. Never claim a check you did not run: write what was not done, and why.
 
 ## 0. Preconditions
 
-1. `kworum_whoami`. The user needs the **engineer** role.
+1. `kw_whoami`. The user needs the **engineer** role.
 2. Find the item from the current branch's work plan: `docs/sdlc/work/<id>/plan.md`. If it
-   isn't there, ask which item. Then call `kworum_get_work_item`.
+   isn't there, ask which item. Then call `kw_get_work_item`.
 3. Check the item:
    - it must be in **`development`** and owned by the user. If it is in `review`, the pull
      request already exists: see step 9.
@@ -91,6 +91,14 @@ It updates the documentation the change affects (user guides, the README, API or
 references, the changelog if the repository keeps one), and nothing else. Review its edits,
 then commit them (`<ref>: documentation`).
 
+Then propose **learnings** for the repository's `CLAUDE.md`: what this item taught that the
+next engineer, or agent, would otherwise learn the hard way. Look at what went wrong or took
+longest (review findings, failed tests, rework, surprises in the work plan's notes). A good
+learning is a short rule with its reason, specific to this repository ("Run X before Y: Z
+caches the build"), not a general principle, and not already in `CLAUDE.md`. Propose at most
+three, or none. Show them; the engineer approves, edits or drops each one. Commit the approved
+ones (`<ref>: CLAUDE.md learnings`), so they are reviewed with the pull request.
+
 ## 5. Update the manual test script
 
 Bring the work plan's manual test script in line with what was built: real screen names, real
@@ -115,13 +123,13 @@ Write `docs/sdlc/work/<id>/validation-report.md` from
 
 Then:
 
-1. `kworum_lint_document` with `type: "validation-report"` and the file's `path`. Fix every
+1. `kw_lint_document` with `type: "validation-report"` and the file's `path`. Fix every
    error.
 2. Mark the work plan's `Progress` done. Commit (`<ref>: validation report`) and push.
 
 ## 7. Open the pull request
 
-`kworum_open_pull_request` with:
+`kw_open_pull_request` with:
 
 - the item's `branch`;
 - title `<ref>: <title>`;
@@ -134,9 +142,9 @@ Then:
 
 ## 8. Submit for review
 
-1. `kworum_check_transition` with `submit-for-review`. Relay any refusal verbatim. For example,
+1. `kw_check_transition` with `submit-for-review`. Relay any refusal verbatim. For example,
    a pull request the tracker does not yet see as linked: wait a moment, then try again.
-2. `kworum_transition` with `submit-for-review`, with a comment linking the pull request and the
+2. `kw_transition` with `submit-for-review`, with a comment linking the pull request and the
    report.
 
 ## 9. Report, and after review
@@ -151,6 +159,6 @@ Next:
 
 - **Reviewers ask for changes:** small fixes go on the same branch while the item stays in
   `review`. Then update the report and push. If the change needs replanning, use
-  `kworum_transition` with `rework`, then `/dev-work`, then this skill again.
+  `kw_transition` with `rework`, then `/dev-work`, then this skill again.
 - **The pull request is merged:** the item moves to `testing` and goes to the tester. CI runs
-  `kworum sync` for this, or anyone can run it by hand. The tester runs the manual test script.
+  `kw sync` for this, or anyone can run it by hand. The tester runs the manual test script.

@@ -89,7 +89,7 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
 
   const origin = facts.git.origin;
   if (a.mode === "adopt") {
-    if (!facts.git.isRepo || !facts.git.hasCommits) problems.push(`${root} is not a git repository with history. Use \`kworum init\` for a new repository.`);
+    if (!facts.git.isRepo || !facts.git.hasCommits) problems.push(`${root} is not a git repository with history. Use \`kw init\` for a new repository.`);
     if (!facts.git.clean) problems.push("The working tree has uncommitted changes. Commit or stash them first: adopt works on a new branch.");
     if (!origin) problems.push("The repository has no `origin` remote; adopt needs the hosted repository to open a pull request.");
     else if (origin.backend === "github" && (origin.owner.toLowerCase() !== a.target.owner.toLowerCase() || origin.repo.toLowerCase() !== a.target.repo.toLowerCase())) {
@@ -98,10 +98,10 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
       problems.push(`origin (${origin.url}) is not a GitHub or Azure DevOps repository.`);
     }
   } else {
-    if (facts.git.hasCommits) problems.push(`${root} already has git history. Use \`kworum adopt\` for an existing repository.`);
+    if (facts.git.hasCommits) problems.push(`${root} already has git history. Use \`kw adopt\` for an existing repository.`);
     if (!facts.empty) warnings.push(`${root} already contains files; they will be part of the first commit.`);
     if (a.createRemote && opts.remote) problems.push(`${a.target.owner}/${a.target.repo} already exists. Choose another name, or answer "no" to creating it (an empty existing repository is used as is).`);
-    if (!a.createRemote && opts.remote && !opts.remote.empty) problems.push(`${a.target.owner}/${a.target.repo} already has commits. Clone it and run \`kworum adopt\` instead.`);
+    if (!a.createRemote && opts.remote && !opts.remote.empty) problems.push(`${a.target.owner}/${a.target.repo} already has commits. Clone it and run \`kw adopt\` instead.`);
   }
   for (const i of inputDestinations(a)) {
     if (!existsSync(i.source)) problems.push(`Input document not found: ${i.source}`);
@@ -177,9 +177,9 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
       if (a.bootstrapLabels) steps.push({ kind: "bootstrap-labels" });
       steps.push(...initiativeStep);
     } else {
-      warnings.push("No hosted repository: labels and the first initiative are skipped. Add an origin, push, then run `kworum bootstrap`.");
+      warnings.push("No hosted repository: labels and the first initiative are skipped. Add an origin, push, then run `kw bootstrap`.");
     }
-    nextSteps.push(`Open ${root} in Claude Code with the kworum plugin enabled.`);
+    nextSteps.push(`Open ${root} in Claude Code with the kw plugin enabled.`);
   } else {
     steps.push(
       { kind: "branch", name: ADOPT_BRANCH, from: a.defaultBranch },

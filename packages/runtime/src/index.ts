@@ -53,7 +53,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
   if (!config) {
     const path = findRepoConfig(start);
     if (!path) {
-      throw new Error(`No .kworum/config.yml found from ${start} upward. Run the onboard-repo skill (or create one) first.`);
+      throw new Error(`No .kworum/config.yml found from ${start} upward: this repository is not on the SDLC yet. Run "kw adopt" here (or "kw init" for a new repository).`);
     }
     config = loadRepoConfig(path);
     root = dirname(dirname(path));
@@ -180,7 +180,7 @@ export interface PreToolUseOutput {
 }
 
 /**
- * The Claude Code PreToolUse hook (`kworum hook pre-tool-use`): runs the gate guard on a shell
+ * The Claude Code PreToolUse hook (`kw hook pre-tool-use`): runs the gate guard on a shell
  * command (the Bash tool, or the PowerShell tool on Windows). Returns the hook's JSON output to
  * deny it, or null to let it through. Never throws: anything it cannot judge (no SDLC
  * configuration, an unreadable item) is let through.

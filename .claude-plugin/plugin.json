@@ -1,5 +1,5 @@
 {
-  "name": "kworum",
+  "name": "kw",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "description": "Kworum SDLC: AI skills that move work from idea to release through enforced gates, on GitHub (Azure DevOps planned).",

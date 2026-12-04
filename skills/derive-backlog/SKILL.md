@@ -9,18 +9,18 @@ This skill writes a **plan file**, opens it for review, and stops. Nothing is cr
 tracker until people have reviewed and edited the plan, and then `/create-backlog` runs. The plan's format is in
 [format.md](format.md).
 
-Use only the `kworum_*` tools for work items. Use git for files and branches. Obey the
+Use only the `kw_*` tools for work items. Use git for files and branches. Obey the
 repository's `CLAUDE.md`.
 
 ## 0. Preconditions
 
-1. `kworum_whoami`. The user needs the **product-owner** role.
-2. Find the initiative (`kworum_query_work_items` with `types: ["initiative"]`, then
-   `kworum_get_work_item`). It must be in **`design`** or **`development`**. In `intake`, the
+1. `kw_whoami`. The user needs the **product-owner** role.
+2. Find the initiative (`kw_query_work_items` with `types: ["initiative"]`, then
+   `kw_get_work_item`). It must be in **`design`** or **`development`**. In `intake`, the
    summary is not complete: point to `/plan-initiative` and stop.
 3. Pull the default branch. Read `initiative-summary.md` from the item's `docs/sdlc/<slug>/`
    folder, and `architecture-proposal.md` there if it exists.
-4. `kworum_query_work_items` with `parent: <ref>`: the items already under the initiative. Do not
+4. `kw_query_work_items` with `parent: <ref>`: the items already under the initiative. Do not
    plan them again.
 5. If `.kworum/config.yml` has `exports.roadmap`, read the roadmap file it names: its items are
    the entries the team publishes progress against.
@@ -63,11 +63,15 @@ exists, a plan is under way: read it, and change it rather than starting again.
 
 ## 4. Check it
 
-1. `kworum_review_criteria` for each item's criteria. Fix every mechanical finding (shape, vague
+1. `kw_review_criteria` for each item's criteria. Fix every mechanical finding (shape, vague
    words, ambiguity, duplicates).
 2. Run the **quality-validator** subagent on the plan file, giving it the summary's path. Apply
    its `revise` rewrites. Keep its `question` verdicts and coverage gaps for the product owner.
-3. `kworum_create_backlog` with the file's `path` and `dryRun: true`. Fix every error until it is
+3. Run the **dependency-analyzer** subagent on the planned items and any already under the
+   initiative, giving it the summary's and the architecture's paths. Apply its links and
+   removals to the `Blocked by` lines, break any cycle it finds, and add its waves and
+   bottlenecks to the plan's notes, so the engineers know what to start first.
+4. `kw_create_backlog` with the file's `path` and `dryRun: true`. Fix every error until it is
    clean. Warnings may stay if you can say why.
 
 ## 5. Open it for review
@@ -77,7 +81,7 @@ tested.
 
 1. Create a branch `docs/<slug>-backlog` from the default branch, commit only the plan, and push
    it. Never commit to the default branch.
-2. `kworum_open_pull_request` with:
+2. `kw_open_pull_request` with:
    - title `Backlog plan: <title>`;
    - a body with the table of items, the coverage, the questions for the product owner, and the
      line `Initiative: <ref>` (do not use "Closes");

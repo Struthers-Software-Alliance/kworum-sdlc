@@ -47,7 +47,7 @@ Each role maps to a GitHub team in the org: `product-owners`, `architects`, `eng
 | PR titles / bodies | `P12-7: …` | `#<issue>: …`, with the validation report and manual test script, and `Closes #<issue>` |
 | Status | Hand-edited `status.json` | **Generated from issues** (§5) |
 | CI | Push to `main` only | **Also on `pull_request`**, plus the SDLC `gate-check` / `pr-validate` workflows |
-| Labels | GitHub defaults | SDLC taxonomy, applied by `kworum adopt` |
+| Labels | GitHub defaults | SDLC taxonomy, applied by `kw adopt` |
 | Agent instructions | `CLAUDE.md` + guide README §5 | `CLAUDE.md` keeps the technical hard rules; process rules point at the SDLC skills |
 
 **What stays:**
@@ -98,10 +98,10 @@ exports:
 | `updated` | Today, when anything changed |
 
 Nothing else in the file is touched, and nothing that no work item links to, so phases planned
-before the SDLC stay as they are. `kworum export roadmap` runs in CI on issue and pull request
+before the SDLC stay as they are. `kw export roadmap` runs in CI on issue and pull request
 events and proposes the change in a pull request (nothing is pushed to `main`).
 
-The workflow (`.github/workflows/kworum.yml`, added by `kworum adopt`) uses the action in the
+The workflow (`.github/workflows/kworum.yml`, added by `kw adopt`) uses the action in the
 private kworum-sdlc repository, which allows access from the organization's repositories. One
 formful setting is needed: **Settings → Actions → General → "Allow GitHub Actions to create and
 approve pull requests"**, so the workflow can open the roadmap pull request. Without it, the
@@ -111,7 +111,7 @@ workflow pushes `kworum/roadmap` and logs a link to open the pull request by han
 
 1. `git pull` (the local checkout is behind `origin/main`).
 2. Create the GitHub teams (or list logins in config).
-3. Run `kworum adopt` (dry run first). On the `kworum/adopt` branch, it writes:
+3. Run `kw adopt` (dry run first). On the `kworum/adopt` branch, it writes:
    - `.kworum/config.yml`;
    - `.claude/testing.md` (`bun test`; `cd vision/web && bun run build` when `parse.js`/`doc.js`/`form.js`/`test-docs/` change; `test:a11y`, `test:e2e`, `test:bundles`);
    - the SDLC section of `CLAUDE.md`;

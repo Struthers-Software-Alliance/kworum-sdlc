@@ -1,9 +1,9 @@
 {
   "mcpServers": {
-    "kworum": {
+    "kw": {
       "command": "node",
       "args": [
-        "${CLAUDE_PLUGIN_ROOT}/bin/kworum-mcp.mjs"
+        "${CLAUDE_PLUGIN_ROOT}/bin/kw-mcp.mjs"
       ]
     }
   }

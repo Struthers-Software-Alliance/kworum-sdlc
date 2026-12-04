@@ -24,7 +24,7 @@
 #   test-run-passed        since the item last entered testing, a recorded test run passed every
 #                          step of the Manual Test Script in its merged validation report (ADR-006)
 #
-# trigger: the backend event that performs a system transition. `kworum sync` (run by CI on the
+# trigger: the backend event that performs a system transition. `kw sync` (run by CI on the
 #   event, or as a sweep) applies it to the work items the event concerns:
 #   pull-request-merged    a merged pull request that closes the item
 #
@@ -32,7 +32,7 @@
 #   policy block -> refuse; warn -> allow, record a warning in the audit comment.
 #   A repo's .kworum/config.yml can override the policy per transition.
 #
-# queue: the work waiting for a transition is a queue, listed by `kworum next` under this label
+# queue: the work waiting for a transition is a queue, listed by `kw next` under this label
 #   for the people whose roles can perform it (items they own, or that nobody owns).
 #
 # blocksParent (creation): an item of this type flags its parent until every such child has

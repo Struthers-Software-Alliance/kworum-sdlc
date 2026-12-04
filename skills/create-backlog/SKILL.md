@@ -9,7 +9,7 @@ This is the "create" half of generate → review → create. The plan was writte
 `/derive-backlog` and reviewed by a person. This skill writes nothing until the user confirms a
 dry run.
 
-Use only the `kworum_*` tools for work items. Use git for files and branches.
+Use only the `kw_*` tools for work items. Use git for files and branches.
 
 ## 1. Find the plan
 
@@ -26,7 +26,7 @@ of the step.
 
 ## 2. Dry run
 
-`kworum_create_backlog` with the `path` and `dryRun: true`. Show:
+`kw_create_backlog` with the `path` and `dryRun: true`. Show:
 
 - the initiative;
 - a table of items: id, type, title, and what will happen (create, or already exists as `#n`);
@@ -44,7 +44,7 @@ as soon as the architecture is approved.
 
 ## 4. Create
 
-`kworum_create_backlog` with the `path`, and `markReady` as agreed.
+`kw_create_backlog` with the `path`, and `markReady` as agreed.
 
 - Each created item's reference is written into the plan file (`Work item: #n`).
 - If it stops part-way, report what was created and the error. Once the cause is fixed, running
@@ -56,7 +56,7 @@ as soon as the architecture is approved.
 - the warnings;
 - the next steps:
   - "Items under this initiative can be accepted by engineers once its architecture is approved
-    (`approve-architecture`)." Use `kworum_get_work_item` on the initiative to say whether it
+    (`approve-architecture`)." Use `kw_get_work_item` on the initiative to say whether it
     already is.
   - Items not yet ready need their criteria finished, then `mark-ready`.
 
@@ -69,4 +69,4 @@ backlog's work items`, and push.
   reviewed plan and its work items together.
 - **On the default branch** (the pull request was merged first): never commit there. Move the
   change to a new branch `docs/<slug>-backlog-items`, push it, and open a pull request with
-  `kworum_open_pull_request` (title `Backlog plan: <title>: work items`).
+  `kw_open_pull_request` (title `Backlog plan: <title>: work items`).

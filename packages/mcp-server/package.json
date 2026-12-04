@@ -13,7 +13,7 @@
     }
   },
   "bin": {
-    "kworum-mcp": "dist/main.js"
+    "kw-mcp": "dist/main.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

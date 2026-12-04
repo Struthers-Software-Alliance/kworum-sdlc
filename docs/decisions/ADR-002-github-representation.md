@@ -33,7 +33,7 @@ is atomic and labels people added by hand are kept.
 - **The filtered issue list is eventually consistent.** Listing by label or assignee can lag writes by seconds. `TrackerProvider.query` is documented as eventually consistent; `get` and `history` are immediately consistent. Skills that just wrote an item read it with `get`, not `query`.
 - **REST API version is pinned** to `2026-03-10` (`X-GitHub-Api-Version`). The unpinned default, `2022-11-28`, is deprecated by GitHub (removal announced for March 2028).
 
-`kworum bootstrap` creates and updates the SDLC labels in a repo, idempotently.
+`kw bootstrap` creates and updates the SDLC labels in a repo, idempotently.
 
 ## Consequences
 
