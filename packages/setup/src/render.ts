@@ -234,7 +234,9 @@ name: Kworum SDLC
 
 on:
   pull_request:
-    types: [closed]
+    types: [opened, synchronize, reopened, edited, ready_for_review, closed]
+  pull_request_review:
+    types: [submitted, dismissed]
   issues:
     types: [labeled, unlabeled, edited, closed, reopened]
   schedule:
@@ -246,13 +248,29 @@ permissions:
   issues: write
   pull-requests: write
 
-concurrency:
-  group: kworum-sdlc
-  cancel-in-progress: false
-
 jobs:
+  # Merge sync, the gate check and the roadmap: one run at a time, none cancelled.
   kworum:
-    if: github.event_name != 'pull_request' || github.event.pull_request.merged
+    if: github.event_name != 'pull_request_review' && (github.event_name != 'pull_request' || github.event.pull_request.merged)
+    concurrency:
+      group: kworum-sdlc
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ${KWORUM_ACTION}
+
+  # A pull request delivers accepted work, with its validation report, approved by someone other
+  # than its author. Make this job a required check to enforce it.
+  pr-validate:
+    if: github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed')
+    concurrency:
+      group: kworum-pr-\${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

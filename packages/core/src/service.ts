@@ -9,6 +9,14 @@ import { reviewCriteria, type CriteriaFinding } from "./criteria.js";
 import type { DraftLike } from "./checks.js";
 import { getCheck } from "./checks.js";
 import { lintDocument, type LintResult } from "./documents.js";
+import {
+  DEFAULT_PR_EXEMPT,
+  branchMatches,
+  independentApproval,
+  initiativeOf,
+  type PullRequestCheck,
+  type PullRequestValidation,
+} from "./pullrequests.js";
 import { GATE_CHECK, expectedState, parseAudits, recordedStates, reportMarker, type Expectation, type GateCheckMode } from "./integrity.js";
 import { GateEngine, lastActorInto, type Actor, type Evaluation } from "./gates.js";
 import type { RepoProvider, TrackerProvider } from "./providers.js";
@@ -551,6 +559,85 @@ export class SdlcService {
     }
   }
 
+  // ------------------------------------------------------------------ pull request validation
+
+  /**
+   * pr-validate (ADR-008): does the pull request deliver accepted work, with its validation
+   * report, approved by someone other than its author? `readFile` reads the pull request's own
+   * files (in CI, the checked-out merge commit), since its report is not merged yet.
+   */
+  async validatePullRequest(input: PullRequestRef, opts: { readFile: (path: string) => Promise<string | null> }): Promise<PullRequestValidation> {
+    const pr = await this.requireRepo().pullRequest(input);
+    const checks: PullRequestCheck[] = [];
+    const done = (kind: PullRequestValidation["kind"]): PullRequestValidation => ({
+      pullRequest: pr.ref,
+      kind,
+      passed: checks.every((c) => c.passed),
+      checks,
+    });
+
+    // A review left after the merge (or on a closed pull request) changes nothing to check.
+    if (pr.state !== "open") {
+      checks.push({ name: pr.state, passed: true, detail: `${pr.ref.display} is ${pr.state}: there is nothing left to check.` });
+      return done("exempt");
+    }
+
+    const exempt = [...DEFAULT_PR_EXEMPT, ...(this.repoConfig?.policy.prValidate.exempt ?? [])].find((g) => branchMatches(g, pr.branch));
+    if (exempt) {
+      checks.push({ name: "exempt", passed: true, detail: `Branch \`${pr.branch}\` matches \`${exempt}\`, so it is not checked.` });
+      return done("exempt");
+    }
+
+    if (pr.workItems.length) {
+      for (const ref of pr.workItems) {
+        const item = await this.tracker.get(ref);
+        checks.push(acceptedCheck(item));
+        if (item.type !== "initiative") checks.push(await this.reportCheck(item, opts.readFile));
+      }
+      checks.push(independentApproval(pr));
+      return done("work");
+    }
+
+    const named = initiativeOf(pr.body);
+    if (named) {
+      const ref = this.tracker.parseRef(named);
+      const item = ref ? await this.tracker.get(ref).catch(() => null) : null;
+      checks.push(
+        item?.type === "initiative"
+          ? { name: "initiative", passed: true, detail: `A stage document for ${item.ref.display} (\`${item.state}\`): merging it is its review.` }
+          : { name: "initiative", passed: false, detail: `"Initiative: ${named}" does not name an initiative.` },
+      );
+      checks.push(independentApproval(pr));
+      return done("stage-document");
+    }
+
+    checks.push({
+      name: "work item",
+      passed: false,
+      detail:
+        "It closes no work item. Add `Closes #<n>` for the item it delivers, or create one first " +
+        "(`/kw:create-task` for engineering work nobody outside the team will notice). A stage " +
+        "document's pull request names its initiative instead (`Initiative: #<n>`). Branches " +
+        "matching `policy.prValidate.exempt` are not checked.",
+    });
+    return done("unlinked");
+  }
+
+  private async reportCheck(item: WorkItem, readFile: (path: string) => Promise<string | null>): Promise<PullRequestCheck> {
+    const name = `${item.ref.display} validation report`;
+    const path = documentPath(item.references, "validation-report") ?? `docs/sdlc/work/${item.ref.id}/validation-report.md`;
+    const text = await readFile(path);
+    if (text === null) return { name, passed: false, detail: `\`${path}\` is not in this pull request: \`/kw:dev-complete\` writes it.` };
+    const lint = lintDocument(text, "validation-report", this.documents);
+    if (!lint.ok) return { name, passed: false, detail: `\`${path}\`: ${lint.errors.join("; ")}` };
+    if (item.type === "task") return { name, passed: true, detail: `\`${path}\` has every section.` };
+    const steps = manualTestSteps(text);
+    if (!steps.length) {
+      return { name, passed: false, detail: `\`${path}\` has no numbered steps under "## Manual Test Script": the tester runs them.` };
+    }
+    return { name, passed: true, detail: `\`${path}\` has every section, and a manual test script of ${steps.length} step(s).` };
+  }
+
   // ------------------------------------------------------------------ gate check
 
   /**
@@ -824,4 +911,38 @@ function auditComment(
   if (comment?.trim()) lines.push("", `> ${quote(comment)}`);
   for (const w of ev.warnings) lines.push("", `⚠️ ${w}`);
   return lines.join("\n");
+}
+
+/** pr-validate: the item a pull request closes has been accepted, and is not yet merged. */
+function acceptedCheck(item: WorkItem): PullRequestCheck {
+  const name = `${item.ref.display} accepted`;
+  const at = `${item.ref.display} is in \`${item.state}\``;
+  if (item.type === "initiative") {
+    return {
+      name,
+      passed: false,
+      detail: `${item.ref.display} is an initiative: a pull request closes the work items under it. A stage document's pull request names it instead (\`Initiative: ${item.ref.display}\`).`,
+    };
+  }
+  switch (item.state) {
+    case "development":
+    case "review":
+      return { name, passed: true, detail: `${at}.` };
+    case "intake":
+    case "ready":
+    case "design":
+      return {
+        name,
+        passed: false,
+        detail: `${at}: nobody has accepted it. An engineer accepts it first (\`/kw:review-queue\`, or \`kw transition ${item.ref.display} accept\`), so code is written only for accepted work.`,
+      };
+    case "cancelled":
+      return { name, passed: false, detail: `${item.ref.display} is cancelled.` };
+    default:
+      return {
+        name,
+        passed: false,
+        detail: `${at}: its work has already merged. A fix goes in a defect under it (\`/kw:create-work-item\`), on its own branch and pull request.`,
+      };
+  }
 }

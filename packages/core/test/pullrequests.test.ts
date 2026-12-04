@@ -1,0 +1,189 @@
+/**
+ * pr-validate (ADR-008): a pull request delivers accepted work, with its validation report,
+ * approved by someone other than its author. alice (product-owner, engineer), bob (engineer).
+ */
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  GateEngine,
+  RoleDirectory,
+  SdlcService,
+  branchMatches,
+  initiativeOf,
+  loadDocumentSchemas,
+  loadGatesConfig,
+  parseRepoConfig,
+  renderPullRequestValidation,
+  type PullRequestRef,
+  type WorkItemRef,
+} from "@kworum-sdlc/core";
+import { MemoryProvider } from "@kworum-sdlc/provider-memory";
+
+const config = parseRepoConfig({
+  tracker: { backend: "memory" },
+  roles: { "product-owner": ["alice"], engineer: ["alice", "bob"] },
+  policy: { prValidate: { exempt: ["chore/*"] } },
+});
+
+let mem: MemoryProvider;
+/** The pull request's own files (its checkout). */
+let files: Record<string, string>;
+
+beforeEach(() => {
+  mem = new MemoryProvider({ currentUser: { login: "alice" } });
+  files = {};
+});
+
+function as(login: string): SdlcService {
+  mem.setCurrentUser({ login });
+  return new SdlcService({
+    tracker: mem,
+    repo: mem,
+    gates: new GateEngine(loadGatesConfig()),
+    roles: new RoleDirectory(config.roles, mem),
+    documents: loadDocumentSchemas(),
+    repoConfig: config,
+  });
+}
+
+const readFile = async (path: string) => files[path] ?? null;
+
+const REPORT = [
+  "# Validation Report",
+  "## Summary",
+  "Reminders are sent.",
+  "## Acceptance Criteria",
+  "| Criterion | Proven by |\n|---|---|\n| AC-1 | reminder.test.ts |",
+  "## Automated Tests",
+  "All pass.",
+  "## Functional Validation",
+  "Checked in the browser.",
+  "## Manual Test Script",
+  "| Step | Criterion | Action | Expected result |\n|---|---|---|---|\n| 1 | AC-1 | Wait 24h | A reminder arrives |\n| 2 | AC-1 | Open it | The form opens |",
+  "## Code Review",
+  "No findings.",
+  "## Documentation",
+  "No documentation affected.",
+  "## Discrepancies and Decisions",
+  "None.",
+].join("\n\n");
+
+async function feature(state: "intake" | "development" = "development"): Promise<WorkItemRef> {
+  const alice = as("alice");
+  const { ref } = await alice.create({
+    type: "feature",
+    title: "Reminder before progress expires",
+    summary: "Respondents get a reminder.",
+    acceptanceCriteria: [{ id: "AC-1", text: "Given unfinished progress, when 24h remain, then a reminder is sent." }],
+  });
+  await alice.update(ref, { references: [`docs/sdlc/work/${ref.id}/`] });
+  if (state === "development") {
+    await alice.transition(ref, "mark-ready");
+    await as("bob").transition(ref, "accept");
+  }
+  return ref;
+}
+
+async function openPr(branch: string, body: string, closes: WorkItemRef[] = []): Promise<PullRequestRef> {
+  await mem.createBranch(branch);
+  return mem.openPullRequest({ branch, title: "Change", body, closes });
+}
+
+describe("pull request validation", () => {
+  it("passes accepted work with a complete report, approved by someone else", async () => {
+    const ref = await feature();
+    files[`docs/sdlc/work/${ref.id}/validation-report.md`] = REPORT;
+    as("bob");
+    const pr = await openPr("feature/issue-1-reminder", `Closes #${ref.id}`, [ref]);
+    mem.approvePullRequest(pr, [{ login: "alice" }]);
+
+    const v = await as("bob").validatePullRequest(pr, { readFile });
+    expect(v).toMatchObject({ kind: "work", passed: true });
+    expect(v.checks.map((c) => [c.name, c.passed])).toEqual([
+      [`${ref.display} accepted`, true],
+      [`${ref.display} validation report`, true],
+      ["independent approval", true],
+    ]);
+    expect(renderPullRequestValidation(v)).toContain("passed");
+  });
+
+  it("refuses work nobody accepted, and work already merged", async () => {
+    const waiting = await feature("intake");
+    const pr = await openPr("feature/issue-1-early", "", [waiting]);
+    const v = await as("alice").validatePullRequest(pr, { readFile });
+    expect(v.passed).toBe(false);
+    expect(v.checks[0]!.detail).toContain("nobody has accepted it");
+    expect(v.checks[0]!.detail).toContain(`kw transition ${waiting.display} accept`);
+
+    const done = await feature();
+    await mem.setState(done, "testing");
+    const late = await openPr("feature/issue-2-late", "", [done]);
+    expect((await as("alice").validatePullRequest(late, { readFile })).checks[0]!.detail).toContain("A fix goes in a defect under it");
+  });
+
+  it("refuses a missing or incomplete report, and a script with no steps", async () => {
+    const ref = await feature();
+    const path = `docs/sdlc/work/${ref.id}/validation-report.md`;
+    const pr = await openPr("feature/issue-1-reminder", "", [ref]);
+    const report = async () => (await as("bob").validatePullRequest(pr, { readFile })).checks[1]!;
+
+    expect((await report()).detail).toContain("is not in this pull request");
+    files[path] = REPORT.replace("## Code Review\n\nNo findings.\n\n", "");
+    expect((await report()).detail).toMatch(/Code Review/);
+    files[path] = REPORT.replace(/\| 1 \|.*\n\| 2 \|.*/, "To do.");
+    expect((await report()).detail).toContain("no numbered steps");
+  });
+
+  it("wants an approval from someone other than the author", async () => {
+    const ref = await feature();
+    files[`docs/sdlc/work/${ref.id}/validation-report.md`] = REPORT;
+    as("bob");
+    const pr = await openPr("feature/issue-1-reminder", "", [ref]);
+    mem.approvePullRequest(pr, [{ login: "bob" }]);
+    const v = await as("bob").validatePullRequest(pr, { readFile });
+    expect(v.passed).toBe(false);
+    expect(v.checks.at(-1)!.detail).toBe("Waiting for an approving review from someone other than the author (@bob).");
+  });
+
+  it("checks a stage document's pull request against its initiative", async () => {
+    const { ref } = await as("alice").create({ type: "initiative", title: "Reminders", summary: "Remind people." });
+    const pr = await openPr("docs/reminders-summary", `Overview.\n\nInitiative: ${ref.display}`);
+    mem.approvePullRequest(pr, [{ login: "bob" }]);
+    expect(await as("alice").validatePullRequest(pr, { readFile })).toMatchObject({ kind: "stage-document", passed: true });
+
+    const wrong = await openPr("docs/wrong", "Initiative: #999");
+    const v = await as("alice").validatePullRequest(wrong, { readFile });
+    expect(v.checks[0]).toMatchObject({ passed: false, detail: '"Initiative: #999" does not name an initiative.' });
+  });
+
+  it("refuses a pull request with no work item, and skips exempt branches", async () => {
+    const pr = await openPr("fix-ci", "Fix the build");
+    const v = await as("alice").validatePullRequest(pr, { readFile });
+    expect(v).toMatchObject({ kind: "unlinked", passed: false });
+    expect(v.checks[0]!.detail).toContain("/kw:create-task");
+
+    for (const branch of ["kworum/adopt", "dependabot/npm/zod-4", "chore/tidy"]) {
+      const exempt = await openPr(branch, "");
+      expect(await as("alice").validatePullRequest(exempt, { readFile }), branch).toMatchObject({ kind: "exempt", passed: true });
+    }
+  });
+
+  it("matches branches and finds the initiative line", () => {
+    expect(branchMatches("kworum/*", "kworum/roadmap")).toBe(true);
+    expect(branchMatches("dependabot/*", "dependabot/npm/a.b")).toBe(true);
+    expect(branchMatches("release-1.*", "release-10")).toBe(false);
+    expect(initiativeOf("Overview\n\nInitiative: #12\n")).toBe("#12");
+    expect(initiativeOf("No initiative here")).toBeNull();
+  });
+});
+
+describe("after the merge", () => {
+  it("has nothing to check once a pull request is merged or closed", async () => {
+    const pr = await openPr("fix-ci", "Fix the build");
+    mem.mergePullRequest(pr);
+    expect(await as("alice").validatePullRequest(pr, { readFile })).toMatchObject({
+      kind: "exempt",
+      passed: true,
+      checks: [{ name: "merged", detail: `${pr.display} is merged: there is nothing left to check.` }],
+    });
+  });
+});

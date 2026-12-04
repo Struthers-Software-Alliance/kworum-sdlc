@@ -69,4 +69,5 @@ backlog's work items`, and push.
   reviewed plan and its work items together.
 - **On the default branch** (the pull request was merged first): never commit there. Move the
   change to a new branch `docs/<slug>-backlog-items`, push it, and open a pull request with
-  `kw_open_pull_request` (title `Backlog plan: <title>: work items`).
+  `kw_open_pull_request` (title `Backlog plan: <title>: work items`, and the line `Initiative: <ref>`
+  in the body; do not use "Closes").

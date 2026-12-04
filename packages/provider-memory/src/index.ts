@@ -126,6 +126,14 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
     this.save();
   }
 
+  /** Simulate approving reviews on an open PR (normally people on the backend). */
+  approvePullRequest(ref: PullRequestRef, approvedBy: Person[]): void {
+    const pr = this.s.pullRequests.find((p) => p.ref.id === ref.id);
+    if (!pr) throw new Error(`No PR ${ref.display}`);
+    pr.approvals = approvedBy;
+    this.save();
+  }
+
   /** Put a file on the default branch (null removes it), e.g. a merged stage document. */
   setFile(path: string, content: string | null): void {
     const files = (this.s.files ??= {});
@@ -296,6 +304,7 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
       branch: pr.branch,
       approvals: [],
       workItems: pr.closes,
+      body: pr.body,
     });
     this.save();
     return ref;

@@ -140,6 +140,9 @@ Then:
 - `closes: [<ref>]`;
 - `reviewerRoles: ["engineer"]`. The author is left out.
 
+Where the repository runs the SDLC's pull request check (`pr-validate`), it passes once the item is
+accepted, the report is complete, and an engineer other than the author approves.
+
 ## 8. Submit for review
 
 1. `kw_check_transition` with `submit-for-review`. Relay any refusal verbatim. For example,

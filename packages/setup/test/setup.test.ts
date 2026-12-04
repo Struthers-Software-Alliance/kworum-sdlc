@@ -196,8 +196,15 @@ describe("kw adopt", () => {
       [".github/workflows/kworum.yml", "create"],
     ]);
     const workflow = parseYaml(plan.files.find((f) => f.path === WORKFLOW_PATH)!.content);
-    expect(workflow.on.pull_request).toEqual({ types: ["closed"] });
-    expect(workflow.jobs.kworum.steps.map((s: { uses: string }) => s.uses)).toEqual(["actions/checkout@v7", KWORUM_ACTION]);
+    expect(workflow.on.pull_request.types).toEqual(["opened", "synchronize", "reopened", "edited", "ready_for_review", "closed"]);
+    expect(workflow.on.pull_request_review).toEqual({ types: ["submitted", "dismissed"] });
+    for (const job of ["kworum", "pr-validate"]) {
+      expect(workflow.jobs[job].steps.map((s: { uses: string }) => s.uses), job).toEqual(["actions/checkout@v7", KWORUM_ACTION]);
+    }
+    // validation runs per pull request, apart from the tracker writes, which never cancel
+    expect(workflow.jobs.kworum.concurrency).toEqual({ group: "kworum-sdlc", "cancel-in-progress": false });
+    expect(workflow.jobs["pr-validate"].concurrency["cancel-in-progress"]).toBe(true);
+    expect(workflow.jobs["pr-validate"].permissions).toEqual({ contents: "read", issues: "read", "pull-requests": "read" });
     expect(plan.nextSteps).toContain("Add a `pull_request` trigger to CI so validation reports can link to CI runs before merge.");
 
     const mem = new MemoryProvider({ currentUser: { login: "alice" } });

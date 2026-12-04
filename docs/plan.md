@@ -246,8 +246,9 @@ tests** → Simon UATs.
 
 **Built so far (2026-12-03), [ADR-007](decisions/ADR-007-gate-check.md):**
 - **Gate check:** `kw gate-check` compares each item's state with its audit trail (the core's transition comments, replayed through `gates.yml`) and reports or restores a state changed without the SDLC tools, as `policy.gateCheck` says (`report` by default; `revert` in the strict preset). The action runs it on label changes and in the daily sweep. A transition also repairs an item recorded in no state or several.
+- **pr-validate** ([ADR-008](decisions/ADR-008-pr-validate.md)): `kw pr-validate <n>` and a `pr-validate` job in the generated workflow. A pull request closes accepted work (in `development` or `review`) and carries each item's complete validation report, or names an initiative for a stage document, and is approved by someone other than its author. Exempt branches (`kworum/*`, bots, `policy.prValidate.exempt`) are not checked. Teams enforce it as a required check.
 
-**Remaining:** `pr-validate`; the deployment triggers; the dashboard; and checking flags (`uat-passed` first) as well as states.
+**Remaining:** the deployment triggers; the dashboard; checking flags (`uat-passed` first) as well as states; and regenerating the pilot's workflow (`kw adopt --force`) to turn `pr-validate` on there.
 
 ### Phase 5: Greenfield initiative planning (≈3 weeks)
 - Standards seeds:
