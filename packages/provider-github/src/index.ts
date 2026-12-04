@@ -426,9 +426,28 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
       const s = statuses[0]?.state;
       const status: Deployment["status"] =
         s === "success" || s === "failure" || s === "pending" || s === "in_progress" ? s : s === "error" ? "failure" : "unknown";
-      out.push({ id: String(d.id), environment: d.environment, status, sha: d.sha, at: statuses[0]?.created_at ?? d.created_at });
+      const url = statuses[0]?.environment_url || undefined;
+      out.push({ id: String(d.id), environment: d.environment, status, sha: d.sha, at: statuses[0]?.created_at ?? d.created_at, ...(url ? { url } : {}) });
     }
     return out;
+  }
+
+  async mergeCommit(pr: PullRequestRef): Promise<string | null> {
+    // The pull request itself no longer carries it (REST API 2026-03-10); its "merged" event does.
+    const events = await this.gh.paginate(this.gh.issues.listEvents, { ...this.base, issue_number: Number(pr.id), per_page: 100 });
+    return events.find((e) => e.event === "merged")?.commit_id ?? null;
+  }
+
+  async includesCommit(commit: string, head: string): Promise<boolean> {
+    if (commit === head) return true;
+    try {
+      const { data } = await this.gh.repos.compareCommitsWithBasehead({ ...this.base, basehead: `${commit}...${head}`, per_page: 1 });
+      return data.status === "ahead" || data.status === "identical";
+    } catch (e) {
+      // 404: a commit the repository does not have (yet, or any more).
+      if ((e as { status?: number }).status === 404) return false;
+      throw e;
+    }
   }
 
   // ------------------------------------------------------------ internals

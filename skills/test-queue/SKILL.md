@@ -44,9 +44,12 @@ For the chosen item:
    - the **Manual Test Script**: its setup, then each step's number, action and expected result;
    - anything under Discrepancies and Decisions that changes what to expect.
 4. `kw_test_runs` for earlier runs (a re-test after a defect fix starts from what failed).
-5. Agree the **environment** with the tester: the test environment if the team has one, or the
-   application run locally as the repository's README or `CLAUDE.md` describes. Note the version
-   under test (the merged commit: `git rev-parse --short origin/<default branch>`).
+5. Agree the **environment** with the tester. If the item has a note that a deployment includes
+   its change ("deployed: `<environment>` at `<commit>`"), use that environment, at that commit.
+   Otherwise the test environment if the team has one (a deployment there may not include the
+   change yet: say so), or the application run locally as the repository's README or `CLAUDE.md`
+   describes. Note the version under test (the deployed commit, or the merged one:
+   `git rev-parse --short origin/<default branch>`).
 
 ## 3. Run the script
 

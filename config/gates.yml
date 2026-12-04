@@ -203,6 +203,7 @@ transitions:
     from: [uat]
     to: released
     system: true
+    trigger: deployed-to-production
     requires: [flag:uat-passed]
     owner: none
 

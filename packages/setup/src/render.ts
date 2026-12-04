@@ -280,10 +280,11 @@ export const KWORUM_ACTION = "Struthers-Software-Alliance/kworum-sdlc@main";
 
 /** The GitHub workflow that runs the action: merge sync, and the roadmap export if configured. */
 export function renderWorkflow(): string {
-  return `# Kworum SDLC: moves work items on when their pull requests merge (review → testing), checks
-# that every state change went through the SDLC gates (policy.gateCheck), and keeps the roadmap
-# file's progress up to date (exports.roadmap in .kworum/config.yml), proposed in a pull request.
-# Nothing is pushed to the default branch.
+  return `# Kworum SDLC: moves work items on when their pull requests merge (review → testing) and when
+# their changes are deployed (environments in .kworum/config.yml: the test environment says where
+# to test; production releases), checks that every state change went through the SDLC gates
+# (policy.gateCheck), and keeps the roadmap file's progress up to date (exports.roadmap), proposed
+# in a pull request. Nothing is pushed to the default branch.
 name: Kworum SDLC
 
 on:
@@ -293,6 +294,10 @@ on:
     types: [submitted, dismissed]
   issues:
     types: [labeled, unlabeled, edited, closed, reopened]
+  # Deployments made with a personal or app token. One made with a workflow's own GITHUB_TOKEN
+  # may start no workflow: report it from the deploy workflow too (input deployment-environment);
+  # the daily sweep also picks up the latest successful deployment to each environment.
+  deployment_status:
   schedule:
     - cron: "23 5 * * *" # daily sweep for missed events
   workflow_dispatch:
@@ -303,9 +308,12 @@ permissions:
   pull-requests: write
 
 jobs:
-  # Merge sync, the gate check and the roadmap: one run at a time, none cancelled.
+  # Merge and deployment sync, the gate check and the roadmap: one run at a time, none cancelled.
   kworum:
-    if: github.event_name != 'pull_request_review' && (github.event_name != 'pull_request' || github.event.pull_request.merged)
+    if: >-
+      github.event_name != 'pull_request_review'
+      && (github.event_name != 'pull_request' || github.event.pull_request.merged)
+      && (github.event_name != 'deployment_status' || github.event.deployment_status.state == 'success')
     concurrency:
       group: kworum-sdlc
       cancel-in-progress: false

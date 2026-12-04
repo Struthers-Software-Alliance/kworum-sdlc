@@ -103,7 +103,9 @@ kw bootstrap                           # (re)create the SDLC labels
 
 In CI: `kw pr-validate` checks each pull request (accepted work, its validation report, an
 approval by someone other than its author: [ADR-008](docs/decisions/ADR-008-pr-validate.md)),
-`kw sync` moves items on when their pull requests merge, `kw gate-check` reports or
+`kw sync` moves items on when their pull requests merge, `kw deployed` notes where to test
+what a test deployment includes and releases what production includes
+([ADR-009](docs/decisions/ADR-009-deployments.md)), `kw gate-check` reports or
 restores a state changed without the SDLC tools ([ADR-007](docs/decisions/ADR-007-gate-check.md)), and
 `kw export roadmap` keeps a roadmap file's progress up to date (see
 [ADR-004](docs/decisions/ADR-004-daily-loop-automation.md)). On GitHub, `kw init` and

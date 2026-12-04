@@ -89,6 +89,29 @@ export interface SyncResult {
   reason?: string;
 }
 
+/** What a successful deployment did to one work item (ADR-009). */
+export interface DeploymentResult {
+  ref: WorkItemRef;
+  /** The item's merged pull request that the deployment includes. */
+  pullRequest: PullRequestRef;
+  /** notified: told where to test it; transitioned: released; warned: in production before it was done. */
+  action: "notified" | "transitioned" | "warned";
+  transition?: string;
+  state?: State;
+  reason?: string;
+}
+
+export interface DeploymentSync {
+  environment: string;
+  /** Which of the repository's environments it is; null for any other (nothing to do). */
+  kind: "test" | "production" | null;
+  sha: string;
+  results: DeploymentResult[];
+}
+
+/** Marks the one note a deployment to an environment leaves on an item. */
+export const deployedMarker = (environment: string) => `<!-- kworum:deployed ${environment} -->`;
+
 const TYPE_URGENCY = ["defect", "bug", "feature", "task", "initiative"];
 
 /** Most urgent first: priority, then defects, bugs, features, tasks, then oldest. */
@@ -538,6 +561,86 @@ export class SdlcService {
       if (merged) out.push(await this.applyMerge(item.ref, merged));
     }
     return out;
+  }
+
+  /**
+   * A successful deployment (ADR-009). To the test environment: each item in testing or UAT whose
+   * change it includes gets one note, so the tester and the product owner know where to try it.
+   * To production: each item it includes moves on by the rules with `trigger:
+   * deployed-to-production` (uat → released once UAT has passed); an item that is not done yet
+   * gets one warning instead. Safe to repeat.
+   */
+  async syncDeployment(d: { environment: string; sha: string; url?: string }): Promise<DeploymentSync> {
+    const repo = this.requireRepo();
+    const envs = this.repoConfig?.environments ?? {};
+    const kind = d.environment === envs.production ? "production" : d.environment === envs.test ? "test" : null;
+    const out: DeploymentSync = { environment: d.environment, kind, sha: d.sha, results: [] };
+    if (!kind) return out;
+    const marker = deployedMarker(d.environment);
+    const rules = this.deployRules();
+    const where = "`" + d.environment + "` at " + d.sha.slice(0, 7) + (d.url ? ` (${d.url})` : "");
+    const states = [...new Set<State>(["testing", "uat", ...rules.flatMap((r) => r.from)])];
+    for (const item of await this.tracker.query({ states })) {
+      const pr = await this.deployedChange(repo, item, d.sha);
+      if (!pr) continue;
+      const base = { ref: item.ref, pullRequest: pr.ref };
+      const change = pr.ref.display; // the backend links it
+      const noted = async () => (await this.tracker.comments(item.ref)).some((c) => c.body.includes(marker));
+
+      if (kind === "test") {
+        if (await noted()) continue;
+        await this.tracker.comment(item.ref, `**SDLC** deployed: ${where} includes this item's change (${change}). Test it there.\n\n${marker}`);
+        out.results.push({ ...base, action: "notified" });
+        continue;
+      }
+
+      let reason = "It is in `" + item.state + "`, not ready for release.";
+      const rule = rules.find((r) => r.from.includes(item.state) && (!r.types || r.types.includes(item.type)));
+      if (rule) {
+        try {
+          const result = await this.transition(item.ref, rule.name, { system: true, comment: `Deployed to ${where}.` });
+          out.results.push({ ...base, action: "transitioned", transition: rule.name, state: result.item.state });
+          continue;
+        } catch (e) {
+          if (!(e instanceof SdlcError)) throw e;
+          reason = e.reasons.join(" ") || e.message;
+        }
+      }
+      if (await noted()) continue;
+      await this.tracker.comment(
+        item.ref,
+        `**SDLC** deployed before it was done: ${where} includes this item's change (${change}). ${reason} The daily sweep releases it once it is ready.\n\n${marker}`,
+      );
+      out.results.push({ ...base, action: "warned", reason });
+    }
+    return out;
+  }
+
+  /** Sweep: apply the latest successful deployment to each environment (an event that was missed). */
+  async syncDeployments(): Promise<DeploymentSync[]> {
+    const repo = this.requireRepo();
+    const envs = this.repoConfig?.environments ?? {};
+    const out: DeploymentSync[] = [];
+    for (const environment of new Set([envs.test, envs.production])) {
+      if (!environment) continue;
+      const latest = (await repo.deployments({ environment, limit: 20 })).find((x) => x.status === "success");
+      if (latest) out.push(await this.syncDeployment({ environment, sha: latest.sha, url: latest.url }));
+    }
+    return out;
+  }
+
+  /** The item's latest merged pull request, if the deployed commit includes it. */
+  private async deployedChange(repo: RepoProvider, item: WorkItem, sha: string): Promise<PullRequestInfo | null> {
+    const merged = (await repo.pullRequestsFor(item.ref))
+      .filter((p) => p.state === "merged" && p.workItems.some((w) => w.id === item.ref.id))
+      .sort((a, b) => (b.mergedAt ?? "").localeCompare(a.mergedAt ?? ""));
+    const last = merged[0];
+    const commit = last ? await repo.mergeCommit(last.ref) : null;
+    return last && commit && (await repo.includesCommit(commit, sha)) ? last : null;
+  }
+
+  private deployRules(): TransitionRule[] {
+    return this.gates.config.transitions.filter((r) => r.system && r.trigger === "deployed-to-production");
   }
 
   /** Bring a roadmap file's progress up to date from the work items that reference it. */
