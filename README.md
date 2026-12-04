@@ -62,6 +62,7 @@ roles:                           # GitHub teams ("@org/team") or lists of logins
 policy:
   selfApproval: { accept: warn } # block | warn | off, per transition
   gateCheck: report              # report | revert | off: a state changed without the SDLC tools
+  prValidate: { exempt: ["chore/*"] } # branches pr-validate does not check
 ```
 
 ## Use it
@@ -98,7 +99,9 @@ kw test-runs 42                        # the test runs recorded on an item, agai
 kw bootstrap                           # (re)create the SDLC labels
 ```
 
-In CI: `kw sync` moves items on when their pull requests merge, `kw gate-check` reports or
+In CI: `kw pr-validate` checks each pull request (accepted work, its validation report, an
+approval by someone other than its author: [ADR-008](docs/decisions/ADR-008-pr-validate.md)),
+`kw sync` moves items on when their pull requests merge, `kw gate-check` reports or
 restores a state changed without the SDLC tools ([ADR-007](docs/decisions/ADR-007-gate-check.md)), and
 `kw export roadmap` keeps a roadmap file's progress up to date (see
 [ADR-004](docs/decisions/ADR-004-daily-loop-automation.md)). On GitHub, `kw init` and

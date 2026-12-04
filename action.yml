@@ -1,5 +1,5 @@
 name: Kworum SDLC
-description: Move work items on when their pull requests merge, check that every state change went through the SDLC gates, and keep the roadmap file's progress up to date, proposed in a pull request.
+description: Validate pull requests, move work items on when their pull requests merge, check that every state change went through the SDLC gates, and keep the roadmap file's progress up to date, proposed in a pull request.
 author: Kworum SDLC maintainers
 
 inputs:
@@ -11,6 +11,9 @@ inputs:
     default: "true"
   gate-check:
     description: Check that each work item is in the state its audit trail gives, and report or restore a state changed without the SDLC tools (policy.gateCheck in .kworum/config.yml). On a label change, that issue; on a schedule or a manual run, every item.
+    default: "true"
+  pr-validate:
+    description: On a pull request being opened, updated or reviewed, check that it delivers accepted work with its validation report and is approved by someone other than its author. Fails the step if not, so it can be a required check.
     default: "true"
   roadmap:
     description: Bring the roadmap file (exports.roadmap in .kworum/config.yml) up to date and propose the change in a pull request. Does nothing if no roadmap export is configured.
@@ -26,8 +29,18 @@ runs:
       with:
         node-version: 24
 
+    - name: Validate the pull request
+      if: inputs.pr-validate == 'true' && (github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed'))
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        PR: ${{ github.event.pull_request.number }}
+      run: |
+        set -o pipefail
+        node "$GITHUB_ACTION_PATH/bin/kw.mjs" pr-validate "$PR" | tee -a "$GITHUB_STEP_SUMMARY"
+
     - name: Sync merged pull requests
-      if: inputs.sync == 'true'
+      if: inputs.sync == 'true' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed'))
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
@@ -43,7 +56,7 @@ runs:
       run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" gate-check ${ISSUE:+"$ISSUE"}
 
     - name: Propose roadmap progress
-      if: inputs.roadmap == 'true'
+      if: inputs.roadmap == 'true' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed'))
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}

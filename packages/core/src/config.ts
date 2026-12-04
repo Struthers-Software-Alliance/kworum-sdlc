@@ -130,8 +130,10 @@ export const RepoConfigSchema = z.object({
       selfApproval: z.record(z.string(), SelfApprovalPolicy).default({}),
       /** What the gate check does with a state changed without the SDLC tools (ADR-007). */
       gateCheck: z.enum(GATE_CHECK_MODES).default("report"),
+      /** pr-validate (ADR-008): branches it does not check, besides kworum/*, dependabot/* and renovate/*. */
+      prValidate: z.object({ exempt: z.array(z.string()).default([]) }).default({ exempt: [] }),
     })
-    .default({ selfApproval: {}, gateCheck: "report" }),
+    .default({ selfApproval: {}, gateCheck: "report", prValidate: { exempt: [] } }),
   environments: z
     .object({ test: z.string().optional(), production: z.string().optional() })
     .default({}),

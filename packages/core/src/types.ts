@@ -170,6 +170,8 @@ export interface PullRequestInfo {
   mergedAt?: string;
   /** Work items this PR closes / references. */
   workItems: WorkItemRef[];
+  /** Its description, as written. */
+  body?: string;
 }
 
 export interface Deployment {

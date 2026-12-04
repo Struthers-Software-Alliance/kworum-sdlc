@@ -4,8 +4,10 @@
  * Exit codes: 0 ok, 1 refused/failed check, 2 usage or configuration error.
  */
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { GATE_CHECK_MODES, SdlcError, STATES, runShortfalls, tally, type GateCheckMode, type State, type WorkItem } from "@kworum-sdlc/core";
+import { GATE_CHECK_MODES, SdlcError, STATES, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type State, type WorkItem } from "@kworum-sdlc/core";
 import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook } from "@kworum-sdlc/runtime";
 
 const USAGE = `kw <command> [options]
@@ -47,6 +49,9 @@ Automation (CI and hooks)
                                        is each item in the state its audit trail gives? Reports or
                                        restores a state changed without the SDLC tools
                                        (policy.gateCheck); without <ref>, every item
+  pr-validate <number>                 does the pull request deliver accepted work, with its validation
+                                       report (read from the working tree: its checkout), approved by
+                                       someone other than its author? (exit 1 if not)
   hook pre-tool-use                    Claude Code hook: the gate guard, reading the event on stdin
 
 Other
@@ -235,6 +240,17 @@ async function main(argv: string[]): Promise<number> {
       const lines = results.map((r) => `${r.ref.display} (${r.pullRequest.display}): ${r.action}${r.transition ? ` ${r.transition}` : ""}${r.state ? ` → ${r.state}` : ""}${r.owner !== undefined ? `, owner ${r.owner ?? "unassigned"}` : ""}${r.reason ? `: ${r.reason}` : ""}`);
       out(lines.join("\n") || "Nothing to sync.", results);
       return results.some((r) => r.action === "refused") ? 1 : 0;
+    }
+    case "pr-validate": {
+      need(1, "<number>");
+      if (!service.repo) throw new UsageError("No repository is configured.");
+      const id = args[0]!.replace(/^[#!]/, "");
+      const v = await service.validatePullRequest(
+        { backend: service.repo.backend, id, display: `#${id}` },
+        { readFile: (path) => readFile(join(rt.root, path), "utf8").catch(() => null) },
+      );
+      out(renderPullRequestValidation(v), v);
+      return v.passed ? 0 : 1;
     }
     case "gate-check": {
       const mode = values.mode;

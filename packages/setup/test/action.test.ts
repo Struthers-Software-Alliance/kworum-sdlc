@@ -14,7 +14,7 @@ describe("action.yml", () => {
     expect(action.runs.using).toBe("composite");
     const runs: string[] = action.runs.steps.flatMap((s: { run?: string }) => (s.run ? [s.run] : []));
     const files = runs.flatMap((r) => [...r.matchAll(/\$GITHUB_ACTION_PATH\/([\w./-]+)/g)].map((m) => m[1]!));
-    expect(files).toEqual(["bin/kw.mjs", "bin/kw.mjs", "scripts/roadmap-pr.sh"]);
+    expect(files).toEqual(["bin/kw.mjs", "bin/kw.mjs", "bin/kw.mjs", "scripts/roadmap-pr.sh"]);
     for (const f of files) expect(existsSync(join(root, f)), f).toBe(true);
   });
 
@@ -22,7 +22,7 @@ describe("action.yml", () => {
     const cli = readFileSync(join(root, "packages/cli/src/main.ts"), "utf8");
     const script = readFileSync(join(root, "scripts/roadmap-pr.sh"), "utf8");
     expect(script).toContain("kw export roadmap --if-configured --json");
-    for (const command of ["sync", "gate-check"]) expect(cli).toContain(`case "${command}": {`);
+    for (const command of ["pr-validate", "sync", "gate-check"]) expect(cli).toContain(`case "${command}": {`);
     for (const option of ["if-configured", "json", "pr"]) expect(cli).toContain(`${option.includes("-") ? `"${option}"` : option}: { type:`);
   });
 });
