@@ -225,7 +225,7 @@ addendum, and a reviewed set of sub-issues in `ready`.
 - Testers can also file exploratory bugs through `create-work-item`.
 - `uat` (PO); `review-queue --po` (`needs-clarification` first); `create-task`; `dependency-analyzer`; `CLAUDE.md` learning proposals.
 - `next`: a role-aware "what should I do now" view for engineers, PO, architect and testers.
-- Test environment deployment event → `testing`.
+- ~~Test environment deployment event → `testing`.~~ Moved to Phase 4 (open question 4): the pilot has no test environment yet.
 
 **Exit:** a Phase 10 item completes the full chain: accept → build → review → **Benjamin
 tests** → Simon UATs.
@@ -237,11 +237,11 @@ tests** → Simon UATs.
 
 - **Skills:** `test-queue` (tester) with the `functional-tester` subagent, which runs script steps in the session's browser tools and saves evidence; `uat` (product owner); `review-queue --po` (rejected items first, answered point by point, then `mark-ready`); `create-task`; `next`; the `dependency-analyzer` subagent, used by `derive-backlog` and `review-queue`; and `CLAUDE.md` learning proposals in `dev-complete`.
 
-**Remaining:** the test-environment deployment trigger (a deployment event moves merged items to `testing` and tells the tester where to test), then the exit run on formful with the team.
+**Remaining:** the exit run on formful with the team. The tester tests merged work locally, from the default branch (open question 4), so a merge moves an item to `testing` directly; `test-queue` already asks for the environment and records it with each run.
 
 ### Phase 4: Server-side enforcement and visibility (≈2 weeks)
 - `gate-check` Action that reverts or flags illegal transitions; `pr-validate` (linked accepted item, valid report, non-author approval).
-- Production deployment → `released`.
+- Deployment events, once a team has the environments: a successful deployment to the test environment tells the tester where, and which version, to test (moved from Phase 3); a production deployment → `released`.
 - Dashboard: items by state and owner, time-in-stage, blocked items, cycle time, test pass rate, defect escape rate, **commitment reliability**.
 
 ### Phase 5: Greenfield initiative planning (≈3 weeks)
@@ -317,10 +317,11 @@ tests** → Simon UATs.
 **Pilot** (see [pilot-formful.md](pilot-formful.md))
 
 3. **The tester's GitHub login,** and whether we can create GitHub teams in the pilot's org.
-4. **Test environment.** Where will the tester test merged work? Options: (a) run it locally (`docker compose`); (b) a shared staging server; (c) AWS staging. (a) works to start; (b) or (c) is needed to drive the `testing` state from deployment events.
+4. **Test environment.** Decided 2026-12-03: for now the tester runs formful locally from the default branch (option a); the pilot has no deploy workflow or GitHub environments. A shared staging server or AWS staging, (b) or (c), is still needed before deployment events can drive `testing` (Phase 4).
 
 ## 11. Immediate next steps
 
-1. Load the plugin in Claude Code (`claude --plugin-dir <path-to-kworum-sdlc>`). Try `/kw:status`, then a dry run of the planning skills on the sandbox repository.
-2. In the pilot: `git pull`, run `kw adopt`, and merge its pull request. Then Simon plans Phase 10 with `/plan-initiative` ([pilot-formful.md §4](pilot-formful.md#4-first-initiative-phase-10)).
-3. Phase 2: the daily loop (`review-queue`, `dev-work`, `dev-complete`, `pr-review`) and the `status.json` exporter.
+1. Everyone with the plugin installs it under its new name: `/plugin uninstall kworum@kworum-sdlc`, `/plugin marketplace update kworum-sdlc`, `/plugin install kw@kworum-sdlc`; and reinstalls the CLI to get `kw`.
+2. The tester's GitHub access to the pilot (open question 3), and the pilot's `.claude/testing.md` saying how to run formful locally for manual testing.
+3. Simon plans Phase 10 with `/kw:plan-initiative` ([pilot-formful.md §4](pilot-formful.md#4-first-initiative-phase-10)), then the architecture addendum and the backlog.
+4. The Phase 3 exit run: one Phase 10 item through accept → build → review → test → UAT.
