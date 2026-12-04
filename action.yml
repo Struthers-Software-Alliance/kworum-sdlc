@@ -29,7 +29,7 @@ runs:
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
         PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.number || '' }}
-      run: node "$GITHUB_ACTION_PATH/bin/kworum.mjs" sync ${PR:+--pr "$PR"}
+      run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" sync ${PR:+--pr "$PR"}
 
     - name: Propose roadmap progress
       if: inputs.roadmap == 'true'

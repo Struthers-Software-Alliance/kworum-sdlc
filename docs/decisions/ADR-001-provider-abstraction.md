@@ -15,8 +15,8 @@ backend, and the gate rules would live in prose that agents can ignore.
 1. **A domain model in `@kworum-sdlc/core`.** Work items, states, flags, owners, links and events, with no backend concepts.
 2. **Two provider interfaces.** `TrackerProvider` (work items) and `RepoProvider` (branches, PRs, deployments). They store and retrieve; they never decide.
 3. **`SdlcService` owns every rule.** Gate transitions (`config/gates.yml`), role checks, preconditions, the separation-of-duties policy, owner hand-offs and audit comments all live there.
-4. **Two front doors, one service.** The `kworum` MCP server (for agents) and the `kworum` CLI (for people, hooks and CI) both call `SdlcService`. Choosing a different door cannot skip a gate.
-5. **Skills use only `kworum_*` MCP tools.** They never use the vendor CLIs or the vendor MCP servers.
+4. **Two front doors, one service.** The `kw` MCP server (for agents) and the `kw` CLI (for people, hooks and CI) both call `SdlcService`. Choosing a different door cannot skip a gate.
+5. **Skills use only `kw_*` MCP tools.** They never use the vendor CLIs or the vendor MCP servers.
 6. **One conformance suite** (`@kworum-sdlc/conformance`) that every provider must pass.
 7. **An in-memory provider from day one.** It is a second implementation that keeps the interface honest while Azure DevOps waits (plan Phase 7). It also lets people develop skills without touching a real tracker.
 

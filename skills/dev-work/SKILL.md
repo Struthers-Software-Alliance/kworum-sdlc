@@ -9,21 +9,21 @@ The engineer approves the **test plan before any code is written**. The plan liv
 committed on the item's branch, so anyone (or a later session) can pick the work up where it
 stopped. When the item is built, `/dev-complete` validates it and opens the pull request.
 
-Use only the `kworum_*` tools for work items. Use git for branches and commits. Obey the
+Use only the `kw_*` tools for work items. Use git for branches and commits. Obey the
 repository's `CLAUDE.md`. Its rules on tests, style and commits win over this skill's defaults.
 
 ## 0. Which item, and may the user build it?
 
-1. `kworum_whoami`. The user needs the **engineer** role.
-2. Find the item: the one the user names; otherwise `kworum_query_work_items` with
+1. `kw_whoami`. The user needs the **engineer** role.
+2. Find the item: the one the user names; otherwise `kw_query_work_items` with
    `owner: "me"` and `states: ["development"]`. If there are several, ask. If there are none,
    point to `/review-queue` and stop.
-3. `kworum_get_work_item`. By state:
+3. `kw_get_work_item`. By state:
    - **ready:** it is not accepted yet. Run the accept steps of `/review-queue` for this item
      (validator, recommendation, the engineer's decision). Continue only once it is accepted.
    - **development:** it must be owned by the user. If someone else owns it, say who, and stop.
    - **review:** the pull request is open. Changes the reviewers asked for go on the same branch.
-     If the work needs replanning, `kworum_transition` with `rework` first.
+     If the work needs replanning, `kw_transition` with `rework` first.
    - **anything else:** say what state it is in and who owns it, and stop.
 4. If it is flagged `blocked`, say what blocks it and ask whether to continue.
 
@@ -31,7 +31,7 @@ Defects and tasks start in `development` with an owner, so they are already acce
 
 ## 1. The branch
 
-1. `kworum_branch_name` for the item. Use exactly that name: the gate guard reads the item from
+1. `kw_branch_name` for the item. Use exactly that name: the gate guard reads the item from
    it.
 2. Update the default branch. If the item's branch exists (locally or on the remote), check it
    out and pull it. Otherwise create it from the default branch.
@@ -49,15 +49,15 @@ is in (5 if the test plan is not approved yet, 6 or 7 otherwise).
 **Otherwise**, read:
 
 - the item: summary, criteria (or Definition of Done), notes, references, parent, comments
-  (`kworum_comments`: acceptance comments often settle gaps);
+  (`kw_comments`: acceptance comments often settle gaps);
 - the documents it references: requirement documents, the initiative summary and the
   architecture proposal or addendum in the parent's folder;
 - the code the item touches, and how the repository tests (`CLAUDE.md`, the README, the test
   configuration, and two or three existing tests near the change).
 
 If a criterion is ambiguous or contradicts the code or the architecture, stop and ask the
-engineer before planning. If only the product owner can settle it, `kworum_comment` on the item
-with the question, and either wait or `kworum_transition` with `reject` and the reasons.
+engineer before planning. If only the product owner can settle it, `kw_comment` on the item
+with the question, and either wait or `kw_transition` with `reject` and the reasons.
 
 ## 3. Test plan
 
@@ -85,9 +85,9 @@ Once approved:
 
 1. Mark the plan approved (its `Status` line: approved by whom, and the date).
 2. Commit the plan alone (`<ref>: work plan`) and push the branch.
-3. `kworum_comment` on the item: "Test plan approved by <login>: `docs/sdlc/work/<id>/plan.md`
+3. `kw_comment` on the item: "Test plan approved by <login>: `docs/sdlc/work/<id>/plan.md`
    on `<branch>`", with the number of automated tests and manual steps.
-4. Add `docs/sdlc/work/<id>/` to the item's references with `kworum_update_work_item` (keep the
+4. Add `docs/sdlc/work/<id>/` to the item's references with `kw_update_work_item` (keep the
    existing ones). The tester finds the manual test script there.
 
 ## 6. Tests first

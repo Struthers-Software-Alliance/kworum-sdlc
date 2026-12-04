@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * kworum CLI: the same SdlcService the MCP server uses, for people, hooks and CI.
+ * kw CLI: the same SdlcService the MCP server uses, for people, hooks and CI.
  * Exit codes: 0 ok, 1 refused/failed check, 2 usage or configuration error.
  */
 import { readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import { SdlcError, STATES, runShortfalls, tally, type State, type WorkItem } from "@kworum-sdlc/core";
 import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook } from "@kworum-sdlc/runtime";
 
-const USAGE = `kworum <command> [options]
+const USAGE = `kw <command> [options]
 
 Set up a repository
   init [dir]                           new repository: prompts, files, hosted repo, labels
@@ -84,7 +84,7 @@ async function main(argv: string[]): Promise<number> {
 
   const out = (human: string, data: unknown) => console.log(values.json ? JSON.stringify(data, null, 2) : human);
   const need = (n: number, what: string) => {
-    if (args.length < n) throw new UsageError(`Usage: kworum ${command} ${what}`);
+    if (args.length < n) throw new UsageError(`Usage: kw ${command} ${what}`);
   };
 
   // setup runs before a repository has an SDLC configuration
@@ -95,7 +95,7 @@ async function main(argv: string[]): Promise<number> {
 
   // The hook must never fail the tool call: it prints a decision or nothing, and exits 0.
   if (command === "hook") {
-    if (args[0] !== "pre-tool-use") throw new UsageError("Usage: kworum hook pre-tool-use");
+    if (args[0] !== "pre-tool-use") throw new UsageError("Usage: kw hook pre-tool-use");
     const result = await preToolUseHook(JSON.parse((await readStdin()) || "{}"));
     if (result) console.log(JSON.stringify(result));
     return 0;
@@ -231,7 +231,7 @@ async function main(argv: string[]): Promise<number> {
       return results.some((r) => r.action === "refused") ? 1 : 0;
     }
     case "export": {
-      if (args[0] !== "roadmap") throw new UsageError("Usage: kworum export roadmap [--check] [--if-configured]");
+      if (args[0] !== "roadmap") throw new UsageError("Usage: kw export roadmap [--check] [--if-configured]");
       if (values["if-configured"] && !rt.config.exports?.roadmap) {
         out("No roadmap export is configured.", { configured: false });
         return 0;

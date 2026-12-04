@@ -20,7 +20,7 @@
     "clean": "tsc -b --clean",
     "test": "vitest run",
     "test:watch": "vitest",
-    "kworum": "node packages/cli/dist/main.js",
+    "kw": "node packages/cli/dist/main.js",
     "bundle": "node scripts/bundle.mjs"
   },
   "engines": {
@@ -33,7 +33,7 @@
     "vitest": "^5.1.2"
   },
   "bin": {
-    "kworum": "bin/kworum.mjs"
+    "kw": "bin/kw.mjs"
   },
   "files": [
     "bin/",

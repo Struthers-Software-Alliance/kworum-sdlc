@@ -13,7 +13,7 @@
     }
   },
   "bin": {
-    "kworum": "dist/main.js"
+    "kw": "dist/main.js"
   },
   "dependencies": {
     "@inquirer/prompts": "^8.8.1",

@@ -5,14 +5,14 @@
 # request is updated, and closed when the default branch is already up to date.
 set -euo pipefail
 
-kworum() { node "$ACTION_PATH/bin/kworum.mjs" "$@"; }
+kw() { node "$ACTION_PATH/bin/kw.mjs" "$@"; }
 base="${DEFAULT_BRANCH:?}"
 branch="${ROADMAP_BRANCH:?}"
 
 git fetch --quiet --depth=1 origin "$base"
 git checkout --quiet -B "$branch" FETCH_HEAD
 
-result=$(kworum export roadmap --if-configured --json)
+result=$(kw export roadmap --if-configured --json)
 if [ "$(jq -r .configured <<<"$result")" != "true" ]; then
   echo "No roadmap export is configured (exports.roadmap in .kworum/config.yml)."
   exit 0

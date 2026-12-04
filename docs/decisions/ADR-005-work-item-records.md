@@ -51,7 +51,7 @@ Each needs a home. Candidates were:
 - `docs/sdlc/work/` grows by one small folder per item. Teams that do not want the history can
   delete merged folders: nothing reads them after testing and UAT.
 - A work plan that is wrong is visible in review, not hidden in a session.
-- The validation report is linted (`kworum_lint_document`) before the pull request opens.
+- The validation report is linted (`kw_lint_document`) before the pull request opens.
   Phase 4's `pr-validate` can lint it again on the server.
 - The skills' references to tools, transitions, subagents and templates are checked by a test
   (`packages/mcp-server/test/plugin-content.test.ts`), since prompts are otherwise untested.

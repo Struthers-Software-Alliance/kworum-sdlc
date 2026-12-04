@@ -10,27 +10,27 @@ it does what people **need**: the right behaviour, wording and flow, in context.
 marks the item `uat-passed`; it is released when it reaches production (or counts as done
 now, if the team tracks no production deploys).
 
-Use only the `kworum_*` tools for work items. Obey the repository's `CLAUDE.md`.
+Use only the `kw_*` tools for work items. Obey the repository's `CLAUDE.md`.
 
 ## 0. Preconditions
 
-`kworum_whoami`. The user needs the **product-owner** role. If they do not have it, say who does,
+`kw_whoami`. The user needs the **product-owner** role. If they do not have it, say who does,
 and stop.
 
 ## 1. Show the queue
 
-`kworum_queue` with `transition: "uat-pass"`. Show ref, type, priority, title and flags. An item
+`kw_queue` with `transition: "uat-pass"`. Show ref, type, priority, title and flags. An item
 flagged `blocked` has an open defect: show it, but recommend the first item that is not blocked.
 If the queue is empty, say so: items arrive here when a tester passes them.
 
 ## 2. Review one item
 
-1. `kworum_get_work_item`: show the summary and the acceptance criteria verbatim.
+1. `kw_get_work_item`: show the summary and the acceptance criteria verbatim.
 2. Read its validation report from the default branch (the work record folder in its
    references: `docs/sdlc/work/<id>/validation-report.md`). Show the Summary, how each criterion
    was proven, and the Discrepancies and Decisions: where the build differs from the item as
    written. Those are the product owner's to accept or refuse.
-3. `kworum_test_runs`: show the last run (who, where, the version, and each step's result) and
+3. `kw_test_runs`: show the last run (who, where, the version, and each step's result) and
    any evidence links. Note anything the tester flagged in the run's notes.
 4. If the item is under an initiative, read the initiative summary's capability it delivers, and
    check the build against it, not just against the criteria.
@@ -40,14 +40,14 @@ If the queue is empty, say so: items arrive here when a tester passes them.
 Offer to walk through it: in the same environment the tester used, or the product owner's own.
 The **functional-tester** subagent can drive the main flow and capture screenshots (give it the
 address, the setup and the steps, and an evidence folder outside the repository). The product
-owner judges what it shows. A UAT run can be recorded with `kworum_record_test_run` (the item is
+owner judges what it shows. A UAT run can be recorded with `kw_record_test_run` (the item is
 in `uat`), so the trail shows what was tried.
 
 ## 4. Decide
 
 Recommend, but let the product owner decide:
 
-**Accept:** `kworum_check_transition` then `kworum_transition` with `uat-pass`, with a short
+**Accept:** `kw_check_transition` then `kw_transition` with `uat-pass`, with a short
 comment on what was checked. Relay any separation-of-duties warning (for example, the product
 owner also built it).
 
@@ -56,14 +56,14 @@ is wrong, a step is confusing): file a defect.
 
 1. Draft it: what is wrong, where (steps and evidence), and acceptance criteria for the
    **right** behaviour, Given/When/Then.
-2. Show it to edit, then `kworum_create_work_item` with `type: "defect"` and `parent: <the item>`.
+2. Show it to edit, then `kw_create_work_item` with `type: "defect"` and `parent: <the item>`.
    It goes to the item's engineer in development, and the item is flagged `blocked` until the
    fix reaches testing (`flaggedParent`). The tester tests the fix; the item comes back here
    unblocked.
 
 **Not what is needed at all** (the requirement was wrong): accept the item if it does what was
 asked and is harmless, and file a new feature for the change (`/create-work-item`); or cancel it
-(`kworum_transition` with `cancel` and a comment) if it must not ship. Say which, and why.
+(`kw_transition` with `cancel` and a comment) if it must not ship. Say which, and why.
 
 ## 5. Next
 

@@ -11,17 +11,17 @@ recorded on the item as a **test run**. `test-pass` is allowed only when the las
 item entered testing passed every step. A failure becomes a **defect**, which goes back to the
 item's engineer and blocks the item until the fix is merged.
 
-Use only the `kworum_*` tools for work items. Obey the repository's `CLAUDE.md`. Never change the
+Use only the `kw_*` tools for work items. Obey the repository's `CLAUDE.md`. Never change the
 product's code here: a tester reports what they see.
 
 ## 0. Preconditions
 
-`kworum_whoami`. The user needs the **tester** role. If they do not have it, say who does (the
-roles are in `kworum_gate_rules`), and stop.
+`kw_whoami`. The user needs the **tester** role. If they do not have it, say who does (the
+roles are in `kw_gate_rules`), and stop.
 
 ## 1. Show the queue
 
-1. `kworum_queue` with `transition: "test-pass"` and `states: ["testing"]`, most urgent first.
+1. `kw_queue` with `transition: "test-pass"` and `states: ["testing"]`, most urgent first.
 2. Show it as a table: ref, type, priority, title, owner, flags. An item flagged `blocked` is
    waiting for a defect fix: show it, but recommend the first item that is not blocked.
 3. Items owned by someone else are another tester's. Recommend the user's own, then unowned.
@@ -33,7 +33,7 @@ requests merge.
 
 For the chosen item:
 
-1. `kworum_get_work_item`. Show the summary and the acceptance criteria **verbatim**.
+1. `kw_get_work_item`. Show the summary and the acceptance criteria **verbatim**.
 2. Find its validation report: the item's references hold its work record folder
    (`docs/sdlc/work/<id>/`). Read `validation-report.md` from the default branch, as merged:
    `git fetch` then `git show origin/<default branch>:docs/sdlc/work/<id>/validation-report.md`.
@@ -43,7 +43,7 @@ For the chosen item:
    - **what changed** (its Summary, and the pull request it links);
    - the **Manual Test Script**: its setup, then each step's number, action and expected result;
    - anything under Discrepancies and Decisions that changes what to expect.
-4. `kworum_test_runs` for earlier runs (a re-test after a defect fix starts from what failed).
+4. `kw_test_runs` for earlier runs (a re-test after a defect fix starts from what failed).
 5. Agree the **environment** with the tester: the test environment if the team has one, or the
    application run locally as the repository's README or `CLAUDE.md` describes. Note the version
    under test (the merged commit: `git rev-parse --short origin/<default branch>`).
@@ -70,7 +70,7 @@ If a step fails, finish the steps that do not depend on it, so the defect report
 
 ## 4. Record the run
 
-`kworum_record_test_run` with the item, the environment, the version, every step's result,
+`kw_record_test_run` with the item, the environment, the version, every step's result,
 observed text and evidence, and any notes. Relay its `shortfalls` (steps with no result, failed
 or blocked).
 
@@ -83,9 +83,9 @@ Show the result, and recommend, but let the tester decide:
 
 **Every step passed:**
 
-1. `kworum_check_transition` with `test-pass`. Relay any refusal verbatim (for example, the item
+1. `kw_check_transition` with `test-pass`. Relay any refusal verbatim (for example, the item
    is blocked by a defect, or the run is missing a step).
-2. `kworum_transition` with `test-pass`, with a one-line comment (environment and version). The
+2. `kw_transition` with `test-pass`, with a one-line comment (environment and version). The
    item goes to UAT, owned by the product owner who marked it ready. Relay any separation-of-duties
    warning.
 
@@ -96,14 +96,14 @@ Show the result, and recommend, but let the tester decide:
    version, and the evidence; acceptance criteria stating the **correct** behaviour, Given/When/
    Then, from the criterion the step tests.
 2. Show it to the tester to edit.
-3. `kworum_create_work_item` with `type: "defect"` and `parent: <the item>`. The defect starts in
+3. `kw_create_work_item` with `type: "defect"` and `parent: <the item>`. The defect starts in
    `development` with the item's engineer, and the item is flagged `blocked` until every defect
    reaches testing (`flaggedParent` in the reply). Report the defect's reference and owner.
 4. The item stays in testing, with its tester. When the fix is merged it comes back unblocked:
    test it again from step 2.
 
 **The requirement itself is wrong or unclear** (the script is right, but the criterion does not
-say what people need): this is the product owner's call, not a defect. `kworum_transition` with
+say what people need): this is the product owner's call, not a defect. `kw_transition` with
 `reject` and a comment naming the criterion and the question. The item goes back to intake,
 flagged `needs-clarification`.
 
