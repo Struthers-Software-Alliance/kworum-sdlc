@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { GATE_CHECK_MODES, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type State, type WorkItem } from "@kworum-sdlc/core";
-import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook } from "@kworum-sdlc/runtime";
+import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook, projectDir } from "@kworum-sdlc/runtime";
 
 const USAGE = `kw <command> [options]
 
@@ -18,6 +18,8 @@ Set up a repository
       --dry-run                        show the plan only
       --answers <file.yml>             pre-filled answers;  --yes  accept them without prompting
       --force                          regenerate the SDLC files of an adopted repository
+  doctor [--offline]                   check this repository's setup and say how to fix each problem
+                                       (exit 1 on a problem); --offline skips the tracker and standards
 
 Work with items
 
@@ -103,6 +105,7 @@ async function main(argv: string[]): Promise<number> {
       committed: { type: "string" },
       sha: { type: "string" },
       url: { type: "string" },
+      offline: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -129,6 +132,14 @@ async function main(argv: string[]): Promise<number> {
     const result = await preToolUseHook(JSON.parse((await readStdin()) || "{}"));
     if (result) console.log(JSON.stringify(result));
     return 0;
+  }
+
+  // doctor must work when the config does not
+  if (command === "doctor") {
+    const { doctor, formatChecks } = await import("@kworum-sdlc/setup");
+    const checks = await doctor({ cwd: values.cwd ?? projectDir(), offline: values.offline });
+    out(formatChecks(checks), checks);
+    return checks.some((c) => c.status === "fail") ? 1 : 0;
   }
 
   // lint needs no tracker

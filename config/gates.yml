@@ -27,6 +27,8 @@
 # trigger: the backend event that performs a system transition. `kw sync` (run by CI on the
 #   event, or as a sweep) applies it to the work items the event concerns:
 #   pull-request-merged    a merged pull request that closes the item
+#   deployed-to-production a successful deployment to the production environment that includes
+#                          the item's merged change (`kw deployed`; environments in the config)
 #
 # selfApproval: compare the actor with whoever last moved the item into `against`.
 #   policy block -> refuse; warn -> allow, record a warning in the audit comment.

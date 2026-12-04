@@ -92,8 +92,11 @@ describe("kw init", () => {
       ".claude/testing.md", ".github/workflows/kworum.yml", ".gitignore", ".kworum/config.yml", "CLAUDE.md", "docs/sdlc/README.md", "docs/sdlc/inputs/vision.md", "docs/sdlc/mvp/README.md",
     ]);
     expect(readFileSync(join(dir, ".gitignore"), "utf8")).toContain(".kworum/memory.json\n");
-    const config = parseRepoConfig(parseYaml(readFileSync(join(dir, ".kworum/config.yml"), "utf8")));
+    const configText = readFileSync(join(dir, ".kworum/config.yml"), "utf8");
+    expect(configText).toMatch(/^(#.*\r?\n)+\r?\nversion: 1\r?\n/);
+    const config = parseRepoConfig(parseYaml(configText));
     expect(config).toMatchObject({
+      version: 1,
       project: { name: "New App" },
       tracker: { backend: "github", github: { owner: "acme", repo: "new-app" } },
       roles: { "product-owner": ["alice"], engineer: ["alice", "bob"], tester: ["carol"] },
@@ -240,6 +243,7 @@ describe("kw adopt", () => {
     writeFileSync(
       join(dir, ".kworum/config.yml"),
       config
+        .replace(/^version: 1\n/m, "") // a config written before versions
         .replace(/\n {2}branchPattern: feature.*\n/, "\n")
         .replace("repo:\n", "repo:\n  branchPattern: work/{id}\n")
         .replace("policy:\n", "policy:\n  prValidate:\n    exempt: [docs/*]\n") +
@@ -267,6 +271,7 @@ describe("kw adopt", () => {
     ]);
     const written = plan.files[0]!.content;
     expect(written).toContain("# the website's roadmap");
+    expect(written).toMatch(/^version: 1\nproject:/m);
     const parsed = parseYaml(written);
     expect(parsed).toMatchObject({
       repo: { branchPattern: "work/{id}", defaultBranch: "main" },

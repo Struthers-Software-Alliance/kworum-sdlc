@@ -1,0 +1,87 @@
+# Example workflows
+
+The same SDLC fits teams of different shapes through three settings: who holds which role, how
+strictly separation of duties is enforced, and whether deployments drive testing and release.
+Each example below is a complete `.kworum/config.yml` apart from the tracker and project, which
+`kw adopt` fills in. Every setting is in the [configuration reference](configuration.md).
+
+## Solo developer
+
+One person plans, builds, tests and signs off.
+
+```yaml
+roles:
+  product-owner: [alice]
+  architect: [alice]
+  engineer: [alice]
+  tester: [alice]
+policy:
+  selfApproval: { accept: off, test-pass: off, uat-pass: off }
+  gateCheck: report
+```
+
+- Use `/kw:create-task` for engineering work: a task goes straight into development, skips
+  testing, and is marked as passed UAT when it merges.
+- Features still pass through testing: running the manual test script yourself catches what the
+  automated tests miss, and the recorded run is the evidence.
+- `pr-validate` needs an approval from someone other than the author, which a solo developer
+  cannot give. Leave it out of the required checks, or add a reviewer when there is one.
+
+## Small team
+
+A product owner and a few engineers, who also test each other's work.
+
+```yaml
+roles:
+  product-owner: [alice]
+  architect: [bob]
+  engineer: ["@my-org/engineering"]
+  tester: ["@my-org/engineering"]
+policy:
+  selfApproval: {}            # the defaults: warn on accept, test-pass and uat-pass
+  gateCheck: report
+environments:
+  test: staging
+  production: production
+```
+
+- An engineer accepts work from `/kw:review-queue`, builds it and opens the pull request;
+  another engineer reviews it, and `pr-validate` requires that approval.
+- Merged work waits in the testing queue for the team. An engineer testing their own work is
+  allowed, and the audit comment records a warning, so it shows when it happens often.
+- A deployment to `staging` notes on each item where to test it; a deployment to `production`
+  releases the items that passed UAT.
+
+## Team with a separate QA function
+
+Engineers build, testers test, and the product owner signs off. Nobody approves their own work.
+
+```yaml
+roles:
+  product-owner: ["@my-org/product"]
+  architect: ["@my-org/architects"]
+  engineer: ["@my-org/engineering"]
+  tester: ["@my-org/qa"]
+  devops: ["@my-org/platform"]
+policy:
+  selfApproval: { accept: block, test-pass: block, uat-pass: block }
+  gateCheck: revert
+  prValidate: { exempt: ["chore/*"] }
+environments:
+  test: staging
+  production: production
+```
+
+- `block` refuses the second step when the same person did the first: an engineer cannot
+  accept work they readied, and nobody can pass testing or UAT on work they built.
+- `revert` restores any state changed outside the SDLC tools, with a comment, so the audit
+  trail stays whole.
+- Testers work from `/kw:test-queue` against the staging deployment. A failed step files a
+  defect, which blocks the feature until it is fixed and tested.
+- Make `pr-validate` a required check, and keep the default branch protected.
+
+## Changing the workflow itself
+
+When the roles and policy are not enough, `.kworum/gates.yml` replaces the states and
+transitions. Add states and transitions rather than renaming the default ones: the skills use
+their names. `kw doctor` checks the file, and names any transition nobody can make.

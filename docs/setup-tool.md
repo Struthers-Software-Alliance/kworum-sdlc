@@ -62,6 +62,7 @@ date with the current version, in a pull request titled "Update the SDLC files":
   environments, stack, context), not from what is detected;
 - `.kworum/config.yml` is rewritten in place: only the settings the prompts decide change, and
   everything else (`exports`, `policy.prValidate`, a custom branch pattern) and its comments stay;
+- a config without `version` gains `version: 1` ([versions](configuration.md#versions-and-migrations));
 - `.github/workflows/kworum.yml` is replaced with the current workflow, so new jobs (such as
   `pr-validate`) arrive; any edits to it show in the pull request's diff;
 - `.claude/testing.md` and the `CLAUDE.md` section are kept;
