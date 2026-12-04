@@ -75,8 +75,13 @@ In Claude Code, from the repository:
 | `/kworum:create-backlog` | product owner | Creates the reviewed plan's items under the initiative (dry run first) |
 | `/kworum:create-work-item` | anyone with a role | One feature, bug, defect or task, well formed |
 | `/kworum:review-queue` | engineer | Ready work, most urgent first: accept or reject each item |
+| `/kworum:review-queue --po` | product owner | Items to refine, rejected ones first: answer, revise and mark ready |
+| `/kworum:create-task` | engineer | A task with a Definition of Done, straight into development |
 | `/kworum:dev-work` | engineer | The item's branch, an approved test plan before code, tests first, a resumable work plan |
 | `/kworum:dev-complete` | engineer | Code review, tests per criterion, validation, docs, then the pull request with its validation report |
+| `/kworum:test-queue` | tester | Items ready to test: run the manual test script (the `functional-tester` can drive the browser), record the run, then pass or file defects |
+| `/kworum:uat` | product owner | Work that passed testing: review it against the need, then pass UAT or file defects |
+| `/kworum:next` | anyone | Your queues and your own work, and the one thing to do next |
 | `/kworum:kworum-status` | anyone | Where work stands, and what you can do next |
 
 From a terminal:

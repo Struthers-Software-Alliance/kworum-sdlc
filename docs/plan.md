@@ -230,12 +230,14 @@ addendum, and a reviewed set of sub-issues in `ready`.
 **Exit:** a Phase 10 item completes the full chain: accept → build → review → **Benjamin
 tests** → Simon UATs.
 
-**Built so far (2026-12-04), [ADR-006](decisions/ADR-006-testing-and-uat.md):**
+**Built so far (2026-12-03), [ADR-006](decisions/ADR-006-testing-and-uat.md):**
 - **Test runs:** `kworum_record_test_run` records a tester's results for each step of the item's Manual Test Script (what was observed, evidence links) as a comment on the item; `kworum_test_runs` / `kworum test-runs <ref>` read them back. `test-pass` now requires `test-run-passed`: since the item last entered testing, a run passed every step of the script in its merged validation report.
 - **Defects block their parent:** the `defect` creation rule's `blocksParent: { flag: blocked, until: testing }`. Filing a defect flags the item it was found in, which then cannot pass testing or UAT; the flag clears once its last open defect reaches testing (or is cancelled).
 - **Queues and `next`:** transitions marked `queue: <label>` in `gates.yml` are the work queues. `kworum_next` / `kworum next` shows each person the queues their roles act on (items they own or nobody owns), then their own unfinished items with what they can do on each. A queue lists items sent back (carrying the flag its transition clears, e.g. `needs-clarification` for `mark-ready`) first, and leaves out items with nothing left to do.
 
-**Remaining:** the skills (`test-queue` and the `functional-tester` subagent, `uat`, the product owner's `review-queue`, `create-task`, `next`, `dependency-analyzer`, learning proposals), and the test-environment deployment trigger.
+- **Skills:** `test-queue` (tester) with the `functional-tester` subagent, which runs script steps in the session's browser tools and saves evidence; `uat` (product owner); `review-queue --po` (rejected items first, answered point by point, then `mark-ready`); `create-task`; `next`; the `dependency-analyzer` subagent, used by `derive-backlog` and `review-queue`; and `CLAUDE.md` learning proposals in `dev-complete`.
+
+**Remaining:** the test-environment deployment trigger (a deployment event moves merged items to `testing` and tells the tester where to test), then the exit run on formful with the team.
 
 ### Phase 4: Server-side enforcement and visibility (≈2 weeks)
 - `gate-check` Action that reverts or flags illegal transitions; `pr-validate` (linked accepted item, valid report, non-author approval).

@@ -20,6 +20,12 @@ const skills = readdirSync(join(root, "skills")).map((name) => ({ name, path: `s
 const agents = readdirSync(join(root, "agents"))
   .filter((f) => f.endsWith(".md"))
   .map((f) => ({ name: f.replace(/\.md$/, ""), path: `agents/${f}` }));
+/**
+ * Subagents that inherit the session's tools: the functional-tester drives whatever browser MCP
+ * server the session has, and those tool names differ between setups. Every other subagent
+ * names its tools.
+ */
+const INHERITS_TOOLS = new Set(["functional-tester"]);
 const prompts = [...skills, ...agents].map((p) => ({ ...p, text: read(p.path) }));
 
 function frontmatter(text: string): Record<string, string> {
@@ -50,7 +56,10 @@ describe("plugin skills and subagents", () => {
       expect(fm.name, p.path).toBe(p.name);
       expect(fm.description?.length ?? 0, p.path).toBeGreaterThan(40);
     }
-    for (const a of agents) expect(frontmatter(read(a.path)).tools, a.path).toBeTruthy();
+    for (const a of agents) {
+      if (INHERITS_TOOLS.has(a.name)) expect(frontmatter(read(a.path)).tools, a.path).toBeUndefined();
+      else expect(frontmatter(read(a.path)).tools, a.path).toBeTruthy();
+    }
   });
 
   it("name only MCP tools that exist", async () => {

@@ -24,13 +24,13 @@ directly: the tools already translate the backend into SDLC terms.
 
 ## The user's queue ("what's on my plate?")
 
-1. Call `kworum_whoami` for the user's roles.
-2. Call `kworum_query_work_items` with `owner: "me"` and report each item's ref, state and title.
-3. Add what their roles can pick up, unowned:
-   - product-owner: `states: ["intake"]` (and anything flagged `needs-clarification`, first);
-   - engineer: `states: ["ready"]`;
-   - tester: `states: ["testing"]`.
-4. End with the single most useful next action.
+1. Call `kworum_next`. It returns the user's roles, their own unfinished items (`mine`, with
+   what they can do on each), and each queue their roles act on, under its label, most urgent
+   first.
+2. Report the user's own items first (ref, state, title), then each non-empty queue (ref,
+   priority, title, and the first reason if they cannot act on it yet).
+3. End with the single most useful next action. `/next` goes further: it names the skill that
+   works each queue.
 
 ## Rules
 

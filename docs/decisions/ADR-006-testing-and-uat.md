@@ -1,6 +1,6 @@
 # ADR-006: Testing and UAT: test runs, defects that block, and role-aware queues
 
-**Status:** accepted (2026-12-04)
+**Status:** accepted (2026-12-03)
 
 ## Context
 
