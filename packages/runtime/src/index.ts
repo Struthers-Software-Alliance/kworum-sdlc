@@ -19,6 +19,13 @@ import {
   loadRepoConfig,
   type RepoConfig,
   type HostingProvider,
+  STANDARDS_FILES,
+  describeSource,
+  standardsFilePath,
+  standardsSource,
+  type Standards,
+  type StandardsDomain,
+  type StandardsFile,
   type RepoProvider,
   type TrackerProvider,
 } from "@kworum-sdlc/core";
@@ -40,6 +47,8 @@ export interface Runtime {
   config: RepoConfig;
   /** Root of the target repo (the directory holding .kworum/). */
   root: string;
+  /** The organization's standards for a domain (core/standards.ts), from wherever the config says. */
+  standards(domain: StandardsDomain): Promise<Standards>;
 }
 
 export function projectDir(): string {
@@ -64,7 +73,46 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
   const gates = new GateEngine(loadGatesConfig(customisation(root, "gates.yml")), config.policy.selfApproval);
   const roles = new RoleDirectory(config.roles, tracker);
   const service = new SdlcService({ tracker, repo, gates, roles, documents: documentSchemas(root), repoConfig: config });
-  return { service, config, root };
+  return { service, config, root, standards: (domain) => readStandards(domain, config, root) };
+}
+
+/**
+ * Read a domain's standards: the files under `.claude/` of the shipped defaults, a folder, or a
+ * GitHub repository (its default branch, or the ref given), with the token the CLI uses.
+ */
+export async function readStandards(domain: StandardsDomain, config: RepoConfig, root: string): Promise<Standards> {
+  const src = standardsSource(domain, config.standards?.[domain]);
+  const source = describeSource(src);
+  const files: Standards["files"] = {};
+  const missing: StandardsFile[] = [];
+  const fromDisk = (dir: string, f: StandardsFile) => {
+    const path = join(dir, standardsFilePath(f));
+    return existsSync(path) ? readFileSync(path, "utf8") : null;
+  };
+  const gh = src.kind === "github" ? createOctokit() : null;
+  for (const f of STANDARDS_FILES) {
+    let text: string | null;
+    if (src.kind === "default") text = fromDisk(src.dir, f);
+    else if (src.kind === "path") text = fromDisk(isAbsolute(src.path) ? src.path : join(root, src.path), f);
+    else {
+      try {
+        const { data } = await gh!.repos.getContent({ owner: src.owner, repo: src.repo, path: standardsFilePath(f), ...(src.ref ? { ref: src.ref } : {}) });
+        text = !Array.isArray(data) && data.type === "file" && "content" in data ? Buffer.from(data.content, "base64").toString("utf8") : null;
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        if (status !== 404) throw new Error(`Cannot read the ${domain} standards from ${source} (${status ?? (e as Error).message}): the GitHub token needs read access to that repository.`);
+        text = null;
+      }
+    }
+    if (text === null) missing.push(f);
+    else files[f] = text;
+  }
+  if (!Object.keys(files).length) {
+    throw new Error(
+      `No ${domain} standards at ${source}: it has none of ${STANDARDS_FILES.map((f) => standardsFilePath(f)).join(", ")}. Check standards.${domain} in .kworum/config.yml, or remove it to use the Kworum defaults.`,
+    );
+  }
+  return { domain, source, files, missing };
 }
 
 /**

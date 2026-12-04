@@ -39,6 +39,7 @@ infrastructure-request:
     - Security and Secrets
     - Monitoring and Alerting
     - Disaster Recovery
+    - Cost
     - Timeline
     - Open Questions
 

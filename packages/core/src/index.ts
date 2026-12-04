@@ -17,3 +17,4 @@ export * from "./integrity.js";
 export * from "./pullrequests.js";
 export * from "./metrics.js";
 export * from "./commitments.js";
+export * from "./standards.js";

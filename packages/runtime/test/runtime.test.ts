@@ -165,3 +165,34 @@ describe("roadmap export to the configured file", () => {
     await expect(exportRoadmapFile(rt)).rejects.toThrow(/exports\.roadmap/);
   });
 });
+
+describe("standards", () => {
+  it("reads the Kworum defaults when the config names none", async () => {
+    const rt = createRuntime({ cwd: repoWith({ ".kworum/config.yml": memoryConfig }) });
+    for (const domain of ["architecture", "devops"] as const) {
+      const st = await rt.standards(domain);
+      expect(st).toMatchObject({ domain, source: "kworum defaults", missing: ["template"] });
+      expect(st.files.options).toMatch(/^# (Architecture options|DevOps catalog)/);
+      expect(st.files.instructions).toContain("Never invent.");
+    }
+  });
+
+  it("reads an organization's folder instead, whole, and explains one with nothing in it", async () => {
+    const root = repoWith({
+      ".kworum/config.yml": `${memoryConfig}standards:\n  architecture: ../org-standards\n  devops: empty-standards\n`,
+    });
+    mkdirSync(join(root, "..", "org-standards", ".claude"), { recursive: true });
+    writeFileSync(join(root, "..", "org-standards", ".claude", "options.md"), "# Ours\n");
+    writeFileSync(join(root, "..", "org-standards", ".claude", "template.md"), "# Our template\n");
+    const rt = createRuntime({ cwd: root });
+    expect(await rt.standards("architecture")).toEqual({
+      domain: "architecture",
+      source: "../org-standards",
+      files: { options: "# Ours\n", template: "# Our template\n" },
+      missing: ["instructions"],
+    });
+    await expect(rt.standards("devops")).rejects.toThrow(
+      "No devops standards at empty-standards: it has none of .claude/options.md, .claude/instructions.md, .claude/template.md. Check standards.devops in .kworum/config.yml, or remove it to use the Kworum defaults.",
+    );
+  });
+});

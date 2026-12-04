@@ -72,7 +72,8 @@ In Claude Code, from the repository:
 | Skill | Who | What |
 |---|---|---|
 | `/kw:plan-initiative` | product owner | Interview, blockers, Initiative Summary, review PR; then `summary-complete` |
-| `/kw:propose-architecture` | architect, engineer | Architecture proposal (an addendum in existing code), versions checked live; the architect approves |
+| `/kw:propose-architecture` | architect, engineer | Architecture proposal (an addendum in existing code) from the organization's architecture standards, versions checked live; the architect approves |
+| `/kw:request-infrastructure` | engineer, architect | Infrastructure request from the DevOps catalog, unknowns as TBD, Terraform versions checked live; DevOps reviews |
 | `/kw:derive-backlog` | product owner | Backlog plan file of features with Given/When/Then criteria, checked by the `quality-validator` |
 | `/kw:create-backlog` | product owner | Creates the reviewed plan's items under the initiative (dry run first) |
 | `/kw:create-work-item` | anyone with a role | One feature, bug, defect or task, well formed |
@@ -120,6 +121,24 @@ The plugin also installs a **gate guard**: before Claude Code runs a shell comma
 commits to the default branch, code for an item nobody has accepted, merging pull requests, and
 editing issues with `gh`.
 
+### Standards
+
+`/kw:propose-architecture` and `/kw:request-infrastructure` follow the organization's standards:
+for each domain (`architecture`, `devops`), up to three files under `.claude/`: `options.md`
+(the approved choices and when to pick each, without versions: those are checked live),
+`instructions.md` (the rules, and what the reviewer checks) and `template.md` (the document;
+when absent, the skill's own). Kworum ships defaults in [standards/](standards/): Node.js,
+Next.js and PostgreSQL on AWS first, .NET on Azure second, Terraform for both. An organization
+that owns its standards points the config at them, and they replace the defaults whole:
+
+```yaml
+standards:
+  architecture: github:my-org/standards-architecture   # or @<ref>, or a folder path
+  devops: github:my-org/standards-devops
+```
+
+`kw standards architecture` shows what the skills will read.
+
 ## Develop
 
 ```sh
@@ -143,6 +162,7 @@ claude --plugin-dir .                     # try the plugin from this checkout
 | `packages/cli` | `kw` for people, hooks and CI |
 | `packages/setup` | `kw init` / `kw adopt`: detection, prompts, plan, apply |
 | `config/` | Default workflow (`gates.yml`) and document schemas (`documents.yml`) |
+| `standards/` | Default architecture options and DevOps catalog the planning skills follow (see below) |
 | `skills/`, `agents/`, `hooks/` | Claude Code skills, subagents and the gate-guard hook |
 | `bin/` | Generated bundles of the MCP server and CLI, run by the plugin (`npm run bundle`) |
 | `docs/` | [Overview](docs/overview.md) · [Plan](docs/plan.md) · [Backend abstraction](docs/backend-abstraction.md) · [Pilot](docs/pilot-formful.md) · [Decisions](docs/decisions/) |

@@ -114,3 +114,15 @@ describe("document linter", () => {
     expect(lintDocument("", "memo", schemas).errors[0]).toMatch(/Unknown document type "memo"/);
   });
 });
+
+describe("standards sources", () => {
+  it("are the defaults, a GitHub repository (with a ref), or a folder", async () => {
+    const { standardsSource, describeSource } = await import("@kworum-sdlc/core");
+    expect(standardsSource("devops")).toMatchObject({ kind: "default" });
+    expect(standardsSource("architecture", "github:acme/standards-architecture@v2")).toEqual({ kind: "github", owner: "acme", repo: "standards-architecture", ref: "v2" });
+    expect(describeSource(standardsSource("architecture", "github:acme/arch"))).toBe("github:acme/arch");
+    expect(standardsSource("architecture", "../standards")).toEqual({ kind: "path", path: "../standards" });
+    expect(standardsSource("architecture", String.raw`C:\org\standards`)).toEqual({ kind: "path", path: String.raw`C:\org\standards` });
+    expect(() => standardsSource("devops", "gitlab:acme/x")).toThrow('standards.devops "gitlab:acme/x" is not a source: use github:<owner>/<repo>[@<ref>] or a folder path.');
+  });
+});

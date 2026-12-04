@@ -266,6 +266,13 @@ tests** → Simon UATs.
 - `derive-/create-foundation-tasks`.
 - Validated on a small greenfield sample app on GitHub.
 
+**Built so far (2026-12-04):**
+- **Standards:** `standards/architecture` (stack options for Node.js + Next.js + PostgreSQL and .NET, per concern, with defaults and when to choose otherwise; the rules a proposal follows and what the architect checks) and `standards/devops` (AWS and Azure catalogs, environments, Terraform; the rules a request follows and what DevOps checks). No versions in them: those are checked live. `standards.<domain>` in `.kworum/config.yml` replaces them with an organization's own (`github:<owner>/<repo>[@<ref>]` or a folder); `kw standards <domain>` and `kw_standards` read them.
+- **`propose-architecture`** reads the architecture standards; a greenfield proposal starts from their stack and per-concern defaults, and the standards' template replaces the skill's when there is one.
+- **`request-infrastructure`**: the engineer maps the approved architecture's needs to the DevOps catalog, asks for the numbers (load, retention, RPO and RTO, timeline, budget) and marks unknowns TBD, checks Terraform and provider versions live, and opens the request for the `devops` role's review. The infrastructure-request schema gains a Cost section.
+
+**Remaining:** `derive-/create-foundation-tasks`; the greenfield sample app.
+
 ### Phase 6: Productization, quality and scale (≈3 weeks, then ongoing)
 - **Packaging:**
   - ✅ bundle the MCP server and CLI into single files, so the plugin works straight from the marketplace with no `npm install`. Done early, on 2026-12-03, for the pilot: `npm run bundle` writes `bin/`, and CI checks it is up to date. The plugin installs with `/plugin marketplace add` and the CLI with `npm install -g github:…`;
