@@ -45,6 +45,12 @@ export class Git {
     return this.tryRun(["remote", "get-url", "origin"]);
   }
 
+  /** Commits origin has on a branch (as last fetched) that the local branch lacks; null without one or the other. */
+  behindOrigin(branch: string): number | null {
+    const n = this.tryRun(["rev-list", "--count", `refs/heads/${branch}..refs/remotes/origin/${branch}`]);
+    return n === null ? null : Number(n);
+  }
+
   currentBranch(): string | null {
     return this.tryRun(["branch", "--show-current"]) || null;
   }

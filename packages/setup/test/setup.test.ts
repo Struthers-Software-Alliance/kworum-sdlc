@@ -11,7 +11,7 @@ import { parse as parseYaml } from "yaml";
 import { parseRepoConfig, type HostingProvider, type RepositoryInfo } from "@kworum-sdlc/core";
 import { MemoryProvider } from "@kworum-sdlc/provider-memory";
 import { createRuntime } from "@kworum-sdlc/runtime";
-import { ADOPT_BRANCH, KWORUM_ACTION, SetupError, WORKFLOW_PATH, applyPlan, buildPlan, freeBranch, gatherFacts, suggestAnswers } from "@kworum-sdlc/setup";
+import { ADOPT_BRANCH, KWORUM_ACTION, SetupError, WORKFLOW_PATH, applyPlan, buildPlan, freeBranch, gatherFacts, preflight, suggestAnswers } from "@kworum-sdlc/setup";
 
 beforeAll(() => {
   Object.assign(process.env, {
@@ -308,6 +308,26 @@ describe("kw adopt", () => {
     facts = gatherFacts(dir);
     expect(() => buildPlan(facts, suggestAnswers(facts, "adopt", { me: { login: "alice" } }))).toThrow(/already has \.kworum\/config\.yml/);
     expect(buildPlan(facts, suggestAnswers(facts, "adopt", { me: { login: "alice" } }), { force: true }).files[0]).toMatchObject({ path: ".kworum/config.yml", action: "replace" });
+  });
+
+  it("starts only from the latest default branch", () => {
+    const { dir } = existingRepo();
+    // origin has a commit the local main lacks
+    git(dir, "commit", "--allow-empty", "-m", "Newer work");
+    git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+    git(dir, "reset", "--hard", "HEAD~1");
+    let facts = gatherFacts(dir);
+    expect(facts.git.behind).toBe(1);
+    expect(preflight(facts, "adopt")).toEqual(["main is 1 commit behind origin/main. Update it first (`git switch main`, then `git pull`), so the pull request starts from the latest main."]);
+    expect(() => buildPlan(facts, suggestAnswers(facts, "adopt", { me: { login: "alice" } }))).toThrow(/behind origin\/main/);
+
+    git(dir, "reset", "--hard", "origin/main");
+    git(dir, "switch", "-c", "elsewhere");
+    facts = gatherFacts(dir);
+    expect(preflight(facts, "adopt")).toEqual(["You are on elsewhere, not main. Switch to it first (`git switch main`): adopt reads the repository as it is on main and branches from it."]);
+
+    git(dir, "switch", "main");
+    expect(preflight(gatherFacts(dir), "adopt")).toEqual([]);
   });
 
   it("keeps an existing testing.md and workflow, and does not append the SDLC section or ignore entries twice", () => {

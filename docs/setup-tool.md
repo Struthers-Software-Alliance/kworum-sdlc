@@ -32,6 +32,7 @@ Both commands support `--dry-run` (show the plan, change nothing), `--answers <f
 | `.github/workflows/*`, `azure-pipelines.yml` | Whether CI runs on pull requests (recommended for validation reports) |
 | `CLAUDE.md` | Kept; the SDLC section is appended |
 | Existing `.kworum/config.yml` | Already adopted: stop, or update with `--force` |
+| The current branch, and the default branch against origin (after a `git fetch`) | Adopt stops unless it runs on the default branch, up to date with origin: it reads the working tree and branches from the default branch, so anything older would undo newer work |
 
 ## What both commands write
 
