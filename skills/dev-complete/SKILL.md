@@ -91,6 +91,14 @@ It updates the documentation the change affects (user guides, the README, API or
 references, the changelog if the repository keeps one), and nothing else. Review its edits,
 then commit them (`<ref>: documentation`).
 
+Then propose **learnings** for the repository's `CLAUDE.md`: what this item taught that the
+next engineer, or agent, would otherwise learn the hard way. Look at what went wrong or took
+longest (review findings, failed tests, rework, surprises in the work plan's notes). A good
+learning is a short rule with its reason, specific to this repository ("Run X before Y: Z
+caches the build"), not a general principle, and not already in `CLAUDE.md`. Propose at most
+three, or none. Show them; the engineer approves, edits or drops each one. Commit the approved
+ones (`<ref>: CLAUDE.md learnings`), so they are reviewed with the pull request.
+
 ## 5. Update the manual test script
 
 Bring the work plan's manual test script in line with what was built: real screen names, real

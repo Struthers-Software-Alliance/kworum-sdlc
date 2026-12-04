@@ -56,6 +56,10 @@ Show the draft to the user.
 come from the gate rules: features start in `intake`; defects start in `development` with the
 parent's engineer.
 
+A defect also flags its parent `blocked` until the fix reaches testing (the result's
+`flaggedParent` says so). Tell the user: the parent cannot pass testing or UAT until then, and
+the flag clears itself when the defect gets there.
+
 ## 6. Next step
 
 - A product owner can move a feature or bug that is complete to `ready`. Offer

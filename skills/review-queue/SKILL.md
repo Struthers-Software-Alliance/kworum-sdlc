@@ -1,6 +1,6 @@
 ---
 name: review-queue
-description: Engineer. Go through the ready work items, most urgent first, and accept or reject each one, after re-checking its acceptance criteria with the quality-validator and its dependencies. Rejecting sends it back to the product owner with the reasons. Use when an engineer asks what is ready, wants to pick up or accept work, or asks for the queue.
+description: Engineer. Go through the ready work items, most urgent first, and accept or reject each one, after re-checking its acceptance criteria with the quality-validator and its dependencies. Rejecting sends it back to the product owner with the reasons. With --po, the product owner's side - refine items in intake, answer rejections first, and mark them ready. Use when an engineer asks what is ready, wants to pick up or accept work, or asks for the queue, or when a product owner asks what needs refining or clarifying.
 ---
 
 # Review the ready queue
@@ -11,8 +11,8 @@ with what is missing. Both are the engineer's decision: this skill prepares it.
 
 Use only the `kworum_*` tools for work items. Obey the repository's `CLAUDE.md`.
 
-The product owner's queue (`needs-clarification` items) is not built yet. If the user asks for
-it, say so and stop.
+With `--po`, or when a product owner asks for their queue, follow **Product owner mode** at the
+end instead: the items waiting to be refined and marked ready, rejected ones first.
 
 ## 0. Preconditions
 
@@ -48,7 +48,11 @@ For the chosen item:
 4. Read the documents it references that exist in the repository (the initiative summary's
    capability, the architecture proposal or addendum) far enough to spot a conflict with the
    criteria.
-5. Give your recommendation, with reasons:
+5. If the item has `blocked by` links, or its criteria use something another open item builds,
+   run the **dependency-analyzer** subagent on it and its siblings (`kworum_query_work_items`
+   with the same `parent`). Report a missing or a false link; a missing one is a reason to
+   wait, not to reject.
+6. Give your recommendation, with reasons:
    - **accept**: the criteria are testable and complete enough to build;
    - **accept with comments**: small gaps the engineer can settle while building, written down;
    - **reject**: the gap changes the item's scope or its main behaviour, or conflicts with the
@@ -89,3 +93,28 @@ Wait for the engineer's decision. Never accept or reject on your own.
 After each decision, offer the next item in the queue. One engineer usually has one item in
 `development` at a time: if they have just accepted one, suggest starting it rather than
 accepting more.
+
+## Product owner mode (`--po`)
+
+The product owner turns items in `intake` into items an engineer can accept. Rejected items come
+first: an engineer is waiting on them.
+
+1. `kworum_whoami`: the user needs the **product-owner** role.
+2. `kworum_queue` with `transition: "mark-ready"`. Items flagged `needs-clarification` sort
+   first. Show ref, type, priority, title, flags and `criteriaFindings`.
+3. For the chosen item:
+   1. `kworum_get_work_item`: its summary and criteria, verbatim.
+   2. If it is flagged `needs-clarification`, `kworum_comments`: find the engineer's rejection
+      and list its points, one by one. Each needs an answer: a criterion revised, a question
+      answered in a comment, or the point refused with a reason.
+   3. Run `kworum_review_criteria` and the **quality-validator** subagent on it, with the
+      initiative's summary path if it has a parent. Draft the revisions, and put the
+      validator's `question` verdicts to the product owner. Do not answer them yourself.
+   4. If its ordering is in doubt, run the **dependency-analyzer** subagent on it and its
+      siblings, and propose links to add or remove (`kworum_link`).
+4. Show the revised title, summary and criteria to edit. Then `kworum_update_work_item`, and a
+   `kworum_comment` answering the rejection point by point, so the engineer sees what changed.
+5. `kworum_check_transition`, then `kworum_transition` with `mark-ready`. It clears
+   `needs-clarification` and the item returns to the engineers' queue. If it is refused, relay
+   the reasons verbatim.
+6. Offer the next item.

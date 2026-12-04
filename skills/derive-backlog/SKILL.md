@@ -67,7 +67,11 @@ exists, a plan is under way: read it, and change it rather than starting again.
    words, ambiguity, duplicates).
 2. Run the **quality-validator** subagent on the plan file, giving it the summary's path. Apply
    its `revise` rewrites. Keep its `question` verdicts and coverage gaps for the product owner.
-3. `kworum_create_backlog` with the file's `path` and `dryRun: true`. Fix every error until it is
+3. Run the **dependency-analyzer** subagent on the planned items and any already under the
+   initiative, giving it the summary's and the architecture's paths. Apply its links and
+   removals to the `Blocked by` lines, break any cycle it finds, and add its waves and
+   bottlenecks to the plan's notes, so the engineers know what to start first.
+4. `kworum_create_backlog` with the file's `path` and `dryRun: true`. Fix every error until it is
    clean. Warnings may stay if you can say why.
 
 ## 5. Open it for review
