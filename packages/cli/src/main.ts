@@ -275,7 +275,9 @@ async function main(argv: string[]): Promise<number> {
         ? [await service.gateCheck(args[0], { ...opts, wait: (ms) => new Promise<void>((r) => setTimeout(r, ms)) })]
         : await service.gateCheckAll(opts);
       const shown = results.filter((r) => r.status !== "ok" && r.status !== "untracked");
-      const lines = shown.map((r) => `${r.ref.display}: ${r.status} (recorded ${r.recorded.join("+") || "none"}, audit trail ${r.expected})`);
+      const flagNote = (r: (typeof results)[number]) =>
+        r.flags ? `; flags ${[...r.flags.missing.map((f) => `-${f}`), ...r.flags.unexpected.map((f) => `+${f}`)].join(" ")} by hand` : "";
+      const lines = shown.map((r) => `${r.ref.display}: ${r.status} (recorded ${r.recorded.join("+") || "none"}, audit trail ${r.expected}${flagNote(r)})`);
       out(lines.join("\n") || `${results.length} item(s) checked: each is in the state its audit trail gives.`, results);
       return 0;
     }

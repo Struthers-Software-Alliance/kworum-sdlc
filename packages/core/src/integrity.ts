@@ -11,8 +11,8 @@
  * writes a matching audit comment by hand: that is deliberate, and stays visible on the item.
  */
 import type { GatesConfig } from "./config.js";
-import type { Person, State, WorkItem, WorkItemComment } from "./types.js";
-import { STATES } from "./types.js";
+import type { Flag, Person, State, WorkItem, WorkItemComment } from "./types.js";
+import { FLAGS, STATES } from "./types.js";
 
 /** The name the gate check's own audit comments carry. It only ever restores a recorded state. */
 export const GATE_CHECK = "gate-check";
@@ -61,12 +61,69 @@ export interface Expectation {
 export function expectedState(item: Pick<WorkItem, "type">, audits: readonly AuditEntry[], gates: GatesConfig): Expectation {
   let exp: Expectation = { state: gates.creation[item.type]?.initial ?? "intake", basis: null };
   for (const a of audits) {
-    if (a.transition === GATE_CHECK) continue;
-    const rule = gates.transitions.find((t) => t.name === a.transition);
-    if (rule && (rule.to !== a.to || !rule.from.includes(a.from) || (rule.types && !rule.types.includes(item.type)))) continue;
+    if (!countsAsMove(a, item, gates)) continue;
     exp = { state: a.to, basis: a };
   }
   return exp;
+}
+
+function countsAsMove(a: AuditEntry, item: Pick<WorkItem, "type">, gates: GatesConfig): boolean {
+  if (a.transition === GATE_CHECK) return false;
+  const rule = gates.transitions.find((t) => t.name === a.transition);
+  return !rule || (rule.to === a.to && rule.from.includes(a.from) && (!rule.types || rule.types.includes(item.type)));
+}
+
+const isFlag = (s: string | undefined): s is Flag => !!s && (FLAGS as readonly string[]).includes(s);
+const FLAG_SET = /^\*\*SDLC\*\* `([a-z-]+)` by /;
+const FLAG_CLEARED = /^\*\*SDLC\*\* `([a-z-]+)` cleared:/;
+
+/**
+ * The flags the audit trail says the item carries: those its transitions added and did not
+ * remove, and those set or cleared for it by other items (a defect blocking its parent).
+ */
+export function expectedFlags(item: Pick<WorkItem, "type">, comments: readonly WorkItemComment[], gates: GatesConfig): Set<Flag> {
+  const flags = new Set<Flag>();
+  for (const c of comments) {
+    const body = c.body.trimStart();
+    const [audit] = parseAudits([c]);
+    if (audit) {
+      if (!countsAsMove(audit, item, gates)) continue;
+      const rule = gates.transitions.find((t) => t.name === audit.transition);
+      for (const f of rule?.removeFlags ?? []) flags.delete(f);
+      for (const f of rule?.addFlags ?? []) flags.add(f);
+      continue;
+    }
+    const set = FLAG_SET.exec(body)?.[1];
+    if (isFlag(set)) flags.add(set);
+    const cleared = FLAG_CLEARED.exec(body)?.[1];
+    if (isFlag(cleared)) flags.delete(cleared);
+  }
+  return flags;
+}
+
+export interface FlagFindings {
+  /** Flags that hold an item back (`blocked`, `needs-clarification`) removed without the tools. */
+  missing: Flag[];
+  /** Flags that let an item through (`uat-passed`) added without the tools. */
+  unexpected: Flag[];
+}
+
+/**
+ * Only changes that get round a gate count. A flag is restrictive when a gate requires its
+ * absence (`not-blocked`, `no-needs-clarification`), and permissive when one requires it
+ * (`flag:uat-passed`). Adding a restrictive flag by hand, or removing a permissive one, only
+ * holds the item back, so it is left alone.
+ */
+export function flagFindings(item: Pick<WorkItem, "flags">, expected: ReadonlySet<Flag>, gates: GatesConfig): FlagFindings {
+  const requires = [...gates.transitions.flatMap((t) => t.requires), ...Object.values(gates.creation).flatMap((c) => c.requires)];
+  const restrictive = new Set<Flag>();
+  if (requires.includes("not-blocked")) restrictive.add("blocked");
+  if (requires.includes("no-needs-clarification")) restrictive.add("needs-clarification");
+  const permissive = new Set(requires.map((r) => /^flag:(.+)$/.exec(r)?.[1]).filter(isFlag));
+  return {
+    missing: [...expected].filter((f) => restrictive.has(f) && !item.flags.includes(f)),
+    unexpected: item.flags.filter((f) => permissive.has(f) && !expected.has(f)),
+  };
 }
 
 /** The states the backend records for the item: normally one; none or several after a hand edit. */
@@ -75,6 +132,7 @@ export function recordedStates(item: Pick<WorkItem, "state" | "recordedStates">)
 }
 
 /** A marker on report comments, so the same finding is not reported twice. */
-export function reportMarker(recorded: readonly State[], expected: State): string {
-  return `<!-- kworum:gate-check ${recorded.join("+") || "none"}>${expected} -->`;
+export function reportMarker(recorded: readonly State[], expected: State, flags: FlagFindings = { missing: [], unexpected: [] }): string {
+  const f = [...flags.missing.map((x) => ` -${x}`), ...flags.unexpected.map((x) => ` +${x}`)].join("");
+  return `<!-- kworum:gate-check ${recorded.join("+") || "none"}>${expected}${f} -->`;
 }

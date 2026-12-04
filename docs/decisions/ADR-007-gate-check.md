@@ -45,7 +45,18 @@ needs: removing a state label leaves no state, and two state labels at once read
    difference younger than a grace period (60 s in CI) may be a transition still being written.
    For one item, `kw gate-check <ref>` waits out the remainder and checks again. A sweep leaves
    such items `pending` until the next run.
-5. **Where it runs.** `kw gate-check [<ref>] [--mode] [--grace]`. The action runs it on
+5. **Flags too, where they get round a gate** (added 2026-12-03). The expected flags come from
+   the same trail: each transition's `addFlags` and `removeFlags` in `gates.yml`, and the
+   comments a defect leaves on its parent ("`blocked` by defect #7", "`blocked` cleared").
+   Only changes that skip a gate count:
+   - a **restrictive** flag (one a gate requires to be absent: `blocked` by `not-blocked`,
+     `needs-clarification` by `no-needs-clarification`) taken off by hand;
+   - a **permissive** flag (one a gate requires: `uat-passed` by `flag:uat-passed`) put on by
+     hand.
+
+   A hold put on by hand, or a pass taken off, only holds the item back, so it is left alone.
+   Revert puts the flags back as the trail gives them.
+6. **Where it runs.** `kw gate-check [<ref>] [--mode] [--grace]`. The action runs it on
    `issues` `labeled` / `unlabeled` events (that issue only), and on the daily schedule or a
    manual run (every item that has a state). Its own label writes use the workflow's token, so
    they do not trigger another run.
@@ -62,9 +73,7 @@ needs: removing a state label leaves no state, and two state labels at once read
 - If the core sets a state and then fails before writing the audit comment, the gate check
   sees a mismatch. In `report` mode it says so; in `revert` mode it undoes the half-finished
   transition, which can then be repeated.
-- Flags (`blocked`, `uat-passed`, `needs-clarification`) and owners are not checked yet. A
-  hand-added `uat-passed` still matters once production deployments drive `release`, so it is
-  the next candidate.
+- Owners are not checked: assigning by hand changes who acts next, not which gates apply.
 - Tried on the sandbox repository (2026-12-03) with `--mode off`:
   - It flagged exactly the 20 conformance-suite issues, whose states the suite sets directly
     through the provider.

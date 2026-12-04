@@ -7,6 +7,7 @@ import {
   GateEngine,
   RoleDirectory,
   SdlcService,
+  expectedFlags,
   expectedState,
   loadDocumentSchemas,
   loadGatesConfig,
@@ -167,5 +168,62 @@ describe("gate check", () => {
       [a.id, "ok"],
       [b.id, "reported"],
     ]);
+  });
+});
+
+describe("flags", () => {
+  it("replays the flags the tools set and cleared", () => {
+    const f = { type: "feature" as const };
+    const flags = (...bodies: string[]) => [...expectedFlags(f, bodies.map((b) => comment(b)), gates)].sort();
+    expect(flags("**SDLC** `reject`: `ready` → `intake` by @bob · owner: @alice")).toEqual(["needs-clarification"]);
+    expect(
+      flags("**SDLC** `reject`: `ready` → `intake` by @bob · owner: @alice", "**SDLC** `mark-ready`: `intake` → `ready` by @alice · owner: unassigned"),
+    ).toEqual([]);
+    expect(flags("**SDLC** `blocked` by defect #7: Wrong total\n\nThe flag clears once…")).toEqual(["blocked"]);
+    expect(flags("**SDLC** `blocked` by defect #7: Wrong total", "**SDLC** `blocked` cleared: defect #7 reached `testing`, and no other defect of this item is open.")).toEqual([]);
+    expect(flags("**SDLC** `uat-pass`: `uat` by @alice · owner: unassigned\nFlags added: `uat-passed`")).toEqual(["uat-passed"]);
+  });
+
+  async function inDevelopmentWithDefect(): Promise<WorkItemRef> {
+    const ref = await readyFeature();
+    await as("bob").transition(ref, "accept");
+    await as("carol").create({
+      type: "defect",
+      title: "Reminder sent twice",
+      summary: "Seen in testing.",
+      acceptanceCriteria: [{ id: "AC-1", text: "Given a reminder, when it is due, then it is sent once." }],
+      links: [{ kind: "parent", ref }],
+    });
+    return ref;
+  }
+
+  it("catches a hold taken off by hand, and puts it back on revert", async () => {
+    const ref = await inDevelopmentWithDefect();
+    expect((await as("bob").gateCheck(ref, { now: later })).status).toBe("ok");
+    as("bob");
+    await mem.setFlags(ref, [], ["blocked"]);
+
+    const report = await as("bob").gateCheck(ref, { now: later });
+    expect(report).toMatchObject({ status: "reported", flags: { missing: ["blocked"], unexpected: [] }, changedBy: "bob" });
+    expect(report.message).toContain("`blocked` was taken off by @bob without the SDLC tools");
+
+    const revert = await as("github-actions[bot]", "revert").gateCheck(ref, { now: later });
+    expect(revert.status).toBe("reverted");
+    expect((await mem.get(ref)).flags).toContain("blocked");
+    expect(mem.commentsOf(ref).at(-1)?.body).toMatch(/^\*\*SDLC\*\* `gate-check`: `development` by automation/);
+    expect((await as("bob").gateCheck(ref, { now: later })).status).toBe("ok");
+  });
+
+  it("catches a pass put on by hand, and leaves holds added by hand alone", async () => {
+    const ref = await readyFeature();
+    await as("bob").transition(ref, "accept");
+    as("bob");
+    await mem.setFlags(ref, ["blocked"], []); // only holds it back
+    expect((await as("bob").gateCheck(ref, { now: later })).status).toBe("ok");
+
+    await mem.setFlags(ref, ["uat-passed"], []);
+    const result = await as("github-actions[bot]", "revert").gateCheck(ref, { now: later });
+    expect(result).toMatchObject({ status: "reverted", flags: { missing: [], unexpected: ["uat-passed"] } });
+    expect((await mem.get(ref)).flags).toEqual(["blocked"]);
   });
 });
