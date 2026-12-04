@@ -1,12 +1,12 @@
-# Setup tool: `kworum init` and `kworum adopt`
+# Setup tool: `kw init` and `kw adopt`
 
 The product's command-line entry point for teams. It prepares a repository to run its work
 through the SDLC.
 
 | Command | For | Result |
 |---|---|---|
-| `kworum init [dir]` | A **new** repository | Creates the folder (and, optionally, the hosted repo), writes the SDLC files, makes the first commit and pushes, creates the labels, and optionally opens the first initiative |
-| `kworum adopt [dir]` | An **existing** repository | Learns what it can from the repo, writes the SDLC files on an `kworum/adopt` branch, opens a pull request for the team to review, and creates the labels. All future work then runs through the SDLC; past work is left as it is |
+| `kw init [dir]` | A **new** repository | Creates the folder (and, optionally, the hosted repo), writes the SDLC files, makes the first commit and pushes, creates the labels, and optionally opens the first initiative |
+| `kw adopt [dir]` | An **existing** repository | Learns what it can from the repo, writes the SDLC files on an `kworum/adopt` branch, opens a pull request for the team to review, and creates the labels. All future work then runs through the SDLC; past work is left as it is |
 
 Both commands support `--dry-run` (show the plan, change nothing), `--answers <file.yml>`
 (pre-filled answers) and `--yes` (accept detected values and answers without prompting).

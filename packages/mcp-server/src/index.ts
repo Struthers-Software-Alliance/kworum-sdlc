@@ -1,5 +1,5 @@
 /**
- * The kworum MCP server: the only door skills use to reach the tracker. Every write goes through
+ * The kw MCP server: the only door skills use to reach the tracker. Every write goes through
  * SdlcService, so gate rules, role checks and the audit trail apply to agents automatically.
  * Tool names and arguments use SDLC vocabulary only, never backend concepts.
  */
@@ -26,7 +26,7 @@ import {
 } from "@kworum-sdlc/core";
 import { createBacklogFromFile, type Runtime } from "@kworum-sdlc/runtime";
 
-export const SERVER_NAME = "kworum";
+export const SERVER_NAME = "kw";
 export const SERVER_VERSION = "0.1.0";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -106,7 +106,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
       instructions:
         "SDLC work tracking. Use these tools (never gh/az or labels directly) to read and move work items. " +
         "Transitions are checked against the SDLC gate rules and the caller's roles; a refusal lists reasons a person can act on. " +
-        "Call kworum_check_transition before kworum_transition when unsure, and relay refusal reasons verbatim.",
+        "Call kw_check_transition before kw_transition when unsure, and relay refusal reasons verbatim.",
     },
   );
 
@@ -121,13 +121,13 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
     };
 
   server.registerTool(
-    "kworum_whoami",
+    "kw_whoami",
     { title: "Who am I", description: "The current user and their SDLC roles.", inputSchema: {} },
     run(async (rt) => rt.service.whoami()),
   );
 
   server.registerTool(
-    "kworum_gate_rules",
+    "kw_gate_rules",
     {
       title: "Gate rules",
       description: "The SDLC states and transitions (who may perform each, and its preconditions).",
@@ -149,7 +149,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_get_work_item",
+    "kw_get_work_item",
     {
       title: "Get work item",
       description: "A work item with its gate, and which transitions the current user can perform now (with reasons if not).",
@@ -171,7 +171,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_query_work_items",
+    "kw_query_work_items",
     {
       title: "Query work items",
       description: 'Find work items by state, type, flags, owner ("me", "none" or a login) or parent.',
@@ -209,7 +209,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_queue",
+    "kw_queue",
     {
       title: "Work queue",
       description:
@@ -234,7 +234,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_next",
+    "kw_next",
     {
       title: "What next",
       description:
@@ -262,7 +262,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_record_test_run",
+    "kw_record_test_run",
     {
       title: "Record a test run",
       description:
@@ -293,7 +293,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_test_runs",
+    "kw_test_runs",
     {
       title: "Test runs",
       description: "The test runs recorded on a work item, oldest first, and its manual test script's step numbers (null when the validation report cannot be read).",
@@ -303,7 +303,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_create_work_item",
+    "kw_create_work_item",
     {
       title: "Create work item",
       description:
@@ -346,10 +346,10 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_update_work_item",
+    "kw_update_work_item",
     {
       title: "Update work item",
-      description: "Change a work item's content (not its state or owner: use transitions and kworum_assign for those).",
+      description: "Change a work item's content (not its state or owner: use transitions and kw_assign for those).",
       inputSchema: {
         ref: RefArg,
         title: z.string().min(3).optional(),
@@ -380,12 +380,12 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
 
   const transitionArgs = {
     ref: RefArg,
-    transition: z.string().min(1).describe("Transition name from kworum_gate_rules, e.g. mark-ready, accept, reject."),
+    transition: z.string().min(1).describe("Transition name from kw_gate_rules, e.g. mark-ready, accept, reject."),
     comment: z.string().optional().describe("Why; required by some transitions (reject, cancel)."),
   };
 
   server.registerTool(
-    "kworum_check_transition",
+    "kw_check_transition",
     {
       title: "Check transition",
       description: "Dry run: would this transition be allowed for the current user right now? Returns reasons and warnings.",
@@ -397,7 +397,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_transition",
+    "kw_transition",
     {
       title: "Transition work item",
       description:
@@ -419,7 +419,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_assign",
+    "kw_assign",
     {
       title: "Reassign work item",
       description: "Hand a work item to someone (login) or back to the queue (null). Recorded with an audit comment.",
@@ -432,7 +432,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_comment",
+    "kw_comment",
     { title: "Comment", description: "Add a markdown comment to a work item.", inputSchema: { ref: RefArg, markdown: z.string().min(1) } },
     run(async (rt, a: { ref: string; markdown: string }) => {
       await rt.service.comment(a.ref, a.markdown);
@@ -441,7 +441,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_comments",
+    "kw_comments",
     {
       title: "Read comments",
       description: "A work item's comments, oldest first (e.g. the question behind a rejection or a revise-summary). Use limit for the most recent ones.",
@@ -453,7 +453,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_link",
+    "kw_link",
     {
       title: "Link work items",
       description: "Link two work items (parent, blocks, blocked-by, relates). The inverse link is recorded too.",
@@ -466,7 +466,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_history",
+    "kw_history",
     { title: "History", description: "State, owner and flag changes of a work item, oldest first.", inputSchema: { ref: RefArg } },
     run(async (rt, a: { ref: string }) =>
       (await rt.service.history(a.ref)).map((e) => ({ ...e, ref: e.ref.display, actor: e.actor?.login ?? null })),
@@ -474,7 +474,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_branch_name",
+    "kw_branch_name",
     {
       title: "Branch name",
       description: "The branch name the SDLC convention gives a work item.",
@@ -487,7 +487,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_lint_document",
+    "kw_lint_document",
     {
       title: "Lint stage document",
       description:
@@ -506,7 +506,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_review_criteria",
+    "kw_review_criteria",
     {
       title: "Review acceptance criteria",
       description:
@@ -520,7 +520,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_create_backlog",
+    "kw_create_backlog",
     {
       title: "Create backlog from a plan file",
       description:
@@ -539,7 +539,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
-    "kworum_open_pull_request",
+    "kw_open_pull_request",
     {
       title: "Open pull request",
       description:

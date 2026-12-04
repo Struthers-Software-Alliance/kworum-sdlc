@@ -4,4 +4,4 @@ Copyright 2026 Struthers Software Alliance
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 The bundles in bin/ include third-party software under their own licenses.
-Their notices are in bin/kworum.mjs.LEGAL.txt and bin/kworum-mcp.mjs.LEGAL.txt.
+Their notices are in bin/kw.mjs.LEGAL.txt and bin/kw-mcp.mjs.LEGAL.txt.

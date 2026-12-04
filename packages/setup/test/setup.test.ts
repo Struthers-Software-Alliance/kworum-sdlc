@@ -58,7 +58,7 @@ function fakeHosting(remoteDir: string): HostingProvider & { created: unknown[] 
   };
 }
 
-describe("kworum init", () => {
+describe("kw init", () => {
   it("creates the repository, the files, the first commit, labels and the first initiative", async () => {
     const dir = join(tmp("sdlc-init-"), "new-app");
     const remote = bareRemote();
@@ -121,7 +121,7 @@ describe("kworum init", () => {
     git(dir, "init", "-b", "main");
     git(dir, "commit", "--allow-empty", "-m", "x");
     const facts = gatherFacts(dir);
-    expect(() => buildPlan(facts, { ...suggestAnswers(facts, "init", { me: { login: "alice" } }) })).toThrow(/Use `kworum adopt`/);
+    expect(() => buildPlan(facts, { ...suggestAnswers(facts, "init", { me: { login: "alice" } }) })).toThrow(/Use `kw adopt`/);
   });
 
   it("refuses Azure DevOps for now, and a name that is taken", () => {
@@ -141,7 +141,7 @@ describe("kworum init", () => {
   });
 });
 
-describe("kworum adopt", () => {
+describe("kw adopt", () => {
   /** An existing project: history by two people, docs, Next.js, CI on push only, a CLAUDE.md. */
   function existingRepo() {
     const remote = bareRemote();

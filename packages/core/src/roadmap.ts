@@ -1,5 +1,5 @@
 /**
- * Roadmap file export (`kworum export roadmap`).
+ * Roadmap file export (`kw export roadmap`).
  *
  * A roadmap file is JSON that people curate: `phases[]`, and the `items[]` each phase delivers.
  * Kworum keeps only its progress up to date, from the work items that reference it:

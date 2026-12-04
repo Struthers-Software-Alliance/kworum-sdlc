@@ -10,15 +10,15 @@ initiative is in `design` while it is written. The architect approves it by merg
 request and then running `approve-architecture`. Until then, no feature under the initiative can
 be accepted for development.
 
-Use only the `kworum_*` tools for work items. Use git for files and branches. Obey the
+Use only the `kw_*` tools for work items. Use git for files and branches. Obey the
 repository's `CLAUDE.md`: its technical rules bind the proposal too.
 
 ## 0. Preconditions
 
-1. `kworum_whoami`. Writing needs the **architect** or **engineer** role. Approving needs
+1. `kw_whoami`. Writing needs the **architect** or **engineer** role. Approving needs
    **architect**.
-2. Find the initiative: `kworum_query_work_items` with `types: ["initiative"]`, then
-   `kworum_get_work_item`.
+2. Find the initiative: `kw_query_work_items` with `types: ["initiative"]`, then
+   `kw_get_work_item`.
    - **`intake`:** the Initiative Summary is not complete. Stop and point to `/plan-initiative`.
    - **`development` or later:** the architecture is already approved. A significant change is a
      new decision record or a new initiative, not an edit to this proposal. Stop.
@@ -27,7 +27,7 @@ repository's `CLAUDE.md`: its technical rules bind the proposal too.
    `initiative-summary.md` there: the merged version is the one that counts.
 
 **Approving instead of writing?** If `architecture-proposal.md` exists, call
-`kworum_check_transition` with `approve-architecture`. If it is allowed and the user is the
+`kw_check_transition` with `approve-architecture`. If it is allowed and the user is the
 architect, go to step 8. If it is refused only because the proposal is not on the default branch
 yet, its pull request is still open: say so and stop.
 
@@ -48,7 +48,7 @@ yet, its pull request is still open: say so and stop.
 - the code the capabilities will touch. Search for it; do not guess its shape.
 
 If the summary cannot be designed from (a capability is ambiguous, or an integration has no
-owner), do not invent an answer. Send it back: `kworum_transition` with `revise-summary` and a
+owner), do not invent an answer. Send it back: `kw_transition` with `revise-summary` and a
 comment that asks the precise question. Then stop.
 
 ## 3. Interview the engineer
@@ -86,14 +86,14 @@ Write `docs/sdlc/<slug>/architecture-proposal.md` from [template.md](template.md
 
 ## 6. Check it
 
-`kworum_lint_document` with `type: "architecture-proposal"` and the `path`. Fix every error, and
+`kw_lint_document` with `type: "architecture-proposal"` and the `path`. Fix every error, and
 list the TBD sections.
 
 ## 7. Open it for review
 
 1. Create a branch `docs/<slug>-architecture` from the default branch, commit only the proposal,
    and push it.
-2. `kworum_open_pull_request` with:
+2. `kw_open_pull_request` with:
    - title `Architecture Proposal: <title>`;
    - a body with the decisions (one line each), the open questions, and `Initiative: <ref>`;
    - `reviewerRoles: ["architect"]`.
@@ -107,7 +107,7 @@ list the TBD sections.
 
 Only for the architect, and only once the proposal is merged:
 
-1. `kworum_check_transition` with `approve-architecture`. Relay any refusal reasons verbatim.
-2. `kworum_transition` with `approve-architecture`, and a comment linking the merged proposal.
+1. `kw_check_transition` with `approve-architecture`. Relay any refusal reasons verbatim.
+2. `kw_transition` with `approve-architecture`, and a comment linking the merged proposal.
 3. Report that the initiative is in delivery. Engineers can now accept its ready features, and
    the item's owner (the product owner who completed the summary) leads it.

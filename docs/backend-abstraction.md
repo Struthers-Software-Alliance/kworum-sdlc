@@ -11,7 +11,7 @@ providers translate it for each backend.
  Skills & subagents (prompts)          ── backend-neutral: "transition #42 to development"
         │  MCP tool calls
         ▼
- kworum MCP server  ─┬─ kworum CLI        ── same core, two front doors (agents / CI + hooks)
+ kw MCP server  ─┬─ kw CLI        ── same core, two front doors (agents / CI + hooks)
         │          │
         ▼          ▼
  @kworum-sdlc/core       domain model, gates.yml state machine, document schemas, role checks
@@ -112,7 +112,7 @@ DevOps test project) on demand. This is how we keep the abstraction honest.
 | Roles | GitHub teams (`@org/product-owners`) | Azure DevOps security groups / teams |
 | Branch link | `Closes #N` in the PR, plus the development link | Development link on the work item, or `AB#N` when code is in GitHub |
 | PR | GitHub PR | Azure Repos PR (`Fixes AB#N` / work item links) |
-| Server-side gate check | GitHub Action on `issues`, `pull_request` events running `kworum check` | Azure Pipelines PR validation plus a service hook → Azure Function running `kworum check` |
+| Server-side gate check | GitHub Action on `issues`, `pull_request` events running `kw check` | Azure Pipelines PR validation plus a service hook → Azure Function running `kw check` |
 | Released | Deployments API `success` on the production environment | Pipeline environment deployment `succeeded` on production |
 | Events | Webhooks / timeline API | Service hooks / work item updates API |
 

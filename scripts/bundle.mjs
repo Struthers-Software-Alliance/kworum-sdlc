@@ -16,6 +16,6 @@ const common = {
   logLevel: "warning",
 };
 
-await build({ ...common, entryPoints: ["packages/mcp-server/src/main.ts"], outfile: "bin/kworum-mcp.mjs" });
-await build({ ...common, entryPoints: ["packages/cli/src/main.ts"], outfile: "bin/kworum.mjs" });
-console.log("bundled bin/kworum-mcp.mjs and bin/kworum.mjs");
+await build({ ...common, entryPoints: ["packages/mcp-server/src/main.ts"], outfile: "bin/kw-mcp.mjs" });
+await build({ ...common, entryPoints: ["packages/cli/src/main.ts"], outfile: "bin/kw.mjs" });
+console.log("bundled bin/kw-mcp.mjs and bin/kw.mjs");

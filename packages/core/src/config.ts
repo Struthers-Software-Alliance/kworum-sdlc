@@ -38,7 +38,7 @@ export const TransitionRuleSchema = z.object({
   to: State,
   roles: z.array(Role).default([]),
   system: z.boolean().default(false),
-  /** The backend event that performs a system transition (`kworum sync` applies it). */
+  /** The backend event that performs a system transition (`kw sync` applies it). */
   trigger: z.enum(["pull-request-merged"]).optional(),
   types: z.array(WorkItemType).optional(),
   requires: z.array(z.string()).default([]),
@@ -47,7 +47,7 @@ export const TransitionRuleSchema = z.object({
   owner: OwnerRule.default("keep"),
   selfApproval: z.object({ against: State, policy: SelfApprovalPolicy }).optional(),
   /**
-   * The work waiting for this transition is a queue (`kworum next`), described to people by this
+   * The work waiting for this transition is a queue (`kw next`), described to people by this
    * label, e.g. "Ready to accept".
    */
   queue: z.string().min(1).optional(),
@@ -141,7 +141,7 @@ export const RepoConfigSchema = z.object({
       cloud: z.string().optional(),
     })
     .optional(),
-  /** Files Kworum keeps up to date from the tracker (`kworum export`). */
+  /** Files Kworum keeps up to date from the tracker (`kw export`). */
   exports: z
     .object({
       /** A curated roadmap JSON file whose progress is derived from work items (core/roadmap.ts). */

@@ -1,6 +1,6 @@
 /**
  * The gate guard: decides whether a shell command an agent is about to run would go around the
- * SDLC. Claude Code runs it before every Bash command (`kworum hook pre-tool-use`).
+ * SDLC. Claude Code runs it before every Bash command (`kw hook pre-tool-use`).
  *
  * It refuses:
  * - committing on, or pushing to, the default branch (work arrives through pull requests);
@@ -8,7 +8,7 @@
  *   (code is written only for accepted work);
  * - merging a pull request (`gh pr merge`): merging is the reviewers' decision;
  * - changing issues or labels with `gh` when the tracker is GitHub: work items change only
- *   through the kworum tools, so the gates and the audit trail apply.
+ *   through the kw tools, so the gates and the audit trail apply.
  *
  * It lets anything it cannot judge through (an unknown branch, an unreadable item): it is a
  * guard rail for agents, not the enforcement point. The gates themselves live in the service.
@@ -89,7 +89,7 @@ async function guardSegment(segment: string, ctx: GuardContext): Promise<GuardDe
     return {
       allow: false,
       reason:
-        "Work items change only through the kworum tools (kworum_create_work_item, kworum_update_work_item, kworum_transition, kworum_assign), so the gates and the audit trail apply. Comments are fine: use kworum_comment.",
+        "Work items change only through the kw tools (kw_create_work_item, kw_update_work_item, kw_transition, kw_assign), so the gates and the audit trail apply. Comments are fine: use kw_comment.",
     };
   }
 
@@ -102,7 +102,7 @@ async function guardSegment(segment: string, ctx: GuardContext): Promise<GuardDe
   if (verb === "commit" && branch === ctx.defaultBranch) {
     return {
       allow: false,
-      reason: `Never commit to ${ctx.defaultBranch}. Work on a branch (kworum_branch_name gives a work item's) and open a pull request.`,
+      reason: `Never commit to ${ctx.defaultBranch}. Work on a branch (kw_branch_name gives a work item's) and open a pull request.`,
     };
   }
   const targets = verb === "push" ? pushTargets(rest ?? "").map((t) => t ?? branch) : [branch];
@@ -117,9 +117,9 @@ async function guardSegment(segment: string, ctx: GuardContext): Promise<GuardDe
     if (!item || CODE_STATES.includes(item.state)) continue;
     const next =
       item.state === "intake" || item.state === "ready" || item.state === "design"
-        ? "Code is written only for accepted work: accept it first (/kworum:review-queue, or kworum_transition accept)."
+        ? "Code is written only for accepted work: accept it first (/kw:review-queue, or kw_transition accept)."
         : item.state === "testing" || item.state === "uat"
-          ? "Its pull request is merged. A fix goes in a defect under it (kworum_create_work_item), on its own branch."
+          ? "Its pull request is merged. A fix goes in a defect under it (kw_create_work_item), on its own branch."
           : "It is finished. New work needs a new work item.";
     return { allow: false, reason: `${item.display} is in ${item.state}, not development. ${next}` };
   }

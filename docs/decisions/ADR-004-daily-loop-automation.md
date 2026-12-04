@@ -23,25 +23,25 @@ open a pull request with a validation report. Four things around the skills need
 1. **A queue is a transition.** `queue(transition, {states})` lists the items in the
    transition's from-states and types, most urgent first (priority; then defects, bugs,
    features, tasks; then oldest), each evaluated for the current user and with mechanical
-   criteria findings. `accept` from `ready` is the engineers' queue (`kworum_queue`,
-   `kworum queue`). Phase 3's tester queue is `test-pass`, with no new code.
+   criteria findings. `accept` from `ready` is the engineers' queue (`kw_queue`,
+   `kw queue`). Phase 3's tester queue is `test-pass`, with no new code.
 2. **Triggers are declared in the gate rules.** A system transition may name the backend event
    that performs it: `trigger: pull-request-merged` on `merge` and `merge-task`.
-   `kworum sync --pr <n>` applies it to the items a merged pull request closes. Run without
+   `kw sync --pr <n>` applies it to the items a merged pull request closes. Run without
    `--pr`, it sweeps every item still in a triggering state whose closing pull request has
    merged (missed events). Both are safe to repeat. The same mechanism will carry
    `deployed` (→ released) in Phase 4.
 3. **A roadmap file is curated by people; Kworum derives its progress.** `exports.roadmap` in
    `.kworum/config.yml` names a JSON file of `phases[]` and `items[]`. Work items link to it
    through references: `roadmap:<item id>` on any work item, `roadmap-phase:<phase id>` on an
-   initiative. `kworum export roadmap` updates only an item's `state` (planned / in-progress /
+   initiative. `kw export roadmap` updates only an item's `state` (planned / in-progress /
    done) and `pr`, a phase's `closed`, and `updated`. It never adds or removes items or phases,
    and never touches what nothing links to, so phases planned before the SDLC stay exactly as
    they are. `doneWhen: uat-passed` lets a team count UAT as done until production deploys are
    tracked. The file keeps its hand-written layout, so a change touches only the lines whose
    values change.
 4. **A gate guard runs before every shell command in Claude Code** (a plugin `PreToolUse` hook
-   on the Bash and PowerShell tools, `kworum hook pre-tool-use`). It refuses: commits on, and
+   on the Bash and PowerShell tools, `kw hook pre-tool-use`). It refuses: commits on, and
    pushes to, the default branch; commits and pushes on a work item's branch unless the item is
    in development or review; `gh pr merge`; and `gh issue` / `gh label` writes when the tracker
    is GitHub. It lets through anything it cannot judge (no SDLC configuration, an unreadable

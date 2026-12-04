@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/kworum.mjs\" hook pre-tool-use",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/kw.mjs\" hook pre-tool-use",
             "timeout": 30
           }
         ]

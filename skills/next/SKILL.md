@@ -5,12 +5,12 @@ description: What should I do now? A role-aware view for engineers, testers, the
 
 # What next
 
-Report only, with the `kworum_*` tools. Change nothing here: point to the skill that does the
+Report only, with the `kw_*` tools. Change nothing here: point to the skill that does the
 work.
 
 ## 1. Read
 
-`kworum_next`. It returns the user's login and roles, each **queue** their roles act on (with the
+`kw_next`. It returns the user's login and roles, each **queue** their roles act on (with the
 items they own or nobody owns, most urgent first, and whether they may act on each now), and
 their other unfinished items (`mine`), with what they can do on each (`canDo`) and why not
 (`blocked`).
@@ -33,15 +33,15 @@ For each queue, name the skill that works it:
 | Waiting for UAT (`uat-pass`) | `/uat` |
 | To refine and mark ready (`mark-ready`) | `/review-queue --po` |
 | Initiative Summaries to finish (`summary-complete`) | `/plan-initiative` |
-| Architecture proposals to approve (`approve-architecture`) | review and merge the proposal's pull request, then `kworum_transition` with `approve-architecture` |
-| Initiatives to close (`complete`) | `kworum_transition` with `complete` |
+| Architecture proposals to approve (`approve-architecture`) | review and merge the proposal's pull request, then `kw_transition` with `approve-architecture` |
+| Initiatives to close (`complete`) | `kw_transition` with `complete` |
 
 For the user's own items, map what they can do:
 
 - in `development`: `/dev-work <ref>` to continue, or `/dev-complete <ref>` when it is built;
 - in `review`: their pull request is waiting for review and merge; `rework` if review sent it
   back;
-- flagged `blocked`: the defect it waits for (`kworum_query_work_items` with `parent: <ref>` and
+- flagged `blocked`: the defect it waits for (`kw_query_work_items` with `parent: <ref>` and
   `types: ["defect"]`), and its owner.
 
 ## 3. Recommend

@@ -65,14 +65,14 @@ describe("plugin skills and subagents", () => {
   it("name only MCP tools that exist", async () => {
     const tools = new Set(await toolNames());
     for (const p of prompts) {
-      for (const [name] of p.text.matchAll(/\bkworum_[a-z_]+/g)) expect(tools.has(name), `${p.path} names ${name}`).toBe(true);
+      for (const [name] of p.text.matchAll(/\bkw(?:orum)?_[a-z_]+/g)) expect(tools.has(name), `${p.path} names ${name}`).toBe(true);
     }
   });
 
   it("name only transitions the default gate rules define", () => {
     const transitions = new Set(loadGatesConfig().transitions.map((t) => t.name));
     for (const p of prompts) {
-      for (const m of p.text.matchAll(/kworum_(?:check_)?transition`\s+with\s+`([a-z-]+)`/g)) {
+      for (const m of p.text.matchAll(/kw_(?:check_)?transition`\s+with\s+`([a-z-]+)`/g)) {
         expect(transitions.has(m[1]!), `${p.path} names transition ${m[1]}`).toBe(true);
       }
     }

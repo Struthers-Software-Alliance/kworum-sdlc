@@ -1,4 +1,4 @@
-/** `kworum init` and `kworum adopt`: interactive front end over @kworum-sdlc/setup. */
+/** `kw init` and `kw adopt`: interactive front end over @kworum-sdlc/setup. */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { checkbox, confirm, input, select } from "@inquirer/prompts";

@@ -2,7 +2,7 @@
 
 A backlog plan is `docs/sdlc/<initiative>/backlog-plan.md`. People review and edit it in a pull
 request. Then
-`kworum_create_backlog` (or `kworum backlog <file>`) checks it and creates its items under the
+`kw_create_backlog` (or `kw backlog <file>`) checks it and creates its items under the
 initiative. Every problem is reported before anything is created.
 
 ```markdown
