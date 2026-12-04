@@ -51,3 +51,20 @@ overview / architecture / requirements documents (`init`: paths to copy; `adopt`
 detected ones) · people for each role (suggested from contributors; GitHub teams accepted) ·
 separation-of-duties preset (solo: off · small team: warn · strict: block) · test and production
 environment names · first initiative (optional).
+
+## Running again (`kw adopt --force`)
+
+On a repository that already has `.kworum/config.yml`, `--force` brings the SDLC files up to
+date with the current version, in a pull request titled "Update the SDLC files":
+
+- the prompts start from the answers in `.kworum/config.yml` (roles, policy preset,
+  environments, stack, context), not from what is detected;
+- `.kworum/config.yml` is rewritten in place: only the settings the prompts decide change, and
+  everything else (`exports`, `policy.prValidate`, a custom branch pattern) and its comments stay;
+- `.github/workflows/kworum.yml` is replaced with the current workflow, so new jobs (such as
+  `pr-validate`) arrive; any edits to it show in the pull request's diff;
+- `.claude/testing.md` and the `CLAUDE.md` section are kept;
+- a file that would be rewritten as it already is is left out, and with nothing to change it
+  stops and says so;
+- the branch is `kworum/adopt`, or `kworum/adopt-2`, `-3`, … when that name is taken locally or
+  on origin (as last fetched).

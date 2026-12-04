@@ -110,7 +110,9 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
 
   // ---------------------------------------------------------------- files
   const files: PlannedFile[] = [];
-  const config = renderConfig(a);
+  const rerun = facts.has.sdlcConfig;
+  const read = (path: string) => readFileSync(join(root, path), "utf8");
+  const config = renderConfig(a, rerun ? read(".kworum/config.yml") : undefined);
   parseRepoConfig(parseYaml(config)); // never write a config the runtime would reject
 
   files.push({ path: ".kworum/config.yml", action: facts.has.sdlcConfig ? "replace" : "create", content: config, note: "backend, roles, policy, environments, stack, document context" });
@@ -137,7 +139,10 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
   }
   files.push({ path: "docs/sdlc/README.md", action: facts.has.teamReadme ? "replace" : "create", content: renderTeamReadme(a), note: "how the team works: roles, workflow, documents" });
   if (a.backend === "github") {
-    if (!facts.has.workflow) files.push({ path: WORKFLOW_PATH, action: "create", content: renderWorkflow(), note: "CI: merged pull requests move items to testing; roadmap progress" });
+    const note = "CI: merged pull requests move items to testing; gate check; pull request validation; roadmap progress";
+    if (!facts.has.workflow) files.push({ path: WORKFLOW_PATH, action: "create", content: renderWorkflow(), note });
+    // Generated in full: a re-run brings it up to date with the current version's jobs.
+    else if (opts.force) files.push({ path: WORKFLOW_PATH, action: "replace", content: renderWorkflow(), note: `${note} (current version; any edits to it show in the pull request's diff)` });
     else warnings.push(`Kept the existing ${WORKFLOW_PATH}.`);
   }
   for (const i of inputDestinations(a)) {
@@ -146,6 +151,13 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
   const slug = a.initiative ? initiativeSlug(a.initiative.title) : undefined;
   if (a.initiative) {
     files.push({ path: `docs/sdlc/${slug}/README.md`, action: "create", content: renderInitiativeReadme(a), note: `folder for the "${a.initiative.title}" initiative's stage documents` });
+  }
+  // A file a re-run would rewrite as it already is is left out.
+  for (const f of [...files]) {
+    if (f.action === "replace" && sameText(read(f.path), f.content)) files.splice(files.indexOf(f), 1);
+  }
+  if (a.mode === "adopt" && !files.length) {
+    throw new SetupError(["Nothing to change: the SDLC files are already up to date with these answers."]);
   }
 
   // ---------------------------------------------------------------- steps
@@ -181,12 +193,14 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
     }
     nextSteps.push(`Open ${root} in Claude Code with the kw plugin enabled.`);
   } else {
+    const branch = freeBranch(ADOPT_BRANCH, facts.git.branches);
+    const title = rerun ? "Update the SDLC files" : "Adopt the SDLC for all future work";
     steps.push(
-      { kind: "branch", name: ADOPT_BRANCH, from: a.defaultBranch },
+      { kind: "branch", name: branch, from: a.defaultBranch },
       { kind: "write-files" },
-      { kind: "commit", message: "Adopt the SDLC for all future work" },
-      { kind: "push", branch: ADOPT_BRANCH },
-      { kind: "open-pr", branch: ADOPT_BRANCH, base: a.defaultBranch, title: "Adopt the SDLC for all future work", body: renderPrBody(facts, a, files) },
+      { kind: "commit", message: title },
+      { kind: "push", branch },
+      { kind: "open-pr", branch, base: a.defaultBranch, title, body: renderPrBody(facts, a, files) },
     );
     if (a.bootstrapLabels) steps.push({ kind: "bootstrap-labels" });
     steps.push(...initiativeStep);
@@ -195,13 +209,22 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
     if (noPrCi) nextSteps.push("Add a `pull_request` trigger to CI so validation reports can link to CI runs before merge.");
   }
   if (a.initiative) {
-    nextSteps.push(`Product owner: run \`/plan-initiative\` in Claude Code for "${a.initiative.title}" (documents go in docs/sdlc/${slug}/).`);
+    nextSteps.push(`Product owner: run \`/kw:plan-initiative\` in Claude Code for "${a.initiative.title}" (documents go in docs/sdlc/${slug}/).`);
   } else {
-    nextSteps.push("Product owner: run `/plan-initiative` for the first body of work, or `/create-work-item` for single items.");
+    nextSteps.push("Product owner: run `/kw:plan-initiative` for the first body of work, or `/kw:create-work-item` for single items.");
   }
 
   return { mode: a.mode, root, files, steps, warnings, nextSteps };
 }
+
+/** The first of name, name-2, name-3, … that is not a branch yet, locally or on origin. */
+export function freeBranch(name: string, taken: readonly string[]): string {
+  const used = new Set(taken);
+  if (!used.has(name)) return name;
+  for (let i = 2; ; i++) if (!used.has(`${name}-${i}`)) return `${name}-${i}`;
+}
+
+const sameText = (a: string, b: string) => a.replace(/\r\n/g, "\n").trimEnd() === b.replace(/\r\n/g, "\n").trimEnd();
 
 /** Human-readable plan, for confirmation and --dry-run. */
 export function describePlan(plan: SetupPlan): string {

@@ -88,7 +88,12 @@ export async function applyPlan(plan: SetupPlan, deps: ApplyDeps): Promise<Apply
         break;
       }
       case "push":
-        git.run(["push", "-u", "origin", step.branch]);
+        try {
+          git.run(["push", "-u", "origin", step.branch]);
+        } catch (e) {
+          if (!/rejected|fetch first|non-fast-forward/i.test((e as Error).message)) throw e;
+          throw new Error(`${(e as Error).message}\norigin already has a branch named ${step.branch} with other commits. For kw adopt, run "git fetch origin" and then kw adopt again: it picks a branch name that is free.`);
+        }
         break;
       case "open-pr": {
         const rt = deps.runtime(plan.root);
