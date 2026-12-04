@@ -84,6 +84,7 @@ In Claude Code, from the repository:
 | `/kw:test-queue` | tester | Items ready to test: run the manual test script (the `functional-tester` can drive the browser), record the run, then pass or file defects |
 | `/kw:uat` | product owner | Work that passed testing: review it against the need, then pass UAT or file defects |
 | `/kw:next` | anyone | Your queues and your own work, and the one thing to do next |
+| `/kw:dashboard` | anyone | Flow and quality: work in progress, what is stuck, stage and cycle times, test pass and escape rates |
 | `/kw:status` | anyone | Where work stands, and what you can do next |
 
 From a terminal:
@@ -95,6 +96,7 @@ kw transition 42 accept
 kw backlog docs/sdlc/<initiative>/backlog-plan.md --dry-run
 kw next                                # what you can do now, by role: your queues, then your own work
 kw queue accept --state ready          # ready work, most urgent first, and what blocks each
+kw dashboard --days 30                 # flow and quality over the last 30 days
 kw test-runs 42                        # the test runs recorded on an item, against its manual test script
 kw bootstrap                           # (re)create the SDLC labels
 ```

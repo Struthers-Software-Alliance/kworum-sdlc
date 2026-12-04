@@ -17,6 +17,7 @@ import {
   type PullRequestCheck,
   type PullRequestValidation,
 } from "./pullrequests.js";
+import { computeDashboard, type Dashboard, type DashboardInput } from "./metrics.js";
 import { GATE_CHECK, expectedState, parseAudits, recordedStates, reportMarker, type Expectation, type GateCheckMode } from "./integrity.js";
 import { GateEngine, lastActorInto, type Actor, type Evaluation } from "./gates.js";
 import type { RepoProvider, TrackerProvider } from "./providers.js";
@@ -636,6 +637,28 @@ export class SdlcService {
       return { name, passed: false, detail: `\`${path}\` has no numbered steps under "## Manual Test Script": the tester runs them.` };
     }
     return { name, passed: true, detail: `\`${path}\` has every section, and a manual test script of ${steps.length} step(s).` };
+  }
+
+  // ------------------------------------------------------------------ dashboard
+
+  /**
+   * Flow and quality measures for the last `days` days (default 30): work in progress, what
+   * needs attention, time in each stage, cycle time, test pass rate and escape rate. Reads every
+   * open item and every item changed in the period, with its history and test runs.
+   */
+  async dashboard(opts: { days?: number; now?: () => number } = {}): Promise<Dashboard> {
+    const now = (opts.now ?? Date.now)();
+    const days = opts.days ?? 30;
+    const since = now - days * 86_400_000;
+    const items = (await this.tracker.query({})).filter(
+      (i) => i.recordedStates?.length !== 0 && (!this.gates.isTerminal(i.state) || !i.updatedAt || Date.parse(i.updatedAt) >= since),
+    );
+    const entries: DashboardInput[] = [];
+    for (const item of items) {
+      const [history, comments] = await Promise.all([this.tracker.history(item.ref), this.tracker.comments(item.ref)]);
+      entries.push({ item, history, testRuns: parseTestRuns(comments) });
+    }
+    return computeDashboard(entries, { now, days, terminal: (s) => this.gates.isTerminal(s) });
   }
 
   // ------------------------------------------------------------------ gate check

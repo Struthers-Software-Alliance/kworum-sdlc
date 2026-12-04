@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { GATE_CHECK_MODES, SdlcError, STATES, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type State, type WorkItem } from "@kworum-sdlc/core";
+import { GATE_CHECK_MODES, SdlcError, STATES, renderDashboard, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type State, type WorkItem } from "@kworum-sdlc/core";
 import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook } from "@kworum-sdlc/runtime";
 
 const USAGE = `kw <command> [options]
@@ -28,6 +28,9 @@ Work with items
   next                                 what you can do now: your roles' queues, then your own items
   queue <transition> [--state s,..]    items waiting for a transition, most urgent first
                                        (accept: the engineers' queue of ready work)
+  dashboard [--days n]                 flow and quality over the last n days (default 30): work in
+                                       progress, what needs attention, stage times, cycle time,
+                                       test pass rate, escape rate
   test-runs <ref>                      the test runs recorded on an item, against its manual test script
   check <ref> <transition> [--comment text] [--system]
                                        would the transition be allowed? (exit 1 if not)
@@ -83,6 +86,7 @@ async function main(argv: string[]): Promise<number> {
       check: { type: "boolean", default: false },
       "if-configured": { type: "boolean", default: false },
       mode: { type: "string" },
+      days: { type: "string" },
       grace: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -240,6 +244,13 @@ async function main(argv: string[]): Promise<number> {
       const lines = results.map((r) => `${r.ref.display} (${r.pullRequest.display}): ${r.action}${r.transition ? ` ${r.transition}` : ""}${r.state ? ` → ${r.state}` : ""}${r.owner !== undefined ? `, owner ${r.owner ?? "unassigned"}` : ""}${r.reason ? `: ${r.reason}` : ""}`);
       out(lines.join("\n") || "Nothing to sync.", results);
       return results.some((r) => r.action === "refused") ? 1 : 0;
+    }
+    case "dashboard": {
+      const days = values.days !== undefined ? Number(values.days) : 30;
+      if (!Number.isInteger(days) || days < 1) throw new UsageError("--days is a whole number of days.");
+      const db = await service.dashboard({ days });
+      out(renderDashboard(db), db);
+      return 0;
     }
     case "pr-validate": {
       need(1, "<number>");
