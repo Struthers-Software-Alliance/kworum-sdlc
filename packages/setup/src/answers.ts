@@ -85,7 +85,7 @@ export function suggestAnswers(facts: RepoFacts, mode: SetupMode, s: Suggestions
   // "other" documents are offered but not selected by default: skills can still find them.
   for (const d of facts.docs) if (d.kind !== "other") context[d.kind].push(d.path);
   const detected = facts.stack;
-  return {
+  const suggested: SetupAnswers = {
     mode,
     dir: facts.dir,
     project: { name: facts.guess.name, description: facts.guess.description },
@@ -113,6 +113,55 @@ export function suggestAnswers(facts: RepoFacts, mode: SetupMode, s: Suggestions
     environments: { test: "staging", production: "production" },
     bootstrapLabels: true,
   };
+  return facts.config ? withExistingConfig(suggested, facts.config) : suggested;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const strings = (v: unknown): string[] | undefined => (Array.isArray(v) && v.every((x) => typeof x === "string") ? v : undefined);
+const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+
+/**
+ * A re-run (`--force`) starts from the answers already in .kworum/config.yml, not from what is
+ * detected, so regenerating the files keeps the team's roles, environments and context.
+ */
+export function withExistingConfig(a: SetupAnswers, c: Record<string, unknown>): SetupAnswers {
+  const out: SetupAnswers = { ...a, project: { ...a.project }, stack: { ...a.stack }, context: { ...a.context }, environments: { ...a.environments } };
+  if (isRecord(c.project)) {
+    out.project.name = str(c.project.name) ?? out.project.name;
+    out.project.description = str(c.project.description) ?? out.project.description;
+  }
+  if (isRecord(c.repo)) out.defaultBranch = str(c.repo.defaultBranch) ?? out.defaultBranch;
+  if (isRecord(c.roles)) {
+    out.roles = Object.fromEntries(Object.entries(c.roles).flatMap(([r, v]) => (strings(v) ? [[r, strings(v)!]] : [])));
+  }
+  if (isRecord(c.environments)) out.environments = { test: str(c.environments.test), production: str(c.environments.production) };
+  if (isRecord(c.stack)) {
+    const s = c.stack;
+    out.stack = {
+      languages: strings(s.languages) ?? [],
+      frameworks: strings(s.frameworks) ?? [],
+      databases: strings(s.databases) ?? [],
+      packageManager: str(s.packageManager),
+      cloud: str(s.cloud),
+    };
+  }
+  if (isRecord(c.context)) {
+    const x = c.context;
+    out.context = { overview: strings(x.overview) ?? [], architecture: strings(x.architecture) ?? [], requirements: strings(x.requirements) ?? [], other: strings(x.other) ?? [] };
+  }
+  const policy = presetOf(c.policy);
+  if (policy) out.policy = policy;
+  return out;
+}
+
+/** The preset a policy section was generated from, if it still matches one. */
+function presetOf(p: unknown): PolicyPreset | undefined {
+  if (!isRecord(p)) return undefined;
+  const sa = JSON.stringify(Object.entries(isRecord(p.selfApproval) ? p.selfApproval : {}).sort());
+  const gate = p.gateCheck ?? "report";
+  const presets = Object.keys(POLICY_PRESETS) as PolicyPreset[];
+  const same = (k: PolicyPreset) => JSON.stringify(Object.entries(POLICY_PRESETS[k].selfApproval).sort()) === sa;
+  return presets.find((k) => same(k) && POLICY_PRESETS[k].gateCheck === gate) ?? presets.find(same);
 }
 
 /** Automation and AI-agent accounts: they contribute commits but do not hold SDLC roles. */

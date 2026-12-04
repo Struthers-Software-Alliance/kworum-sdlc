@@ -117,7 +117,7 @@ function summariseFacts(f: RepoFacts, mode: SetupMode): void {
   if (f.stack.testCommands.length) lines.push(`tests: ${f.stack.testCommands.map((c) => (c.cwd ? `${c.command} in ${c.cwd}` : c.command)).join("; ")}`);
   if (f.docs.length) lines.push(`docs: ${f.docs.length} found (${f.docs.slice(0, 4).map((d) => d.path).join(", ")}${f.docs.length > 4 ? ", …" : ""})`);
   if (f.ci.system !== "none") lines.push(`CI: ${f.ci.system}${f.ci.workflows.length ? `, ${f.ci.workflows.filter((w) => w.onPullRequest).length}/${f.ci.workflows.length} workflows run on pull requests` : ""}`);
-  if (mode === "adopt" && f.has.claudeMd) lines.push("CLAUDE.md: present (the SDLC section will be appended)");
+  if (mode === "adopt" && f.has.claudeMd && !f.has.sdlcConfig) lines.push("CLAUDE.md: present (the SDLC section will be appended)");
   if (lines.length) say(lines.map((l) => `  ${l}`).join("\n"));
 }
 

@@ -86,6 +86,13 @@ export class Git {
       .sort((a, b) => b.commits - a.commits || a.name.localeCompare(b.name));
   }
 
+  /** Branch names in use: local branches and origin's branches as last fetched. Offline. */
+  branchNames(): string[] {
+    const refs = (this.tryRun(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"]) ?? "").split("\n");
+    const names = refs.map((r) => r.replace(/^refs\/(heads|remotes\/origin)\//, "")).filter((n) => n && n !== "HEAD" && !n.startsWith("refs/"));
+    return [...new Set(names)].sort();
+  }
+
   /** Subjects of recent merge commits ("Merge pull request #12 from org/branch"). */
   recentMerges(n = 50): string[] {
     return (this.tryRun(["log", "--merges", `-n${n}`, "--format=%s"]) ?? "").split("\n").filter(Boolean);

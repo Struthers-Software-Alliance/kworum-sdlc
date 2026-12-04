@@ -251,7 +251,7 @@ tests** → Simon UATs.
 
 - **Gate check on flags** ([ADR-007](decisions/ADR-007-gate-check.md) §5): a hold (`blocked`, `needs-clarification`) taken off by hand, or a pass (`uat-passed`) put on by hand, is reported or put back, like a state.
 
-**Remaining:** the deployment triggers; a committed date on work items, for commitment reliability; and regenerating the pilot's workflow (`kw adopt --force`) to turn `pr-validate` on there.
+**Remaining:** the deployment triggers; a committed date on work items, for commitment reliability; and running `kw adopt --force` on the pilot to turn `pr-validate` on there (it now keeps the existing config and picks a free branch).
 
 ### Phase 5: Greenfield initiative planning (≈3 weeks)
 - Standards seeds:

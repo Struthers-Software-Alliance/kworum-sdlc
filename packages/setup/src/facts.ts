@@ -1,6 +1,7 @@
 /** Everything `init` / `adopt` can learn about a directory without asking. Read-only. */
-import { existsSync, readdirSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { parse as parseYaml } from "yaml";
 import { Git, type Author } from "./git.js";
 
 /** The CI workflow setup writes on GitHub (see render.ts renderWorkflow). */
@@ -24,6 +25,8 @@ export interface RepoFacts {
     commitCount: number;
     lastCommit: string | null;
     authors: Author[];
+    /** Branch names in use, locally and on origin. */
+    branches: string[];
     /** How work reached the default branch so far: pull-request merges and branch names. */
     conventions: { pullRequestMerges: number; branchSamples: string[] };
   };
@@ -31,6 +34,8 @@ export interface RepoFacts {
   ci: CiFacts;
   docs: DocFact[];
   has: { claudeMd: boolean; sdlcConfig: boolean; testingMd: boolean; teamReadme: boolean; workflow: boolean };
+  /** The existing .kworum/config.yml, parsed (null when absent or not a YAML mapping). */
+  config: Record<string, unknown> | null;
   guess: { name: string; description?: string };
 }
 
@@ -65,6 +70,7 @@ export function gatherFacts(dirInput: string): RepoFacts {
       commitCount: hasCommits ? g.commitCount() : 0,
       lastCommit: hasCommits ? g.lastCommitDate() : null,
       authors: hasCommits ? g.authors() : [],
+      branches: isRepo ? g.branchNames() : [],
       conventions: { pullRequestMerges: merges.filter((s) => s.startsWith("Merge pull request #")).length, branchSamples },
     },
     stack,
@@ -77,9 +83,19 @@ export function gatherFacts(dirInput: string): RepoFacts {
       teamReadme: files.includes("docs/sdlc/README.md"),
       workflow: files.includes(WORKFLOW_PATH),
     },
+    config: files.includes(".kworum/config.yml") ? readConfig(join(dir, ".kworum/config.yml")) : null,
     guess: {
       name: stack.manifest?.name?.replace(/^@[^/]+\//, "") || basename(dir),
       description: stack.manifest?.description || (readme ? firstParagraph(dir, readme.path) : undefined),
     },
   };
+}
+
+function readConfig(path: string): Record<string, unknown> | null {
+  try {
+    const v = parseYaml(readFileSync(path, "utf8")) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }

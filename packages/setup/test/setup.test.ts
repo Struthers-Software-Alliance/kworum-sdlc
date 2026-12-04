@@ -11,7 +11,7 @@ import { parse as parseYaml } from "yaml";
 import { parseRepoConfig, type HostingProvider, type RepositoryInfo } from "@kworum-sdlc/core";
 import { MemoryProvider } from "@kworum-sdlc/provider-memory";
 import { createRuntime } from "@kworum-sdlc/runtime";
-import { ADOPT_BRANCH, KWORUM_ACTION, SetupError, WORKFLOW_PATH, applyPlan, buildPlan, gatherFacts, suggestAnswers } from "@kworum-sdlc/setup";
+import { ADOPT_BRANCH, KWORUM_ACTION, SetupError, WORKFLOW_PATH, applyPlan, buildPlan, freeBranch, gatherFacts, suggestAnswers } from "@kworum-sdlc/setup";
 
 beforeAll(() => {
   Object.assign(process.env, {
@@ -219,6 +219,78 @@ describe("kw adopt", () => {
     expect(git(remote, "log", "-1", "--format=%s", ADOPT_BRANCH)).toBe("Adopt the SDLC for all future work");
     const claude = readFileSync(join(dir, "CLAUDE.md"), "utf8");
     expect(claude).toMatch(/^# Acme\n\n## Hard rules\n\n- Never use floats for money\.\n\n## SDLC\n/);
+  });
+
+  it("runs again with --force: a free branch, the answers and hand-added settings kept, the workflow brought up to date", async () => {
+    const { dir } = existingRepo();
+    let facts = gatherFacts(dir);
+    const first = suggestAnswers(facts, "adopt", { me: { login: "alice" } });
+    first.roles.tester = ["carol"];
+    const mem = new MemoryProvider({ currentUser: { login: "alice" } });
+    await mem.createBranch(ADOPT_BRANCH);
+    await applyPlan(buildPlan(facts, first), { runtime: memoryRuntime(mem) });
+
+    // merged; then the team adds settings by hand, and the workflow is an older version
+    git(dir, "switch", "main");
+    git(dir, "merge", "--ff-only", ADOPT_BRANCH);
+    const config = readFileSync(join(dir, ".kworum/config.yml"), "utf8").replace(/\r\n/g, "\n"); // a checkout may use CRLF
+    writeFileSync(
+      join(dir, ".kworum/config.yml"),
+      config
+        .replace(/\n {2}branchPattern: feature.*\n/, "\n")
+        .replace("repo:\n", "repo:\n  branchPattern: work/{id}\n")
+        .replace("policy:\n", "policy:\n  prValidate:\n    exempt: [docs/*]\n") +
+        "exports:\n  # the website's roadmap\n  roadmap:\n    path: status.json\n",
+    );
+    writeFileSync(join(dir, WORKFLOW_PATH), "name: older\n");
+    git(dir, "commit", "-am", "Customise");
+
+    facts = gatherFacts(dir);
+    expect(facts.git.branches).toContain(ADOPT_BRANCH);
+    expect(() => buildPlan(facts, suggestAnswers(facts, "adopt", { me: { login: "alice" } }))).toThrow(/Use --force/);
+
+    const again = suggestAnswers(facts, "adopt", { me: { login: "dave" } });
+    // the answers start from the config, not from what is detected
+    expect(again.roles).toMatchObject({ "product-owner": ["alice"], tester: ["carol"] });
+    expect(again.policy).toBe("team");
+    again.environments.test = "qa";
+
+    const plan = buildPlan(facts, again, { force: true });
+    expect(plan.steps[0]).toEqual({ kind: "branch", name: `${ADOPT_BRANCH}-2`, from: "main" });
+    // docs/sdlc/README.md would be rewritten as it is, so it is left out
+    expect(plan.files.map((f) => [f.path, f.action])).toEqual([
+      [".kworum/config.yml", "replace"],
+      [WORKFLOW_PATH, "replace"],
+    ]);
+    const written = plan.files[0]!.content;
+    expect(written).toContain("# the website's roadmap");
+    const parsed = parseYaml(written);
+    expect(parsed).toMatchObject({
+      repo: { branchPattern: "work/{id}", defaultBranch: "main" },
+      environments: { test: "qa" },
+      exports: { roadmap: { path: "status.json" } },
+      policy: { prValidate: { exempt: ["docs/*"] }, gateCheck: "report" },
+      roles: { tester: ["carol"] },
+    });
+    expect(parseYaml(plan.files[1]!.content).jobs["pr-validate"]).toBeDefined();
+
+    await mem.createBranch(`${ADOPT_BRANCH}-2`);
+    await applyPlan(plan, { runtime: memoryRuntime(mem) });
+    const pr = await mem.pullRequest({ backend: "memory", id: "2", display: "!2" });
+    expect(pr).toMatchObject({ branch: `${ADOPT_BRANCH}-2`, title: "Update the SDLC files" });
+    expect(pr.body).toMatch(/up to date with the current version/);
+
+    // and with nothing left to change, it says so
+    git(dir, "switch", "main");
+    git(dir, "merge", "--ff-only", `${ADOPT_BRANCH}-2`);
+    facts = gatherFacts(dir);
+    const same = suggestAnswers(facts, "adopt", { me: { login: "alice" } });
+    expect(() => buildPlan(facts, same, { force: true })).toThrow(/Nothing to change/);
+  });
+
+  it("picks a branch name that is free", () => {
+    expect(freeBranch("kworum/adopt", [])).toBe("kworum/adopt");
+    expect(freeBranch("kworum/adopt", ["main", "kworum/adopt", "kworum/adopt-2"])).toBe("kworum/adopt-3");
   });
 
   it("will not run on a dirty tree, and not twice without --force", async () => {
