@@ -37,7 +37,8 @@ If the queue is empty, say so: items arrive here when a tester passes them.
 
 ## 3. Try it
 
-Offer to walk through it: in the same environment the tester used, or the product owner's own.
+Offer to walk through it: in the same environment the tester used (or the one a "deployed" note
+on the item names), or the product owner's own.
 The **functional-tester** subagent can drive the main flow and capture screenshots (give it the
 address, the setup and the steps, and an evidence folder outside the repository). The product
 owner judges what it shows. A UAT run can be recorded with `kw_record_test_run` (the item is

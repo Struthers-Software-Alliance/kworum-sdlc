@@ -250,8 +250,10 @@ tests** → Simon UATs.
 - **Dashboard** (on demand, decided 2026-12-03): `kw dashboard [--days n]`, `kw_dashboard` and `/kw:dashboard`. Work in progress by state and owner; blocked and waiting items; the items longest in their stage; time in each stage and cycle time (accepted → released or UAT passed), as median and 85th percentile; test pass rate and first-time pass; and the escape rate (defects found in UAT plus bugs, over those plus defects found in testing). Commitment reliability waits for work items to carry a committed date.
 
 - **Gate check on flags** ([ADR-007](decisions/ADR-007-gate-check.md) §5): a hold (`blocked`, `needs-clarification`) taken off by hand, or a pass (`uat-passed`) put on by hand, is reported or put back, like a state.
+- **Deployments** ([ADR-009](decisions/ADR-009-deployments.md)): `kw deployed`. A successful deployment to the test environment notes, once, on each item in testing or UAT it includes, where and at which commit to test it; one to production releases the included items whose UAT passed (the `release` rule now has `trigger: deployed-to-production`) and warns once about any not done. It runs on `deployment_status`, from a team's deploy workflow (the action's `deployment-environment` input), and in the daily sweep.
+- **The pilot's workflow:** `kw adopt --force` now keeps the existing config, branches from the latest default branch and picks a free branch name; formful #226 turns `pr-validate` on there.
 
-**Remaining:** the deployment triggers; a committed date on work items, for commitment reliability; and running `kw adopt --force` on the pilot to turn `pr-validate` on there (it now keeps the existing config and picks a free branch).
+**Remaining:** a committed date on work items, for commitment reliability (who sets it, when, and for which types is still to decide); merging formful #226; and switching the deployment triggers on for the pilot once it deploys.
 
 ### Phase 5: Greenfield initiative planning (≈3 weeks)
 - Standards seeds:

@@ -44,6 +44,11 @@ Automation (CI and hooks)
 
   sync [--pr <number>]                 apply what merged pull requests trigger (review → testing);
                                        without --pr, sweep every item waiting on a merge
+  deployed [--environment <name> --sha <commit> [--url <url>]]
+                                       a successful deployment: to the test environment, note where
+                                       to test on each item it includes; to production, release them
+                                       (uat → released once UAT passed); without options, apply the
+                                       latest successful deployment to each environment (a sweep)
   export roadmap [--check] [--if-configured]
                                        update the roadmap file (exports.roadmap in the config);
                                        --check: exit 1 if it is out of date, change nothing;
@@ -88,6 +93,9 @@ async function main(argv: string[]): Promise<number> {
       mode: { type: "string" },
       days: { type: "string" },
       grace: { type: "string" },
+      environment: { type: "string" },
+      sha: { type: "string" },
+      url: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -244,6 +252,22 @@ async function main(argv: string[]): Promise<number> {
       const lines = results.map((r) => `${r.ref.display} (${r.pullRequest.display}): ${r.action}${r.transition ? ` ${r.transition}` : ""}${r.state ? ` → ${r.state}` : ""}${r.owner !== undefined ? `, owner ${r.owner ?? "unassigned"}` : ""}${r.reason ? `: ${r.reason}` : ""}`);
       out(lines.join("\n") || "Nothing to sync.", results);
       return results.some((r) => r.action === "refused") ? 1 : 0;
+    }
+    case "deployed": {
+      let syncs;
+      if (values.environment || values.sha) {
+        if (!values.environment || !values.sha) throw new UsageError("Give both --environment and --sha, or neither for a sweep.");
+        syncs = [await service.syncDeployment({ environment: values.environment, sha: values.sha, ...(values.url ? { url: values.url } : {}) })];
+      } else {
+        syncs = await service.syncDeployments();
+      }
+      const lines = syncs.flatMap((s) => {
+        const head = `${s.environment} at ${s.sha.slice(0, 7)}: ${s.kind ? `the ${s.kind} environment` : "not the test or production environment in .kworum/config.yml; nothing to do"}`;
+        const rows = s.results.map((r) => `  ${r.ref.display} (${r.pullRequest.display}): ${r.action}${r.transition ? ` ${r.transition}` : ""}${r.state ? ` → ${r.state}` : ""}${r.reason ? `: ${r.reason}` : ""}`);
+        return [head, ...(rows.length || !s.kind ? rows : ["  no item waiting on this deployment"])];
+      });
+      out(lines.join("\n") || "No successful deployment to the test or production environment.", syncs);
+      return 0;
     }
     case "dashboard": {
       const days = values.days !== undefined ? Number(values.days) : 30;

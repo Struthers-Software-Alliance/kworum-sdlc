@@ -1,5 +1,5 @@
 name: Kworum SDLC
-description: Validate pull requests, move work items on when their pull requests merge, check that every state change went through the SDLC gates, and keep the roadmap file's progress up to date, proposed in a pull request.
+description: Validate pull requests, move work items on when their pull requests merge and when their changes are deployed, check that every state change went through the SDLC gates, and keep the roadmap file's progress up to date, proposed in a pull request.
 author: Kworum SDLC maintainers
 
 inputs:
@@ -15,6 +15,18 @@ inputs:
   pr-validate:
     description: On a pull request being opened, updated or reviewed, check that it delivers accepted work with its validation report and is approved by someone other than its author. Fails the step if not, so it can be a required check.
     default: "true"
+  deployments:
+    description: Act on successful deployments to the test and production environments named in .kworum/config.yml. To the test environment, note on each item in testing or UAT that it includes where to test it; to production, release the items it includes whose UAT has passed. On a deployment_status event, that deployment; on a schedule or a manual run, the latest successful one to each environment.
+    default: "true"
+  deployment-environment:
+    description: Run from a team's own deploy workflow, after a successful deployment, to report it directly. The environment deployed to. Only the deployment step runs.
+    default: ""
+  deployment-sha:
+    description: With deployment-environment, the commit deployed (default, the workflow's commit).
+    default: ""
+  deployment-url:
+    description: With deployment-environment, where the deployed application can be reached (optional).
+    default: ""
   roadmap:
     description: Bring the roadmap file (exports.roadmap in .kworum/config.yml) up to date and propose the change in a pull request. Does nothing if no roadmap export is configured.
     default: "true"
@@ -40,15 +52,30 @@ runs:
         node "$GITHUB_ACTION_PATH/bin/kw.mjs" pr-validate "$PR" | tee -a "$GITHUB_STEP_SUMMARY"
 
     - name: Sync merged pull requests
-      if: inputs.sync == 'true' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed'))
+      if: inputs.sync == 'true' && inputs.deployment-environment == '' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed'))
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
         PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.number || '' }}
       run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" sync ${PR:+--pr "$PR"}
 
+    - name: Sync deployments
+      if: inputs.deployments == 'true' && (inputs.deployment-environment != '' || (github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        ENVIRONMENT: ${{ inputs.deployment-environment || (github.event_name == 'deployment_status' && github.event.deployment.environment) || '' }}
+        SHA: ${{ inputs.deployment-sha || (github.event_name == 'deployment_status' && github.event.deployment.sha) || github.sha }}
+        URL: ${{ inputs.deployment-url || (github.event_name == 'deployment_status' && github.event.deployment_status.environment_url) || '' }}
+      run: |
+        if [ -n "$ENVIRONMENT" ]; then
+          node "$GITHUB_ACTION_PATH/bin/kw.mjs" deployed --environment "$ENVIRONMENT" --sha "$SHA" ${URL:+--url "$URL"}
+        else
+          node "$GITHUB_ACTION_PATH/bin/kw.mjs" deployed
+        fi
+
     - name: Gate check
-      if: inputs.gate-check == 'true' && ((github.event_name == 'issues' && (github.event.action == 'labeled' || github.event.action == 'unlabeled')) || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      if: inputs.gate-check == 'true' && inputs.deployment-environment == '' && ((github.event_name == 'issues' && (github.event.action == 'labeled' || github.event.action == 'unlabeled')) || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
@@ -56,7 +83,7 @@ runs:
       run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" gate-check ${ISSUE:+"$ISSUE"}
 
     - name: Propose roadmap progress
-      if: inputs.roadmap == 'true' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed'))
+      if: inputs.roadmap == 'true' && inputs.deployment-environment == '' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed'))
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}

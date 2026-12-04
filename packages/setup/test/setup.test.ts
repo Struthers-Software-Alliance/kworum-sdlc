@@ -198,6 +198,9 @@ describe("kw adopt", () => {
     const workflow = parseYaml(plan.files.find((f) => f.path === WORKFLOW_PATH)!.content);
     expect(workflow.on.pull_request.types).toEqual(["opened", "synchronize", "reopened", "edited", "ready_for_review", "closed"]);
     expect(workflow.on.pull_request_review).toEqual({ types: ["submitted", "dismissed"] });
+    // a successful deployment runs the main job; a pending or failed one does not
+    expect(workflow.on).toHaveProperty("deployment_status");
+    expect(workflow.jobs.kworum.if).toContain("github.event.deployment_status.state == 'success'");
     for (const job of ["kworum", "pr-validate"]) {
       expect(workflow.jobs[job].steps.map((s: { uses: string }) => s.uses), job).toEqual(["actions/checkout@v7", KWORUM_ACTION]);
     }

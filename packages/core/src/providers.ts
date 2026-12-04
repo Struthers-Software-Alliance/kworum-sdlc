@@ -104,7 +104,12 @@ export interface RepoProvider {
   pullRequest(ref: PullRequestRef): Promise<PullRequestInfo>;
   /** Pull requests that reference or close the work item. */
   pullRequestsFor(item: WorkItemRef): Promise<PullRequestInfo[]>;
+  /** Successful and other deployments to an environment, newest first. */
   deployments(q: { environment: string; limit?: number }): Promise<Deployment[]>;
+  /** The commit a merged pull request's merge made on its base branch; null if it is not merged. */
+  mergeCommit(pr: PullRequestRef): Promise<string | null>;
+  /** Whether `head` contains `commit` (it is `commit` or a descendant of it). */
+  includesCommit(commit: string, head: string): Promise<boolean>;
   /**
    * A file's content on the default branch, or null if it is not there. Stage documents count
    * as approved once they are merged, so gates read them here rather than from a working tree.

@@ -39,8 +39,11 @@ export const TransitionRuleSchema = z.object({
   to: State,
   roles: z.array(Role).default([]),
   system: z.boolean().default(false),
-  /** The backend event that performs a system transition (`kw sync` applies it). */
-  trigger: z.enum(["pull-request-merged"]).optional(),
+  /**
+   * The backend event that performs a system transition: a merged pull request (`kw sync`), or a
+   * successful deployment of the change to the production environment (`kw deployed`).
+   */
+  trigger: z.enum(["pull-request-merged", "deployed-to-production"]).optional(),
   types: z.array(WorkItemType).optional(),
   requires: z.array(z.string()).default([]),
   addFlags: z.array(Flag).default([]),

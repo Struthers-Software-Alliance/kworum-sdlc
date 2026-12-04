@@ -180,4 +180,6 @@ export interface Deployment {
   status: "success" | "failure" | "pending" | "in_progress" | "unknown";
   sha: string;
   at: string;
+  /** Where the deployed application can be reached, when the deployment says. */
+  url?: string;
 }

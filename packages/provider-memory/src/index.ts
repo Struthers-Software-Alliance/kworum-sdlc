@@ -46,6 +46,10 @@ interface Snapshot {
   branches: string[];
   /** Files "on the default branch" (repo-relative path -> content). */
   files?: Record<string, string>;
+  /** The default branch's history, oldest first: each merge adds its merge commit. */
+  commits?: string[];
+  /** Pull request id -> its merge commit. */
+  mergeCommits?: Record<string, string>;
 }
 
 const INVERSE: Record<LinkKind, LinkKind | null> = {
@@ -123,7 +127,15 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
     pr.state = "merged";
     pr.approvals = approvedBy;
     pr.mergedAt = mergedAt;
+    const commit = `merge-${pr.ref.id}`;
+    (this.s.commits ??= []).push(commit);
+    (this.s.mergeCommits ??= {})[pr.ref.id] = commit;
     this.save();
+  }
+
+  /** The newest commit on the default branch (the last merge), or null before any merge. */
+  headCommit(): string | null {
+    return this.s.commits?.at(-1) ?? null;
   }
 
   /** Simulate approving reviews on an open PR (normally people on the backend). */
@@ -323,6 +335,16 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
   async deployments(q: { environment: string; limit?: number }): Promise<Deployment[]> {
     const list = this.s.deployments.filter((d) => d.environment === q.environment).reverse();
     return structuredClone(q.limit ? list.slice(0, q.limit) : list);
+  }
+
+  async mergeCommit(pr: PullRequestRef): Promise<string | null> {
+    return this.s.mergeCommits?.[pr.id] ?? null;
+  }
+
+  async includesCommit(commit: string, head: string): Promise<boolean> {
+    const history = this.s.commits ?? [];
+    const at = history.indexOf(commit);
+    return commit === head || (at >= 0 && at <= history.indexOf(head));
   }
 
   async readFile(path: string): Promise<string | null> {
