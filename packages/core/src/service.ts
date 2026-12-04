@@ -9,6 +9,7 @@ import { reviewCriteria, type CriteriaFinding } from "./criteria.js";
 import type { DraftLike } from "./checks.js";
 import { getCheck } from "./checks.js";
 import { lintDocument, type LintResult } from "./documents.js";
+import { GATE_CHECK, expectedState, parseAudits, recordedStates, reportMarker, type Expectation, type GateCheckMode } from "./integrity.js";
 import { GateEngine, lastActorInto, type Actor, type Evaluation } from "./gates.js";
 import type { RepoProvider, TrackerProvider } from "./providers.js";
 import { exportRoadmap, type RoadmapOptions, type RoadmapResult } from "./roadmap.js";
@@ -136,6 +137,34 @@ export interface NextView {
 /** Whether `state` is at or past `until` in the lifecycle (terminal states always are). */
 function reached(state: State, until: State, terminal: (s: State) => boolean): boolean {
   return terminal(state) || STATES.indexOf(state) >= STATES.indexOf(until);
+}
+
+export interface GateCheckOptions {
+  /** Overrides the repository's `policy.gateCheck`. */
+  mode?: GateCheckMode;
+  /** A difference younger than this may be a transition still being written (default 0). */
+  graceMs?: number;
+  now?: () => number;
+  /** Wait out the grace period and check again, instead of returning `pending`. */
+  wait?: (ms: number) => Promise<void>;
+}
+
+export interface GateCheckResult {
+  ref: WorkItemRef;
+  mode: GateCheckMode;
+  /**
+   * ok: in the state its audit trail gives. untracked: never had a state (not an SDLC item).
+   * off: different, and the policy is off. pending: different, but too recent to judge.
+   * reported / already-reported / reverted: different, and what was done about it.
+   */
+  status: "ok" | "untracked" | "off" | "pending" | "reported" | "already-reported" | "reverted";
+  /** The states the backend recorded. */
+  recorded: State[];
+  /** The state the audit trail gives (null when untracked). */
+  expected: State | null;
+  /** Who set the recorded state, when known. */
+  changedBy?: string | null;
+  message?: string;
 }
 
 export interface BacklogOptions {
@@ -327,7 +356,8 @@ export class SdlcService {
     if (!evaluation.allowed) throw new SdlcError(`${transition} refused for ${ref.display}`, evaluation.reasons);
 
     const owner = await this.resolveOwner(rule.owner, { actor, history: ctx.history, parentOf: item.links, item });
-    if (rule.to !== item.state) await this.tracker.setState(ref, rule.to);
+    // A transition also repairs an item recorded in no state, or several (a hand edit).
+    if (rule.to !== item.state || item.recordedStates) await this.tracker.setState(ref, rule.to);
     const add = rule.addFlags.filter((f) => !item.flags.includes(f));
     const remove = rule.removeFlags.filter((f) => item.flags.includes(f));
     if (add.length || remove.length) await this.tracker.setFlags(ref, add, remove);
@@ -519,6 +549,93 @@ export class SdlcService {
       if (e instanceof SdlcError) return { ...base, action: "refused", transition: rule.name, reason: e.reasons.join(" ") || e.message };
       throw e;
     }
+  }
+
+  // ------------------------------------------------------------------ gate check
+
+  /**
+   * Gate check (ADR-007): compare the state the backend records for the item with the state its
+   * audit trail gives, and report or restore a state changed without the SDLC tools, as
+   * `policy.gateCheck` (or `opts.mode`) says. The tools write the audit comment just after the
+   * state, so a difference younger than `graceMs` is waited out (with `wait`) or left `pending`.
+   */
+  async gateCheck(input: string | WorkItemRef, opts: GateCheckOptions = {}): Promise<GateCheckResult> {
+    const ref = this.ref(input);
+    const mode = opts.mode ?? this.repoConfig?.policy.gateCheck ?? "report";
+    const item = await this.tracker.get(ref);
+    const recorded = recordedStates(item);
+    const history = await this.tracker.history(ref);
+    const changes = history.filter((e): e is Extract<SdlcEvent, { kind: "state-changed" }> => e.kind === "state-changed");
+    const base = { ref, mode, recorded };
+    // Never given a state: not an SDLC work item (an issue from before the SDLC, say).
+    if (!changes.length && !recorded.length) return { ...base, status: "untracked", expected: null };
+
+    const comments = await this.tracker.comments(ref);
+    const exp = expectedState(item, parseAudits(comments), this.gates.config);
+    if (recorded.length === 1 && recorded[0] === exp.state) return { ...base, status: "ok", expected: exp.state };
+    if (mode === "off") return { ...base, status: "off", expected: exp.state };
+
+    const now = opts.now ?? Date.now;
+    const graceMs = opts.graceMs ?? 0;
+    const times = [changes.at(-1)?.at, item.updatedAt, comments.at(-1)?.at].filter((t): t is string => !!t).map((t) => Date.parse(t));
+    const age = times.length ? now() - Math.max(...times) : Infinity;
+    if (age < graceMs) {
+      if (!opts.wait) return { ...base, status: "pending", expected: exp.state };
+      await opts.wait(graceMs - age);
+      return this.gateCheck(ref, { ...opts, graceMs: 0, wait: undefined });
+    }
+
+    const changedBy = recorded.length ? ([...changes].reverse().find((e) => recorded.includes(e.to))?.actor ?? null) : null;
+    const message = this.gateCheckMessage(item, recorded, exp, changedBy, mode);
+    const found = { ...base, expected: exp.state, changedBy: changedBy?.login ?? null, message };
+    if (mode === "report") {
+      const marker = reportMarker(recorded, exp.state);
+      const since = changes.at(-1)?.at ?? "";
+      if (comments.some((c) => c.at >= since && c.body.includes(marker))) return { ...found, status: "already-reported" };
+      await this.tracker.comment(ref, `**SDLC** gate check: ${message}\n\n${marker}`);
+      return { ...found, status: "reported" };
+    }
+    await this.tracker.setState(ref, exp.state);
+    await this.tracker.comment(ref, `**SDLC** \`${GATE_CHECK}\`: \`${recorded.join("+") || "none"}\` → \`${exp.state}\` by automation\n\n${message}`);
+    return { ...found, status: "reverted" };
+  }
+
+  /** Gate check every work item that has a state (a sweep for missed events). Nothing waits. */
+  async gateCheckAll(opts: Omit<GateCheckOptions, "wait"> = {}): Promise<GateCheckResult[]> {
+    const seen = new Set<string>();
+    const out: GateCheckResult[] = [];
+    for (const item of await this.tracker.query({ states: [...STATES] })) {
+      if (seen.has(item.ref.id)) continue;
+      seen.add(item.ref.id);
+      out.push(await this.gateCheck(item.ref, opts));
+    }
+    return out;
+  }
+
+  private gateCheckMessage(item: WorkItem, recorded: State[], exp: Expectation, changedBy: Person | null, mode: GateCheckMode): string {
+    const list = (states: readonly string[]) => states.map((s) => `\`${s}\``).join(", ");
+    const what =
+      recorded.length === 0
+        ? "its state was removed"
+        : recorded.length > 1
+          ? `it is recorded in several states at once (${list(recorded)})`
+          : `it was moved to \`${recorded[0]}\``;
+    const by = changedBy ? ` by @${changedBy.login}` : "";
+    const basis = exp.basis
+      ? `The last recorded transition is \`${exp.basis.transition}\`${exp.basis.by ? ` by @${exp.basis.by.login}` : ""} on ${exp.basis.at.slice(0, 10)}, into \`${exp.state}\`.`
+      : `No transition is recorded since it was created in \`${exp.state}\`.`;
+    const outcome =
+      mode === "revert"
+        ? `Its state is back to \`${exp.state}\`.`
+        : `This repository reports such changes rather than undoing them (\`policy.gateCheck: report\`): set its state back to \`${exp.state}\`, then move it with a transition.`;
+    const open = this.gates
+      .candidates({ state: exp.state, type: item.type })
+      .filter((r) => !r.system)
+      .map((r) => r.name);
+    const how = open.length
+      ? `To move it on, use the SDLC skills, or \`kw transition ${item.ref.display} <transition>\` (from \`${exp.state}\`: ${list(open)}).`
+      : "";
+    return [`${item.ref.display}: ${what}${by} without the SDLC tools, so its gates did not run. ${basis}`, outcome, how].filter(Boolean).join("\n\n");
   }
 
   // ------------------------------------------------------------------ backlog

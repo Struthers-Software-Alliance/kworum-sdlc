@@ -30,7 +30,7 @@ export function renderConfig(a: SetupAnswers): string {
       branchPattern: "feature/issue-{id}-{slug}",
     },
     roles,
-    policy: { selfApproval },
+    policy: { selfApproval, gateCheck: POLICY_PRESETS[a.policy].gateCheck },
     environments: Object.fromEntries(Object.entries(a.environments).filter(([, v]) => v)),
     stack: Object.fromEntries(Object.entries(a.stack).filter(([, v]) => (Array.isArray(v) ? v.length : v))),
     context: contextWithInputs(a),
@@ -226,9 +226,10 @@ export const KWORUM_ACTION = "Struthers-Software-Alliance/kworum-sdlc@main";
 
 /** The GitHub workflow that runs the action: merge sync, and the roadmap export if configured. */
 export function renderWorkflow(): string {
-  return `# Kworum SDLC: moves work items on when their pull requests merge (review → testing), and
-# keeps the roadmap file's progress up to date (exports.roadmap in .kworum/config.yml),
-# proposed in a pull request. Nothing is pushed to the default branch.
+  return `# Kworum SDLC: moves work items on when their pull requests merge (review → testing), checks
+# that every state change went through the SDLC gates (policy.gateCheck), and keeps the roadmap
+# file's progress up to date (exports.roadmap in .kworum/config.yml), proposed in a pull request.
+# Nothing is pushed to the default branch.
 name: Kworum SDLC
 
 on:

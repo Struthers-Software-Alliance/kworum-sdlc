@@ -37,6 +37,6 @@ is atomic and labels people added by hand are kept.
 
 ## Consequences
 
-- Anyone with triage rights can edit labels by hand and bypass the core. The Phase 4 `gate-check` workflow detects illegal changes (it replays the label events through `gates.yml`) and reverts or flags them.
+- Anyone with triage rights can edit labels by hand and bypass the core. The gate check catches such changes and reports or reverts them. It compares the labels with the audit trail rather than replaying label events ([ADR-007](ADR-007-gate-check.md)).
 - Two state labels at once is possible after a manual edit. Providers report it as a problem and read the first; the `gate-check` workflow repairs it.
 - Body edits by people are fine as long as section headings are kept. Unknown sections are preserved.

@@ -61,6 +61,7 @@ roles:                           # GitHub teams ("@org/team") or lists of logins
   tester:        [some-login]
 policy:
   selfApproval: { accept: warn } # block | warn | off, per transition
+  gateCheck: report              # report | revert | off: a state changed without the SDLC tools
 ```
 
 ## Use it
@@ -97,7 +98,8 @@ kw test-runs 42                        # the test runs recorded on an item, agai
 kw bootstrap                           # (re)create the SDLC labels
 ```
 
-In CI: `kw sync` moves items on when their pull requests merge, and
+In CI: `kw sync` moves items on when their pull requests merge, `kw gate-check` reports or
+restores a state changed without the SDLC tools ([ADR-007](docs/decisions/ADR-007-gate-check.md)), and
 `kw export roadmap` keeps a roadmap file's progress up to date (see
 [ADR-004](docs/decisions/ADR-004-daily-loop-automation.md)). On GitHub, `kw init` and
 `kw adopt` add `.github/workflows/kworum.yml`, which runs both through this repository's

@@ -17,6 +17,8 @@ export interface LabelMeta {
   flags: Flag[];
   /** Problems such as two state labels at once (the gate-check workflow reports these). */
   problems: string[];
+  /** Every state label, when there is not exactly one (none, or several after a hand edit). */
+  recordedStates?: State[];
 }
 
 const pick = <T extends string>(labels: string[], prefix: string, allowed: readonly T[]): T[] =>
@@ -39,6 +41,7 @@ export function labelsToMeta(labels: string[]): LabelMeta {
     priority: priorities[0] ?? "normal",
     flags: labels.filter((l): l is Flag => (FLAGS as readonly string[]).includes(l)),
     problems,
+    ...(states.length === 1 ? {} : { recordedStates: states }),
   };
 }
 
@@ -137,6 +140,7 @@ export function issueToWorkItem(issue: GhIssue, ref: WorkItemRef, refs: RefCodec
     url: issue.html_url,
     createdAt: issue.created_at,
     updatedAt: issue.updated_at,
+    ...(meta.recordedStates ? { recordedStates: meta.recordedStates } : {}),
   };
 }
 

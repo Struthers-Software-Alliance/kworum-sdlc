@@ -1,5 +1,5 @@
 name: Kworum SDLC
-description: Move work items on when their pull requests merge, and keep the roadmap file's progress up to date, proposed in a pull request.
+description: Move work items on when their pull requests merge, check that every state change went through the SDLC gates, and keep the roadmap file's progress up to date, proposed in a pull request.
 author: Kworum SDLC maintainers
 
 inputs:
@@ -8,6 +8,9 @@ inputs:
     default: ${{ github.token }}
   sync:
     description: Apply what merged pull requests trigger (review → testing). On a merged pull_request event only that pull request; otherwise a sweep of every item waiting on a merge.
+    default: "true"
+  gate-check:
+    description: Check that each work item is in the state its audit trail gives, and report or restore a state changed without the SDLC tools (policy.gateCheck in .kworum/config.yml). On a label change, that issue; on a schedule or a manual run, every item.
     default: "true"
   roadmap:
     description: Bring the roadmap file (exports.roadmap in .kworum/config.yml) up to date and propose the change in a pull request. Does nothing if no roadmap export is configured.
@@ -30,6 +33,14 @@ runs:
         GITHUB_TOKEN: ${{ inputs.token }}
         PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.number || '' }}
       run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" sync ${PR:+--pr "$PR"}
+
+    - name: Gate check
+      if: inputs.gate-check == 'true' && ((github.event_name == 'issues' && (github.event.action == 'labeled' || github.event.action == 'unlabeled')) || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        ISSUE: ${{ github.event_name == 'issues' && github.event.issue.number || '' }}
+      run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" gate-check ${ISSUE:+"$ISSUE"}
 
     - name: Propose roadmap progress
       if: inputs.roadmap == 'true'

@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { SdlcError, STATES, runShortfalls, tally, type State, type WorkItem } from "@kworum-sdlc/core";
+import { GATE_CHECK_MODES, SdlcError, STATES, runShortfalls, tally, type GateCheckMode, type State, type WorkItem } from "@kworum-sdlc/core";
 import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook } from "@kworum-sdlc/runtime";
 
 const USAGE = `kw <command> [options]
@@ -43,6 +43,10 @@ Automation (CI and hooks)
                                        update the roadmap file (exports.roadmap in the config);
                                        --check: exit 1 if it is out of date, change nothing;
                                        --if-configured: do nothing (exit 0) if none is configured
+  gate-check [<ref>] [--mode report|revert] [--grace <seconds>]
+                                       is each item in the state its audit trail gives? Reports or
+                                       restores a state changed without the SDLC tools
+                                       (policy.gateCheck); without <ref>, every item
   hook pre-tool-use                    Claude Code hook: the gate guard, reading the event on stdin
 
 Other
@@ -73,6 +77,8 @@ async function main(argv: string[]): Promise<number> {
       pr: { type: "string" },
       check: { type: "boolean", default: false },
       "if-configured": { type: "boolean", default: false },
+      mode: { type: "string" },
+      grace: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -229,6 +235,22 @@ async function main(argv: string[]): Promise<number> {
       const lines = results.map((r) => `${r.ref.display} (${r.pullRequest.display}): ${r.action}${r.transition ? ` ${r.transition}` : ""}${r.state ? ` → ${r.state}` : ""}${r.owner !== undefined ? `, owner ${r.owner ?? "unassigned"}` : ""}${r.reason ? `: ${r.reason}` : ""}`);
       out(lines.join("\n") || "Nothing to sync.", results);
       return results.some((r) => r.action === "refused") ? 1 : 0;
+    }
+    case "gate-check": {
+      const mode = values.mode;
+      if (mode !== undefined && !(GATE_CHECK_MODES as readonly string[]).includes(mode)) {
+        throw new UsageError(`--mode is one of: ${GATE_CHECK_MODES.join(", ")}`);
+      }
+      const graceMs = values.grace !== undefined ? Number(values.grace) * 1000 : 60_000;
+      if (!Number.isFinite(graceMs) || graceMs < 0) throw new UsageError("--grace is a number of seconds.");
+      const opts = { ...(mode ? { mode: mode as GateCheckMode } : {}), graceMs };
+      const results = args[0]
+        ? [await service.gateCheck(args[0], { ...opts, wait: (ms) => new Promise<void>((r) => setTimeout(r, ms)) })]
+        : await service.gateCheckAll(opts);
+      const shown = results.filter((r) => r.status !== "ok" && r.status !== "untracked");
+      const lines = shown.map((r) => `${r.ref.display}: ${r.status} (recorded ${r.recorded.join("+") || "none"}, audit trail ${r.expected})`);
+      out(lines.join("\n") || `${results.length} item(s) checked: each is in the state its audit trail gives.`, results);
+      return 0;
     }
     case "export": {
       if (args[0] !== "roadmap") throw new UsageError("Usage: kw export roadmap [--check] [--if-configured]");
