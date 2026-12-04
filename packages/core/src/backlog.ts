@@ -57,8 +57,11 @@ export interface BacklogPlan {
 const FIELD = /^([A-Za-z][A-Za-z ]*?):\s*(.*)$/;
 const KNOWN_FIELDS = new Set(["type", "priority", "blocked by", "references", "work item"]);
 const ITEM_HEADING = /^##\s+([A-Za-z][A-Za-z0-9-]*)\s*:\s*(.+?)\s*$/;
-/** A `## Questions…` / `## Open questions…` section holds notes for people, not items. */
-const QUESTIONS_HEADING = /^##\s+(open\s+)?questions\b/i;
+/**
+ * Sections for people, not items: `## Questions…` / `## Open questions…`, and the framing a
+ * foundation plan carries (`## Summary`, `## Dependencies`, `## Out of scope`, `## Notes`).
+ */
+const QUESTIONS_HEADING = /^##\s+((open\s+)?questions|summary|dependencies|out of scope|notes)\b/i;
 
 const splitList = (v: string) =>
   v

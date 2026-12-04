@@ -136,7 +136,7 @@ describe("kw MCP server", () => {
     const { call } = await connect();
     const r = await call("kw_lint_document", { type: "foundation-plan", markdown: "## Summary\n\nx\n" });
     expect(r.data.ok).toBe(false);
-    expect(r.data.errors).toHaveLength(3);
+    expect(r.data.errors).toEqual(['Missing section "## Out of Scope".']);
   });
 it("reviews acceptance criteria mechanically", async () => {
     const { call } = await connect();

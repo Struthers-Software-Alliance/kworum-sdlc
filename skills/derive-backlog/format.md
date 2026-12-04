@@ -56,7 +56,9 @@ References: docs/sdlc/evaluations-and-reminders/initiative-summary.md#capabiliti
 - **`### Definition of Done`:** a checklist (`- [ ] …`). Required for tasks.
 - **`### Notes`:** optional free text, copied to the work item.
 - **`## Questions for the product owner`** (or `## Open questions`) after the last item holds
-  plain text for people. It is not an item and is ignored by creation.
+  plain text for people. It is not an item and is ignored by creation. So are `## Summary`,
+  `## Dependencies`, `## Out of scope` and `## Notes` (a foundation plan's framing). Keep
+  `Initiative:` above them, right under the title.
 - Any other `##` heading without `<id>:` is reported as an error, so a mistyped item heading is
   never silently dropped.
 

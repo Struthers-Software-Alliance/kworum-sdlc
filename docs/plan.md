@@ -271,7 +271,9 @@ tests** → Simon UATs.
 - **`propose-architecture`** reads the architecture standards; a greenfield proposal starts from their stack and per-concern defaults, and the standards' template replaces the skill's when there is one.
 - **`request-infrastructure`**: the engineer maps the approved architecture's needs to the DevOps catalog, asks for the numbers (load, retention, RPO and RTO, timeline, budget) and marks unknowns TBD, checks Terraform and provider versions live, and opens the request for the `devops` role's review. The infrastructure-request schema gains a Cost section.
 
-**Remaining:** `derive-/create-foundation-tasks`; the greenfield sample app.
+- **Foundation tasks:** `derive-foundation-tasks` (engineer, once the architecture is approved) plans the tasks every feature stands on, from the proposal's decisions and the agreed infrastructure request, in the backlog plan format (`## T1: …`, Definitions of Done, `Blocked by`, the dependency-analyzer's waves) as `foundation-plan.md`, and opens it for the architect's and DevOps' review. `create-backlog` creates them (one create skill for both plans); the parser now reads a plan's `## Summary`, `## Dependencies`, `## Out of scope` and `## Notes` as text for people, and the `foundation-plan` schema requires Summary and Out of Scope around the tasks.
+
+**Remaining:** the greenfield sample app, to validate the track end to end.
 
 ### Phase 6: Productization, quality and scale (≈3 weeks, then ongoing)
 - **Packaging:**

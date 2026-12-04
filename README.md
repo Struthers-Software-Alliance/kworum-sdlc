@@ -75,7 +75,8 @@ In Claude Code, from the repository:
 | `/kw:propose-architecture` | architect, engineer | Architecture proposal (an addendum in existing code) from the organization's architecture standards, versions checked live; the architect approves |
 | `/kw:request-infrastructure` | engineer, architect | Infrastructure request from the DevOps catalog, unknowns as TBD, Terraform versions checked live; DevOps reviews |
 | `/kw:derive-backlog` | product owner | Backlog plan file of features with Given/When/Then criteria, checked by the `quality-validator` |
-| `/kw:create-backlog` | product owner | Creates the reviewed plan's items under the initiative (dry run first) |
+| `/kw:derive-foundation-tasks` | engineer | Foundation plan of tasks (scaffold, CI, test harness, data, auth, observability, infrastructure, deploy) from the approved architecture |
+| `/kw:create-backlog` | product owner, engineer | Creates a reviewed backlog or foundation plan's items under the initiative (dry run first) |
 | `/kw:create-work-item` | anyone with a role | One feature, bug, defect or task, well formed |
 | `/kw:review-queue` | engineer | Ready work, most urgent first: accept or reject each item |
 | `/kw:review-queue --po` | product owner | Items to refine, rejected ones first: answer, revise and mark ready |
