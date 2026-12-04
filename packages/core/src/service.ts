@@ -18,7 +18,18 @@ import {
   type PullRequestValidation,
 } from "./pullrequests.js";
 import { computeDashboard, type Dashboard, type DashboardInput } from "./metrics.js";
-import { GATE_CHECK, expectedState, parseAudits, recordedStates, reportMarker, type Expectation, type GateCheckMode } from "./integrity.js";
+import {
+  GATE_CHECK,
+  expectedFlags,
+  expectedState,
+  flagFindings,
+  parseAudits,
+  recordedStates,
+  reportMarker,
+  type Expectation,
+  type FlagFindings,
+  type GateCheckMode,
+} from "./integrity.js";
 import { GateEngine, lastActorInto, type Actor, type Evaluation } from "./gates.js";
 import type { RepoProvider, TrackerProvider } from "./providers.js";
 import { exportRoadmap, type RoadmapOptions, type RoadmapResult } from "./roadmap.js";
@@ -171,7 +182,9 @@ export interface GateCheckResult {
   recorded: State[];
   /** The state the audit trail gives (null when untracked). */
   expected: State | null;
-  /** Who set the recorded state, when known. */
+  /** Flags changed without the tools in a way that gets round a gate, when there are any. */
+  flags?: FlagFindings;
+  /** Who made the change, when known. */
   changedBy?: string | null;
   message?: string;
 }
@@ -682,31 +695,42 @@ export class SdlcService {
 
     const comments = await this.tracker.comments(ref);
     const exp = expectedState(item, parseAudits(comments), this.gates.config);
-    if (recorded.length === 1 && recorded[0] === exp.state) return { ...base, status: "ok", expected: exp.state };
-    if (mode === "off") return { ...base, status: "off", expected: exp.state };
+    const flags = flagFindings(item, expectedFlags(item, comments, this.gates.config), this.gates.config);
+    const stateOk = recorded.length === 1 && recorded[0] === exp.state;
+    const flagsOk = !flags.missing.length && !flags.unexpected.length;
+    if (stateOk && flagsOk) return { ...base, status: "ok", expected: exp.state };
+    const differs = { ...base, expected: exp.state, ...(flagsOk ? {} : { flags }) };
+    if (mode === "off") return { ...differs, status: "off" };
 
     const now = opts.now ?? Date.now;
     const graceMs = opts.graceMs ?? 0;
-    const times = [changes.at(-1)?.at, item.updatedAt, comments.at(-1)?.at].filter((t): t is string => !!t).map((t) => Date.parse(t));
+    const times = [history.at(-1)?.at, item.updatedAt, comments.at(-1)?.at].filter((t): t is string => !!t).map((t) => Date.parse(t));
     const age = times.length ? now() - Math.max(...times) : Infinity;
     if (age < graceMs) {
-      if (!opts.wait) return { ...base, status: "pending", expected: exp.state };
+      if (!opts.wait) return { ...differs, status: "pending" };
       await opts.wait(graceMs - age);
       return this.gateCheck(ref, { ...opts, graceMs: 0, wait: undefined });
     }
 
-    const changedBy = recorded.length ? ([...changes].reverse().find((e) => recorded.includes(e.to))?.actor ?? null) : null;
-    const message = this.gateCheckMessage(item, recorded, exp, changedBy, mode);
-    const found = { ...base, expected: exp.state, changedBy: changedBy?.login ?? null, message };
+    const lastChange = (match: (e: SdlcEvent) => boolean) => [...history].reverse().find(match)?.actor ?? null;
+    const changedBy = !stateOk
+      ? recorded.length
+        ? lastChange((e) => e.kind === "state-changed" && recorded.includes(e.to))
+        : null
+      : lastChange((e) => e.kind === "flag-changed" && [...flags.missing, ...flags.unexpected].includes(e.flag));
+    const message = this.gateCheckMessage(item, { recorded, stateOk, flags }, exp, changedBy, mode);
+    const found = { ...differs, changedBy: changedBy?.login ?? null, message };
     if (mode === "report") {
-      const marker = reportMarker(recorded, exp.state);
-      const since = changes.at(-1)?.at ?? "";
+      const marker = reportMarker(recorded, exp.state, flags);
+      const since = [...history].reverse().find((e) => e.kind === "state-changed" || e.kind === "flag-changed")?.at ?? "";
       if (comments.some((c) => c.at >= since && c.body.includes(marker))) return { ...found, status: "already-reported" };
       await this.tracker.comment(ref, `**SDLC** gate check: ${message}\n\n${marker}`);
       return { ...found, status: "reported" };
     }
-    await this.tracker.setState(ref, exp.state);
-    await this.tracker.comment(ref, `**SDLC** \`${GATE_CHECK}\`: \`${recorded.join("+") || "none"}\` → \`${exp.state}\` by automation\n\n${message}`);
+    if (!stateOk) await this.tracker.setState(ref, exp.state);
+    if (!flagsOk) await this.tracker.setFlags(ref, flags.missing, flags.unexpected);
+    const move = stateOk ? `\`${exp.state}\`` : `\`${recorded.join("+") || "none"}\` → \`${exp.state}\``;
+    await this.tracker.comment(ref, `**SDLC** \`${GATE_CHECK}\`: ${move} by automation\n\n${message}`);
     return { ...found, status: "reverted" };
   }
 
@@ -722,22 +746,41 @@ export class SdlcService {
     return out;
   }
 
-  private gateCheckMessage(item: WorkItem, recorded: State[], exp: Expectation, changedBy: Person | null, mode: GateCheckMode): string {
+  private gateCheckMessage(
+    item: WorkItem,
+    found: { recorded: State[]; stateOk: boolean; flags: FlagFindings },
+    exp: Expectation,
+    changedBy: Person | null,
+    mode: GateCheckMode,
+  ): string {
+    const { recorded, stateOk, flags } = found;
     const list = (states: readonly string[]) => states.map((s) => `\`${s}\``).join(", ");
-    const what =
-      recorded.length === 0
-        ? "its state was removed"
-        : recorded.length > 1
-          ? `it is recorded in several states at once (${list(recorded)})`
-          : `it was moved to \`${recorded[0]}\``;
+    const changes: string[] = [];
+    if (!stateOk) {
+      changes.push(
+        recorded.length === 0
+          ? "its state was removed"
+          : recorded.length > 1
+            ? `it is recorded in several states at once (${list(recorded)})`
+            : `it was moved to \`${recorded[0]}\``,
+      );
+    }
+    if (flags.missing.length) changes.push(`${list(flags.missing)} was taken off`);
+    if (flags.unexpected.length) changes.push(`${list(flags.unexpected)} was put on`);
+    const what = changes.join(", and ");
     const by = changedBy ? ` by @${changedBy.login}` : "";
     const basis = exp.basis
       ? `The last recorded transition is \`${exp.basis.transition}\`${exp.basis.by ? ` by @${exp.basis.by.login}` : ""} on ${exp.basis.at.slice(0, 10)}, into \`${exp.state}\`.`
       : `No transition is recorded since it was created in \`${exp.state}\`.`;
+    const fixes = [
+      ...(stateOk ? [] : [`its state back to \`${exp.state}\``]),
+      ...(flags.missing.length ? [`${list(flags.missing)} back on`] : []),
+      ...(flags.unexpected.length ? [`${list(flags.unexpected)} off`] : []),
+    ].join(", ");
     const outcome =
       mode === "revert"
-        ? `Its state is back to \`${exp.state}\`.`
-        : `This repository reports such changes rather than undoing them (\`policy.gateCheck: report\`): set its state back to \`${exp.state}\`, then move it with a transition.`;
+        ? `Restored: ${fixes}.`
+        : `This repository reports such changes rather than undoing them (\`policy.gateCheck: report\`): put ${fixes}, then move it with a transition.`;
     const open = this.gates
       .candidates({ state: exp.state, type: item.type })
       .filter((r) => !r.system)

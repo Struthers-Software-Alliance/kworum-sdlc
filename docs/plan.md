@@ -249,7 +249,9 @@ tests** → Simon UATs.
 - **pr-validate** ([ADR-008](decisions/ADR-008-pr-validate.md)): `kw pr-validate <n>` and a `pr-validate` job in the generated workflow. A pull request closes accepted work (in `development` or `review`) and carries each item's complete validation report, or names an initiative for a stage document, and is approved by someone other than its author. Exempt branches (`kworum/*`, bots, `policy.prValidate.exempt`) are not checked. Teams enforce it as a required check.
 - **Dashboard** (on demand, decided 2026-12-03): `kw dashboard [--days n]`, `kw_dashboard` and `/kw:dashboard`. Work in progress by state and owner; blocked and waiting items; the items longest in their stage; time in each stage and cycle time (accepted → released or UAT passed), as median and 85th percentile; test pass rate and first-time pass; and the escape rate (defects found in UAT plus bugs, over those plus defects found in testing). Commitment reliability waits for work items to carry a committed date.
 
-**Remaining:** the deployment triggers; checking flags (`uat-passed` first) as well as states; a committed date on work items, for commitment reliability; and regenerating the pilot's workflow (`kw adopt --force`) to turn `pr-validate` on there.
+- **Gate check on flags** ([ADR-007](decisions/ADR-007-gate-check.md) §5): a hold (`blocked`, `needs-clarification`) taken off by hand, or a pass (`uat-passed`) put on by hand, is reported or put back, like a state.
+
+**Remaining:** the deployment triggers; a committed date on work items, for commitment reliability; and regenerating the pilot's workflow (`kw adopt --force`) to turn `pr-validate` on there.
 
 ### Phase 5: Greenfield initiative planning (≈3 weeks)
 - Standards seeds:
