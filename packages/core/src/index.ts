@@ -15,3 +15,4 @@ export * from "./guard.js";
 export * from "./testing.js";
 export * from "./integrity.js";
 export * from "./pullrequests.js";
+export * from "./metrics.js";

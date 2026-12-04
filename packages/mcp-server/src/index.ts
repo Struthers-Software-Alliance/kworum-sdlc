@@ -17,6 +17,7 @@ import {
   STEP_RESULTS,
   WORK_ITEM_TYPES,
   branchName,
+  renderDashboard,
   reviewCriteria,
   type Criterion,
   type Role,
@@ -231,6 +232,22 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
         criteriaFindings: e.criteriaFindings,
       })),
     ),
+  );
+
+  server.registerTool(
+    "kw_dashboard",
+    {
+      title: "SDLC dashboard",
+      description:
+        "Flow and quality measures for the repository's work, over the last N days (default 30): open items by state and owner, " +
+        "what needs attention (blocked, needs clarification, longest in their stage), time in each stage, cycle time (accepted → done), " +
+        "test pass rate and first-time pass, and the escape rate (problems found in UAT or after release). Returns markdown to show, and the numbers.",
+      inputSchema: { days: z.number().int().positive().max(365).optional().describe("The period, in days (default 30).") },
+    },
+    run(async (rt, a: { days?: number }) => {
+      const dashboard = await rt.service.dashboard({ days: a.days });
+      return { markdown: renderDashboard(dashboard), dashboard };
+    }),
   );
 
   server.registerTool(
