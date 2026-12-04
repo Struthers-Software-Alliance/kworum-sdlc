@@ -46,6 +46,11 @@ export const TransitionRuleSchema = z.object({
   removeFlags: z.array(Flag).default([]),
   owner: OwnerRule.default("keep"),
   selfApproval: z.object({ against: State, policy: SelfApprovalPolicy }).optional(),
+  /**
+   * The work waiting for this transition is a queue (`kworum next`), described to people by this
+   * label, e.g. "Ready to accept".
+   */
+  queue: z.string().min(1).optional(),
 });
 export type TransitionRule = z.infer<typeof TransitionRuleSchema>;
 
@@ -54,6 +59,11 @@ export const CreationRuleSchema = z.object({
   roles: z.array(Role).min(1),
   requires: z.array(z.string()).default([]),
   owner: OwnerRule.default("none"),
+  /**
+   * An item of this type flags its parent (e.g. a defect blocks the feature it was found in) until
+   * every such child has reached `until` or a terminal state.
+   */
+  blocksParent: z.object({ flag: Flag, until: State }).optional(),
 });
 export type CreationRule = z.infer<typeof CreationRuleSchema>;
 

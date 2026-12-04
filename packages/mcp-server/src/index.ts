@@ -14,11 +14,13 @@ import {
   ROLES,
   SdlcError,
   STATES,
+  STEP_RESULTS,
   WORK_ITEM_TYPES,
   branchName,
   reviewCriteria,
   type Criterion,
   type Role,
+  type TestStepResult,
   type WorkItem,
   type WorkItemLink,
 } from "@kworum-sdlc/core";
@@ -61,6 +63,20 @@ const toDod = (input: z.infer<typeof DodInput> | undefined) =>
   input?.map((d) => (typeof d === "string" ? { text: d, done: false } : d));
 
 const RefArg = z.string().min(1).describe('A work item reference, e.g. "#42" or "42".');
+
+/** One line's worth of an item, for lists. */
+function brief(item: WorkItem) {
+  return {
+    ref: item.ref.display,
+    type: item.type,
+    title: item.title,
+    state: item.state,
+    flags: item.flags,
+    owner: item.owner?.login ?? null,
+    priority: item.priority,
+    url: item.url,
+  };
+}
 
 /** Compact view of an item for agents. */
 function present(item: WorkItem, gate?: string) {
@@ -218,6 +234,75 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
+    "kworum_next",
+    {
+      title: "What next",
+      description:
+        "What the current user can do now, by role: each queue their roles act on (the gate rules' queues, e.g. 'Ready to accept', 'Ready to test', 'Waiting for UAT', 'To refine and mark ready'), " +
+        "with the items they own or nobody owns, most urgent first; then their other unfinished items with the transitions they could perform (and why not, when not).",
+      inputSchema: { limit: z.number().int().positive().max(100).optional().describe("Items per queue.") },
+    },
+    run(async (rt, a: { limit?: number }) => {
+      const v = await rt.service.next({ limit: a.limit });
+      return {
+        person: v.person.login,
+        roles: v.roles,
+        queues: v.queues.map((q) => ({
+          label: q.label,
+          transition: q.transition,
+          items: q.entries.map((e) => ({ ...brief(e.item), allowed: e.evaluation.allowed, reasons: e.evaluation.reasons })),
+        })),
+        mine: v.mine.map((m) => ({
+          ...brief(m.item),
+          canDo: m.next.filter((e) => e.allowed).map((e) => e.transition),
+          blocked: m.next.filter((e) => !e.allowed).map((e) => ({ transition: e.transition, reasons: e.reasons })),
+        })),
+      };
+    }),
+  );
+
+  server.registerTool(
+    "kworum_record_test_run",
+    {
+      title: "Record a test run",
+      description:
+        "Record a tester's results for a work item's manual test script (the Manual Test Script in its merged validation report), as a comment on the item. " +
+        "test-pass needs the last run since the item entered testing to pass every step. The item must be in testing or uat. " +
+        "Returns the script's steps and what is still missing or failing.",
+      inputSchema: {
+        ref: RefArg,
+        environment: z.string().min(1).describe('Where it was tested: "local (docker compose)", "staging", a URL.'),
+        version: z.string().optional().describe("What was tested: a commit, build or version."),
+        steps: z
+          .array(
+            z.object({
+              step: z.number().int().positive().describe("The step's number in the Manual Test Script."),
+              result: z.enum(STEP_RESULTS),
+              observed: z.string().min(1).describe("What actually happened."),
+              evidence: z.array(z.string().min(1)).optional().describe("Links or paths: screenshots, recordings, logs."),
+            }),
+          )
+          .min(1),
+        notes: z.string().optional(),
+      },
+    },
+    run(async (rt, a: { ref: string; environment: string; version?: string; steps: TestStepResult[]; notes?: string }) => {
+      const { ref, ...run } = a;
+      return rt.service.recordTestRun(ref, run);
+    }),
+  );
+
+  server.registerTool(
+    "kworum_test_runs",
+    {
+      title: "Test runs",
+      description: "The test runs recorded on a work item, oldest first, and its manual test script's step numbers (null when the validation report cannot be read).",
+      inputSchema: { ref: RefArg },
+    },
+    run(async (rt, a: { ref: string }) => rt.service.testRuns(a.ref)),
+  );
+
+  server.registerTool(
     "kworum_create_work_item",
     {
       title: "Create work item",
@@ -244,7 +329,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
       const links: WorkItemLink[] = [];
       if (a.parent) links.push({ kind: "parent", ref: rt.service.ref(a.parent) });
       for (const b of a.blockedBy ?? []) links.push({ kind: "blocked-by", ref: rt.service.ref(b) });
-      const { ref, warnings } = await rt.service.create({
+      const { ref, warnings, flaggedParent } = await rt.service.create({
         type: a.type,
         title: a.title,
         summary: a.summary,
@@ -256,7 +341,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
         notes: a.notes,
       });
       const item = await rt.service.tracker.get(ref);
-      return { created: present(item, rt.service.gates.gateOf(item.state)), warnings };
+      return { created: present(item, rt.service.gates.gateOf(item.state)), warnings, ...(flaggedParent ? { flaggedParent } : {}) };
     }),
   );
 
@@ -327,6 +412,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
         to: r.evaluation.to,
         owner: r.owner?.login ?? null,
         warnings: r.evaluation.warnings,
+        ...(r.unblocked ? { unblocked: r.unblocked } : {}),
         item: present(r.item, rt.service.gates.gateOf(r.item.state)),
       };
     }),

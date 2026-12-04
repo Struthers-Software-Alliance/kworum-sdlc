@@ -12,3 +12,4 @@ export * from "./backlog.js";
 export * from "./criteria.js";
 export * from "./roadmap.js";
 export * from "./guard.js";
+export * from "./testing.js";

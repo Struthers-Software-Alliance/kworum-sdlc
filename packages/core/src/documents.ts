@@ -18,12 +18,8 @@ const normalise = (s: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-export function lintDocument(markdown: string, type: string, schemas: DocumentSchemas): LintResult {
-  const schema = schemas[type];
-  if (!schema) {
-    return { type, ok: false, errors: [`Unknown document type "${type}". Known: ${Object.keys(schemas).join(", ")}`], openItems: [], sections: [] };
-  }
-
+/** A document's `##` sections, keyed by normalised heading ("3. Capabilities" → "capabilities"). */
+export function documentSections(markdown: string): Map<string, { heading: string; body: string }> {
   const bodies = new Map<string, { heading: string; body: string }>();
   let current: { heading: string; body: string } | null = null;
   let inFence = false;
@@ -37,6 +33,21 @@ export function lintDocument(markdown: string, type: string, schemas: DocumentSc
       current.body += line + "\n";
     }
   }
+  return bodies;
+}
+
+/** The body of the `## <heading>` section, or null. */
+export function sectionBody(markdown: string, heading: string): string | null {
+  return documentSections(markdown).get(normalise(heading))?.body ?? null;
+}
+
+export function lintDocument(markdown: string, type: string, schemas: DocumentSchemas): LintResult {
+  const schema = schemas[type];
+  if (!schema) {
+    return { type, ok: false, errors: [`Unknown document type "${type}". Known: ${Object.keys(schemas).join(", ")}`], openItems: [], sections: [] };
+  }
+
+  const bodies = documentSections(markdown);
 
   const errors: string[] = [];
   const openItems: string[] = [];

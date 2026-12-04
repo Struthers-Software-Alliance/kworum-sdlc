@@ -53,14 +53,38 @@ describe("kworum MCP server", () => {
       "kworum_history",
       "kworum_link",
       "kworum_lint_document",
+      "kworum_next",
       "kworum_open_pull_request",
       "kworum_query_work_items",
       "kworum_queue",
+      "kworum_record_test_run",
       "kworum_review_criteria",
+      "kworum_test_runs",
       "kworum_transition",
       "kworum_update_work_item",
       "kworum_whoami",
     ]);
+  });
+
+  it("says what to do next, and records test runs only in testing", async () => {
+    const { call } = await connect();
+    await call("kworum_create_work_item", {
+      type: "feature",
+      title: "CSV export",
+      summary: "Export results.",
+      acceptanceCriteria: ["Given results, when I export, then I get a CSV."],
+    });
+    await call("kworum_transition", { ref: "#1", transition: "mark-ready" });
+    const next = await call("kworum_next", {});
+    expect(next.data.queues.find((q: { transition: string }) => q.transition === "accept")).toMatchObject({
+      label: "Ready to accept",
+      items: [expect.objectContaining({ ref: "#1", allowed: true })],
+    });
+
+    const run = await call("kworum_record_test_run", { ref: "#1", environment: "local", steps: [{ step: 1, result: "pass", observed: "Downloaded." }] });
+    expect(run.isError).toBe(true);
+    expect(run.data.reasons[0]).toMatch(/in ready: test runs are recorded while an item is in testing or uat/);
+    expect((await call("kworum_test_runs", { ref: "#1" })).data).toEqual({ runs: [], scriptSteps: null });
   });
 
   it("creates, readies and inspects a work item", async () => {

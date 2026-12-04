@@ -21,6 +21,8 @@
 #                          has every section config/documents.yml requires. Merging is the review.
 #   parent-started         if the parent is an initiative, its architecture is approved
 #   children-done          every child item is released or cancelled
+#   test-run-passed        since the item last entered testing, a recorded test run passed every
+#                          step of the Manual Test Script in its merged validation report (ADR-006)
 #
 # trigger: the backend event that performs a system transition. `kworum sync` (run by CI on the
 #   event, or as a sweep) applies it to the work items the event concerns:
@@ -29,6 +31,12 @@
 # selfApproval: compare the actor with whoever last moved the item into `against`.
 #   policy block -> refuse; warn -> allow, record a warning in the audit comment.
 #   A repo's .kworum/config.yml can override the policy per transition.
+#
+# queue: the work waiting for a transition is a queue, listed by `kworum next` under this label
+#   for the people whose roles can perform it (items they own, or that nobody owns).
+#
+# blocksParent (creation): an item of this type flags its parent until every such child has
+#   reached `until` (or a terminal state), e.g. a defect blocks the feature it was found in.
 
 version: 1
 
@@ -48,7 +56,7 @@ creation:
   initiative: { initial: intake,      roles: [product-owner] }
   feature:    { initial: intake,      roles: [product-owner] }
   bug:        { initial: intake,      roles: [product-owner, engineer, tester] }
-  defect:     { initial: development, roles: [product-owner, tester, engineer], requires: [criteria-or-dod, has-parent], owner: actorOf:development@parent }
+  defect:     { initial: development, roles: [product-owner, tester, engineer], requires: [criteria-or-dod, has-parent], owner: actorOf:development@parent, blocksParent: { flag: blocked, until: testing } }
   task:       { initial: development, roles: [engineer], requires: [criteria-or-dod], owner: actor }
 
 transitions:
@@ -56,6 +64,7 @@ transitions:
   # intake (Initiative Summary) -> design (architecture) -> development (delivery) -> released
 
   - name: summary-complete
+    queue: Initiative Summaries to finish
     from: [intake]
     to: design
     roles: [product-owner]
@@ -74,6 +83,7 @@ transitions:
     owner: actorOf:design
 
   - name: approve-architecture
+    queue: Architecture proposals to approve
     from: [design]
     to: development
     roles: [architect]
@@ -82,6 +92,7 @@ transitions:
     owner: actorOf:design
 
   - name: complete
+    queue: Initiatives to close
     from: [development]
     to: released
     roles: [product-owner]
@@ -92,6 +103,7 @@ transitions:
   # ---------------------------------------------------------------- work items
 
   - name: mark-ready
+    queue: To refine and mark ready
     from: [intake]
     to: ready
     roles: [product-owner]
@@ -108,6 +120,7 @@ transitions:
     owner: role:designer
 
   - name: design-complete
+    queue: Designs to finish
     from: [design]
     to: ready
     roles: [designer, product-owner]
@@ -115,6 +128,7 @@ transitions:
     owner: none
 
   - name: accept
+    queue: Ready to accept
     from: [ready, design]
     to: development
     roles: [engineer]
@@ -165,15 +179,17 @@ transitions:
     owner: none
 
   - name: test-pass
+    queue: Ready to test
     from: [testing]
     to: uat
     roles: [tester]
     types: [feature, bug, defect]
-    requires: [not-blocked]
+    requires: [not-blocked, test-run-passed]
     owner: actorOf:ready
     selfApproval: { against: development, policy: warn }
 
   - name: uat-pass
+    queue: Waiting for UAT
     from: [uat]
     to: uat
     roles: [product-owner]

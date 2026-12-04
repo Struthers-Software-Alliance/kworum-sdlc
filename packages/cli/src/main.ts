@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { SdlcError, STATES, type State, type WorkItem } from "@kworum-sdlc/core";
+import { SdlcError, STATES, runShortfalls, tally, type State, type WorkItem } from "@kworum-sdlc/core";
 import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook } from "@kworum-sdlc/runtime";
 
 const USAGE = `kworum <command> [options]
@@ -23,8 +23,10 @@ Work with items
   get <ref>                            a work item, its gate and the transitions open to you
   list [--state s,..] [--type t,..] [--owner login|me|none]
   history <ref>                        state/owner/flag changes
+  next                                 what you can do now: your roles' queues, then your own items
   queue <transition> [--state s,..]    items waiting for a transition, most urgent first
                                        (accept: the engineers' queue of ready work)
+  test-runs <ref>                      the test runs recorded on an item, against its manual test script
   check <ref> <transition> [--comment text] [--system]
                                        would the transition be allowed? (exit 1 if not)
   transition <ref> <transition> [--comment text] [--system]
@@ -165,6 +167,41 @@ async function main(argv: string[]): Promise<number> {
           .join("\n"),
         h,
       );
+      return 0;
+    }
+    case "next": {
+      const v = await service.next();
+      const row = (i: { ref: { display: string }; priority: string; type: string; state: string; title: string }) =>
+        `${i.ref.display.padEnd(6)} ${i.priority.padEnd(8)} ${i.type.padEnd(8)} ${i.state.padEnd(12)} ${i.title}`;
+      const lines = [`${v.person.login} (${v.roles.join(", ") || "no SDLC roles"})`];
+      for (const q of v.queues) {
+        lines.push("", `${q.label} (${q.transition})`);
+        for (const e of q.entries) {
+          lines.push(`  ${e.evaluation.allowed ? "✓" : "✗"} ${row(e.item)}`, ...e.evaluation.reasons.map((r) => `        ${r}`));
+        }
+      }
+      if (v.mine.length) {
+        lines.push("", "Your other work");
+        for (const m of v.mine) {
+          const can = m.next.filter((e) => e.allowed).map((e) => e.transition);
+          lines.push(`  ${row(m.item)}`, `        ${can.length ? `can: ${can.join(", ")}` : "nothing you can move on yet"}`);
+        }
+      }
+      if (!v.queues.length && !v.mine.length) lines.push("", "Nothing waiting for you.");
+      out(lines.join("\n"), v);
+      return 0;
+    }
+    case "test-runs": {
+      need(1, "<ref>");
+      const { runs, scriptSteps } = await service.testRuns(args[0]!);
+      const lines = [scriptSteps ? `Manual test script: steps ${scriptSteps.join(", ") || "(none numbered)"}` : "Manual test script: the validation report cannot be read."];
+      for (const r of runs) {
+        const t = tally(r);
+        const short = scriptSteps ? runShortfalls(r, scriptSteps) : [];
+        lines.push(`${r.at}  ${r.by ? `@${r.by}` : "unknown"}  ${r.environment}${r.version ? ` @ ${r.version}` : ""}: ${t.pass} passed, ${t.fail} failed, ${t.blocked} blocked${short.length ? ` (${short.join("; ")})` : scriptSteps ? " (passes the script)" : ""}`);
+      }
+      if (!runs.length) lines.push("No test runs recorded.");
+      out(lines.join("\n"), { runs, scriptSteps });
       return 0;
     }
     case "queue": {
