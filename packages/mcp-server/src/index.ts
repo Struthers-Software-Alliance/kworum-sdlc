@@ -24,6 +24,7 @@ import {
   type TestStepResult,
   type WorkItem,
   type WorkItemLink,
+  STANDARDS_DOMAINS,
 } from "@kworum-sdlc/core";
 import { createBacklogFromFile, type Runtime } from "@kworum-sdlc/runtime";
 
@@ -232,6 +233,19 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
         criteriaFindings: e.criteriaFindings,
       })),
     ),
+  );
+
+  server.registerTool(
+    "kw_standards",
+    {
+      title: "Organization standards",
+      description:
+        "The organization's standards for a domain, which planning documents follow: architecture (read by propose-architecture) or devops (read by request-infrastructure). " +
+        "Returns where they come from and up to three markdown files: options (the approved choices and when to pick each; versions are looked up live, never taken from here), " +
+        "instructions (rules the document must follow and what the reviewer checks) and template (the document to fill in; when missing, use the skill's own).",
+      inputSchema: { domain: z.enum(STANDARDS_DOMAINS).describe("architecture or devops") },
+    },
+    run(async (rt, a: { domain: (typeof STANDARDS_DOMAINS)[number] }) => rt.standards(a.domain)),
   );
 
   server.registerTool(

@@ -164,6 +164,11 @@ export const RepoConfigSchema = z.object({
         .optional(),
     })
     .optional(),
+  /**
+   * Where the planning skills read the organization's standards (core/standards.ts): per domain,
+   * github:<owner>/<repo>[@<ref>] or a folder. Absent: the defaults that ship with Kworum.
+   */
+  standards: z.object({ architecture: z.string().optional(), devops: z.string().optional() }).default({}),
   /** Existing documents the skills read for context (paths relative to the repo root). */
   context: z
     .object({

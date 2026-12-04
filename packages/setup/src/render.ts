@@ -204,7 +204,7 @@ export function renderTeamReadme(a: SetupAnswers): string {
     "|---|---|",
     "| Product owner | `/kw:plan-initiative`, `/kw:derive-backlog`, `/kw:create-backlog`, `/kw:create-work-item`, `/kw:review-queue --po`, `/kw:uat` |",
     "| Architect | `/kw:propose-architecture` |",
-    "| Engineer | `/kw:review-queue`, `/kw:dev-work`, `/kw:dev-complete`, `/kw:create-task` |",
+    "| Engineer | `/kw:review-queue`, `/kw:dev-work`, `/kw:dev-complete`, `/kw:create-task`, `/kw:request-infrastructure` |",
     "| Tester | `/kw:test-queue`, `/kw:create-work-item` (bugs and defects) |",
     "| Anyone | `/kw:next` (what to do now), `/kw:status` (where an item stands) |",
     "",
@@ -229,7 +229,8 @@ export function renderInitiativeReadme(a: SetupAnswers): string {
     "",
     "1. `initiative-summary.md`: what and why (product owner, via `/kw:plan-initiative`)",
     "2. `architecture-proposal.md`: how (engineer, via `/kw:propose-architecture`; architect approves)",
-    "3. The backlog: work items under the initiative (`/kw:derive-backlog` writes `backlog-plan.md` here and opens it for review; `/kw:create-backlog` creates the items)",
+    "3. `infrastructure-request.md`: what infrastructure it needs, when it is new (engineer, via `/kw:request-infrastructure`; DevOps reviews)",
+    "4. The backlog: work items under the initiative (`/kw:derive-backlog` writes `backlog-plan.md` here and opens it for review; `/kw:create-backlog` creates the items)",
     "",
   ].join("\n");
 }

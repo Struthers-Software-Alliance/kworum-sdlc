@@ -36,11 +36,16 @@ yet, its pull request is still open: say so and stop.
 - **Brownfield:** the repository has code, or `.kworum/config.yml` lists architecture documents
   under `context:`. Write an **addendum**. State what exists by linking to it, then give **only
   new or changed decisions**. Never restate the existing architecture.
-- **Greenfield:** no code yet. Write a full proposal. Infrastructure belongs in a separate
-  infrastructure request, not here.
+- **Greenfield:** no code yet. Write a full proposal, starting from the organization's
+  architecture options (step 2). Infrastructure belongs in a separate infrastructure request
+  (`/kw:request-infrastructure`), not here.
 
 ## 2. Read what exists
 
+- the organization's architecture standards: `kw_standards` with `domain: "architecture"`.
+  `options` lists the approved stacks and choices; `instructions` are the rules the proposal
+  follows and what the architect checks; `template`, when there is one, replaces this skill's
+  template. Say where they came from (`source`). Never take a version from them;
 - the summary: Capabilities (C1…), Integrations, Business Constraints, Scope and Boundaries;
 - the architecture documents and decision records listed in `.kworum/config.yml`, plus any `docs/adr/`
   or `docs/decisions/`;
@@ -57,7 +62,9 @@ For each decision the capabilities force, such as data model changes, new compon
 integration style, background work, authorisation, migration and rollout:
 
 1. Give two or three real options, with their consequences in this codebase, and your
-   recommendation.
+   recommendation. In a greenfield proposal, first settle the stack, then take each concern from
+   the standards' options: recommend their default unless the summary gives a reason not to. A
+   choice outside the options is a decision of its own, with why the listed ones do not fit.
 2. Ask the user to choose, at most four decisions at a time.
 3. Record each decision with its rationale and the options rejected.
 
@@ -75,7 +82,8 @@ adding something new.
 
 ## 5. Write the proposal
 
-Write `docs/sdlc/<slug>/architecture-proposal.md` from [template.md](template.md).
+Write `docs/sdlc/<slug>/architecture-proposal.md` from the standards' `template` if they have one,
+otherwise from [template.md](template.md). Follow the standards' `instructions`.
 
 - All nine sections, as `##` headings. In an addendum, a section the initiative does not affect
   says `Unchanged: see <link>.`

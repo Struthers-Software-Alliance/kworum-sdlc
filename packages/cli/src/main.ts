@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { GATE_CHECK_MODES, SdlcError, STATES, renderDashboard, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type State, type WorkItem } from "@kworum-sdlc/core";
+import { GATE_CHECK_MODES, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type State, type WorkItem } from "@kworum-sdlc/core";
 import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook } from "@kworum-sdlc/runtime";
 
 const USAGE = `kw <command> [options]
@@ -28,6 +28,8 @@ Work with items
   next                                 what you can do now: your roles' queues, then your own items
   queue <transition> [--state s,..]    items waiting for a transition, most urgent first
                                        (accept: the engineers' queue of ready work)
+  standards <architecture|devops>      the organization's standards the planning documents follow
+                                       (standards.<domain> in the config, or the Kworum defaults)
   dashboard [--days n]                 flow and quality over the last n days (default 30): work in
                                        progress, what needs attention, stage times, cycle time,
                                        test pass rate, escape rate
@@ -272,6 +274,16 @@ async function main(argv: string[]): Promise<number> {
         return [head, ...(rows.length || !s.kind ? rows : ["  no item waiting on this deployment"])];
       });
       out(lines.join("\n") || "No successful deployment to the test or production environment.", syncs);
+      return 0;
+    }
+    case "standards": {
+      need(1, "<architecture|devops>");
+      const domain = args[0]!;
+      if (!(STANDARDS_DOMAINS as readonly string[]).includes(domain)) throw new UsageError(`The domain is one of: ${STANDARDS_DOMAINS.join(", ")}.`);
+      const st = await rt.standards(domain as (typeof STANDARDS_DOMAINS)[number]);
+      const parts = [`${st.domain} standards from ${st.source}${st.missing.length ? ` (no ${st.missing.join(", ")})` : ""}`];
+      for (const [name, text] of Object.entries(st.files)) parts.push("", `===== ${name}.md =====`, "", text.trimEnd());
+      out(parts.join("\n"), st);
       return 0;
     }
     case "dashboard": {
