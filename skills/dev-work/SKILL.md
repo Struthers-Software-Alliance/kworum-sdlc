@@ -111,7 +111,8 @@ For each implementation step:
 
 If the plan turns out wrong, change it, record why under `Decisions`, and tell the engineer. If a
 change alters what a criterion means or what the tester will check, update the manual test
-script and get the engineer's agreement.
+script and get the engineer's agreement. If the item has a committed date the work will now
+miss, say so, and offer to move it with `kw_commit` and the reason.
 
 ## 8. Report
 

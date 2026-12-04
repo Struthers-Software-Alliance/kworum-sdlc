@@ -97,6 +97,8 @@ kw backlog docs/sdlc/<initiative>/backlog-plan.md --dry-run
 kw next                                # what you can do now, by role: your queues, then your own work
 kw queue accept --state ready          # ready work, most urgent first, and what blocks each
 kw dashboard --days 30                 # flow and quality over the last 30 days
+kw transition 42 accept --committed 2026-12-20   # accept, committing to a done-by date
+kw commit 42 2026-12-27 --comment "…"  # move the date, saying why
 kw test-runs 42                        # the test runs recorded on an item, against its manual test script
 kw bootstrap                           # (re)create the SDLC labels
 ```

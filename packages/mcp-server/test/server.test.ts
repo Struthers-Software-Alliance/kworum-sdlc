@@ -46,6 +46,7 @@ describe("kw MCP server", () => {
       "kw_check_transition",
       "kw_comment",
       "kw_comments",
+      "kw_commit",
       "kw_create_backlog",
       "kw_create_work_item",
       "kw_dashboard",

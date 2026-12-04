@@ -11,11 +11,14 @@
  * - first-time pass: items whose first test run ever, recorded in the period, passed;
  * - escape rate: of the problems found in the period, the share that got past testing: defects
  *   found while their parent was in UAT, and bugs (found after release), over those plus the
- *   defects found while the parent was in testing.
+ *   defects found while the parent was in testing;
+ * - commitment reliability: of the items done in the period that had a committed date, the share
+ *   done by the end of the date first committed to since they were accepted (commitments.ts).
  */
 import type { SdlcEvent, State, WorkItem, WorkItemType } from "./types.js";
 import { STATES } from "./types.js";
 import { tally, type TestRun } from "./testing.js";
+import { currentCommitment, endOf, measuredCommitment, type Commitment } from "./commitments.js";
 
 const DAY = 86_400_000;
 /** States work moves through, in order (the terminal ones are counts, not stages). */
@@ -26,6 +29,8 @@ export interface DashboardInput {
   item: WorkItem;
   history: SdlcEvent[];
   testRuns: TestRun[];
+  /** The item's commitments, oldest first. */
+  commitments?: Commitment[];
 }
 
 export interface Spread {
@@ -47,11 +52,15 @@ export interface Dashboard {
     flagged: { ref: string; title: string; flag: string; days: number }[];
     /** Open items, longest in their current state first. */
     oldest: { ref: string; title: string; state: State; owner: string | null; days: number }[];
+    /** Open items past the date now committed to, latest first. */
+    overdue: { ref: string; title: string; owner: string | null; due: string; days: number }[];
   };
   stages: ({ state: State } & Spread)[];
   cycleTime: Spread;
   testing: { runs: number; passed: number; passRate: number | null; firstTime: { items: number; passed: number } };
   problems: { inTesting: number; inUat: number; elsewhere: number; bugs: number; escapeRate: number | null };
+  /** Items done in the period: with a committed date, done by it, whose date was moved, and without one. */
+  commitments: { committed: number; onTime: number; moved: number; uncommitted: number; reliability: number | null };
 }
 
 const at = (iso: string) => Date.parse(iso);
@@ -129,6 +138,13 @@ export function computeDashboard(entries: readonly DashboardInput[], opts: { now
     .sort((a, b) => b.days - a.days)
     .slice(0, 10);
 
+  const overdue: Dashboard["attention"]["overdue"] = [];
+  for (const e of open.filter((x) => DELIVERY.includes(x.item.type) && doneAt(x.history) === null)) {
+    const c = currentCommitment(e.commitments ?? []);
+    if (c && endOf(c.date) < now) overdue.push({ ref: ref(e), title: e.item.title, owner: e.item.owner?.login ?? null, due: c.date, days: days(now - endOf(c.date)) });
+  }
+  overdue.sort((a, b) => b.days - a.days);
+
   const stays = new Map<State, number[]>();
   for (const e of entries) {
     const cs = changes(e.history);
@@ -168,6 +184,22 @@ export function computeDashboard(entries: readonly DashboardInput[], opts: { now
     else if (where === "uat") problems.inUat++;
     else problems.elsewhere++;
   }
+  const commitments = { committed: 0, onTime: 0, moved: 0, uncommitted: 0, reliability: null as number | null };
+  for (const e of entries.filter((x) => DELIVERY.includes(x.item.type))) {
+    const done = doneAt(e.history);
+    if (done === null || !inPeriod(done)) continue;
+    const all = e.commitments ?? [];
+    const measured = measuredCommitment(all, e.history);
+    if (!measured) {
+      commitments.uncommitted++;
+      continue;
+    }
+    commitments.committed++;
+    if (done <= endOf(measured.date)) commitments.onTime++;
+    if (all.some((c) => at(c.at) > at(measured.at) && c.date !== measured.date)) commitments.moved++;
+  }
+  commitments.reliability = commitments.committed ? commitments.onTime / commitments.committed : null;
+
   const found = problems.inTesting + problems.inUat + problems.bugs;
   problems.escapeRate = found ? (problems.inUat + problems.bugs) / found : null;
 
@@ -177,11 +209,12 @@ export function computeDashboard(entries: readonly DashboardInput[], opts: { now
     days: opts.days,
     states,
     owners,
-    attention: { flagged, oldest },
+    attention: { flagged, oldest, overdue },
     stages,
     cycleTime: spread(cycles),
     testing,
     problems,
+    commitments,
   };
 }
 
@@ -189,6 +222,15 @@ const pct = (r: number | null) => (r === null ? "n/a" : `${Math.round(r * 100)}%
 /** Days, or hours under a day. */
 const d = (v: number | null) => (v === null ? "n/a" : v < 1 ? `${Math.round(v * 24)} h` : `${Math.round(v * 10) / 10} d`);
 const who = (p: string | null) => (p ? `@${p}` : "unassigned");
+
+function commitmentLine(c: Dashboard["commitments"]): string {
+  const without = c.uncommitted ? `${c.committed ? "; " : ""}${c.uncommitted} done without one` : "";
+  if (!c.committed) {
+    return `- Commitment reliability: n/a, no item done in the period had a committed date${c.uncommitted ? ` (${c.uncommitted} done without one)` : ""}. Engineers commit to one when they accept work.`;
+  }
+  const moved = c.moved ? `; ${c.moved} had the date moved` : "";
+  return `- Commitment reliability: ${pct(c.reliability)}, ${c.onTime} of ${c.committed} item(s) done by the date first committed to${moved}${without}.`;
+}
 
 /** The dashboard as markdown. */
 export function renderDashboard(db: Dashboard): string {
@@ -215,9 +257,11 @@ export function renderDashboard(db: Dashboard): string {
   out.push("", "### Needs attention", "");
   const flagged = db.attention.flagged.map((f) => `- ${f.ref} ${f.flag === "blocked" ? "blocked" : "needs clarification"} for ${d(f.days)}: ${f.title}`);
   const oldest = db.attention.oldest.slice(0, 5).map((o) => `- ${o.ref} in ${o.state} for ${d(o.days)} (${who(o.owner)}): ${o.title}`);
-  if (!flagged.length && !oldest.length) out.push("Nothing.");
+  const overdue = db.attention.overdue.map((o) => `- ${o.ref} past its committed date (${o.due}) by ${d(o.days)} (${who(o.owner)}): ${o.title}`);
+  if (!flagged.length && !oldest.length && !overdue.length) out.push("Nothing.");
   if (flagged.length) out.push(...flagged);
-  if (oldest.length) out.push(...(flagged.length ? [""] : []), "Longest in their current stage:", ...oldest);
+  if (overdue.length) out.push(...(flagged.length ? [""] : []), ...overdue);
+  if (oldest.length) out.push(...(flagged.length || overdue.length ? [""] : []), "Longest in their current stage:", ...oldest);
 
   out.push("", "### Flow", "");
   if (db.stages.length) {
@@ -239,7 +283,7 @@ export function renderDashboard(db: Dashboard): string {
     "",
     `- Test runs: ${t.runs}, ${t.passed} passed (${pct(t.passRate)}). First-time pass: ${t.firstTime.passed} of ${t.firstTime.items} item(s).`,
     `- Problems found: ${p.inTesting} in testing, ${p.inUat} in UAT, ${p.bugs} after release (bugs)${p.elsewhere ? `, ${p.elsewhere} other defect(s)` : ""}. Escape rate: ${pct(p.escapeRate)}.`,
-    "- Commitment reliability: not measured yet, because work items carry no committed date.",
+    commitmentLine(db.commitments),
   );
   return out.join("\n");
 }

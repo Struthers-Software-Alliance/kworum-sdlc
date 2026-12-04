@@ -72,10 +72,14 @@ Wait for the engineer's decision. Never accept or reject on your own.
 
 1. `kw_check_transition` with `accept`. If it is refused, relay the reasons verbatim and
    stop.
-2. `kw_transition` with `accept`. For accept with comments, the `comment` lists the gaps and
-   how the engineer will settle them. Relay any warning (for example, the engineer also marked it
-   ready).
-3. Offer to start now: `/dev-work <ref>`.
+2. Ask the engineer for a **done-by date** (optional): the day they expect it released, or
+   through UAT. Suggest one from the item's size and their other work in `development`; the
+   date is theirs to give. If they would rather not commit yet, accept without one: they can
+   commit later with `kw_commit`.
+3. `kw_transition` with `accept`, and `committedDate` (YYYY-MM-DD) if they gave one. For accept
+   with comments, the `comment` lists the gaps and how the engineer will settle them. Relay any
+   warning (for example, the engineer also marked it ready).
+4. Offer to start now: `/kw:dev-work <ref>`.
 
 **Reject:**
 
