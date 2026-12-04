@@ -33,6 +33,15 @@ describe("labels", () => {
     ]);
   });
 
+  it("records every state label when there is not exactly one, for the gate check", () => {
+    expect(labelsToMeta(["state:ready", "state:development"]).recordedStates).toEqual(["ready", "development"]);
+    expect(labelsToMeta(["bug"]).recordedStates).toEqual([]);
+    expect(labelsToMeta(["state:ready"])).not.toHaveProperty("recordedStates");
+    const item = issueToWorkItem({ number: 4, title: "t", labels: ["type:bug"] }, ref(4), refs);
+    expect(item.recordedStates).toEqual([]);
+    expect(issueToWorkItem({ number: 5, title: "t", labels: ["state:uat"] }, ref(5), refs)).not.toHaveProperty("recordedStates");
+  });
+
   it("ignores unknown values in a family", () => {
     expect(labelsToMeta(["state:bogus", "type:epic"])).toMatchObject({ state: "intake", type: "feature" });
   });

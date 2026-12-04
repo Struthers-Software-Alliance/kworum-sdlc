@@ -35,10 +35,11 @@ export interface SetupAnswers {
 }
 
 /** Transitions whose separation-of-duties policy the presets set. */
-export const POLICY_PRESETS: Record<PolicyPreset, { label: string; selfApproval: Record<string, "block" | "warn" | "off"> }> = {
-  solo: { label: "Solo: one person may do everything (no separation-of-duties checks)", selfApproval: { accept: "off", "test-pass": "off", "uat-pass": "off" } },
-  team: { label: "Small team: allowed, but recorded with a warning", selfApproval: {} },
-  strict: { label: "Strict: someone else must accept, test and approve", selfApproval: { accept: "block", "test-pass": "block", "uat-pass": "block" } },
+/** gateCheck: what CI does with a state changed without the SDLC tools (ADR-007). */
+export const POLICY_PRESETS: Record<PolicyPreset, { label: string; selfApproval: Record<string, "block" | "warn" | "off">; gateCheck: "report" | "revert" }> = {
+  solo: { label: "Solo: one person may do everything (no separation-of-duties checks)", selfApproval: { accept: "off", "test-pass": "off", "uat-pass": "off" }, gateCheck: "report" },
+  team: { label: "Small team: allowed, but recorded with a warning", selfApproval: {}, gateCheck: "report" },
+  strict: { label: "Strict: someone else must accept, test and approve", selfApproval: { accept: "block", "test-pass": "block", "uat-pass": "block" }, gateCheck: "revert" },
 };
 
 export const STACK_PRESETS = {

@@ -82,6 +82,12 @@ export interface WorkItem {
   url?: string;
   createdAt?: string;
   updatedAt?: string;
+  /**
+   * Every state the backend records, when that is not exactly one: none, or several after a hand
+   * edit. Absent normally. `state` is then the first of them (or intake), and the gate check
+   * repairs it.
+   */
+  recordedStates?: State[];
 }
 
 export interface WorkItemComment {

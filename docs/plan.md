@@ -244,6 +244,11 @@ tests** → Simon UATs.
 - Deployment events, once a team has the environments: a successful deployment to the test environment tells the tester where, and which version, to test (moved from Phase 3); a production deployment → `released`.
 - Dashboard: items by state and owner, time-in-stage, blocked items, cycle time, test pass rate, defect escape rate, **commitment reliability**.
 
+**Built so far (2026-12-03), [ADR-007](decisions/ADR-007-gate-check.md):**
+- **Gate check:** `kw gate-check` compares each item's state with its audit trail (the core's transition comments, replayed through `gates.yml`) and reports or restores a state changed without the SDLC tools, as `policy.gateCheck` says (`report` by default; `revert` in the strict preset). The action runs it on label changes and in the daily sweep. A transition also repairs an item recorded in no state or several.
+
+**Remaining:** `pr-validate`; the deployment triggers; the dashboard; and checking flags (`uat-passed` first) as well as states.
+
 ### Phase 5: Greenfield initiative planning (≈3 weeks)
 - Standards seeds:
   - **Architecture:** Next.js/Node + Postgres (primary) and ASP.NET Core (secondary).

@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { GATE_CHECK_MODES } from "./integrity.js";
 import { FLAGS, ROLES, STATES, WORK_ITEM_TYPES } from "./types.js";
 
 /**
@@ -125,8 +126,12 @@ export const RepoConfigSchema = z.object({
     .optional(),
   roles: z.partialRecord(Role, RoleRef).default({}),
   policy: z
-    .object({ selfApproval: z.record(z.string(), SelfApprovalPolicy).default({}) })
-    .default({ selfApproval: {} }),
+    .object({
+      selfApproval: z.record(z.string(), SelfApprovalPolicy).default({}),
+      /** What the gate check does with a state changed without the SDLC tools (ADR-007). */
+      gateCheck: z.enum(GATE_CHECK_MODES).default("report"),
+    })
+    .default({ selfApproval: {}, gateCheck: "report" }),
   environments: z
     .object({ test: z.string().optional(), production: z.string().optional() })
     .default({}),
