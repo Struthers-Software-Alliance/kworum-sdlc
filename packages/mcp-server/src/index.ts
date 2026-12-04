@@ -419,10 +419,16 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
       title: "Transition work item",
       description:
         "Move a work item through a gate. Enforces roles, preconditions and separation of duties; sets the next owner; writes an audit comment.",
-      inputSchema: transitionArgs,
+      inputSchema: {
+        ...transitionArgs,
+        committedDate: z
+          .string()
+          .optional()
+          .describe("accept only: the date (YYYY-MM-DD) the engineer commits to having the work done by (released, or UAT passed). Optional; ask the engineer."),
+      },
     },
-    run(async (rt, a: { ref: string; transition: string; comment?: string }) => {
-      const r = await rt.service.transition(a.ref, a.transition, { comment: a.comment });
+    run(async (rt, a: { ref: string; transition: string; comment?: string; committedDate?: string }) => {
+      const r = await rt.service.transition(a.ref, a.transition, { comment: a.comment, ...(a.committedDate ? { committedDate: a.committedDate } : {}) });
       return {
         transition: r.evaluation.transition,
         from: r.evaluation.from,
@@ -433,6 +439,17 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
         item: present(r.item, rt.service.gates.gateOf(r.item.state)),
       };
     }),
+  );
+
+  server.registerTool(
+    "kw_commit",
+    {
+      title: "Commit to a done-by date",
+      description:
+        "Commit to the date (YYYY-MM-DD) an accepted work item will be done by (released, or UAT passed), or move it. Moving a date needs a comment saying why. The item's owner or an engineer may. The dashboard measures commitment reliability against the first date committed to.",
+      inputSchema: { ref: RefArg, date: z.string().describe("YYYY-MM-DD"), comment: z.string().optional().describe("Why the date moves (required when changing one).") },
+    },
+    run(async (rt, a: { ref: string; date: string; comment?: string }) => rt.service.commit(a.ref, a.date, { comment: a.comment })),
   );
 
   server.registerTool(

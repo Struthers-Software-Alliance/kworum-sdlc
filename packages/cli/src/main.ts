@@ -34,7 +34,11 @@ Work with items
   test-runs <ref>                      the test runs recorded on an item, against its manual test script
   check <ref> <transition> [--comment text] [--system]
                                        would the transition be allowed? (exit 1 if not)
-  transition <ref> <transition> [--comment text] [--system]
+  transition <ref> <transition> [--comment text] [--system] [--committed YYYY-MM-DD]
+                                       --committed: on accept, the date the work will be done by
+  commit <ref> <YYYY-MM-DD> [--comment why]
+                                       commit to a date an accepted item will be done by, or move
+                                       it (moving needs --comment)
   lint <file> --type <document-type>   check a stage document's required sections
   backlog <plan.md> [--dry-run] [--mark-ready] [--initiative ref]
                                        create a reviewed backlog plan's items under its initiative
@@ -94,6 +98,7 @@ async function main(argv: string[]): Promise<number> {
       days: { type: "string" },
       grace: { type: "string" },
       environment: { type: "string" },
+      committed: { type: "string" },
       sha: { type: "string" },
       url: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
@@ -139,7 +144,7 @@ async function main(argv: string[]): Promise<number> {
 
   const rt = createRuntime(values.cwd ? { cwd: values.cwd } : {});
   const { service } = rt;
-  const act = { comment: values.comment, system: values.system };
+  const act = { comment: values.comment, system: values.system, ...(values.committed ? { committedDate: values.committed } : {}) };
 
   switch (command) {
     case "whoami": {
@@ -333,6 +338,12 @@ async function main(argv: string[]): Promise<number> {
       const lines = [`${r.item.ref.display}: ${r.evaluation.from} → ${r.evaluation.to}; owner ${r.owner?.login ?? "unassigned"}`];
       for (const w of r.evaluation.warnings) lines.push(`  ⚠ ${w}`);
       out(lines.join("\n"), r);
+      return 0;
+    }
+    case "commit": {
+      need(2, "<ref> <YYYY-MM-DD>");
+      const r = await service.commit(args[0]!, args[1]!, { comment: values.comment });
+      out(`${r.ref.display}: committed to ${r.date}${r.previous ? ` (was ${r.previous})` : ""}`, r);
       return 0;
     }
     case "bootstrap": {

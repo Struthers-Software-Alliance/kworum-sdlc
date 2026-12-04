@@ -9,6 +9,7 @@ import { reviewCriteria, type CriteriaFinding } from "./criteria.js";
 import type { DraftLike } from "./checks.js";
 import { getCheck } from "./checks.js";
 import { lintDocument, type LintResult } from "./documents.js";
+import { commitDateProblem, currentCommitment, parseCommitments, renderCommitment } from "./commitments.js";
 import {
   DEFAULT_PR_EXEMPT,
   branchMatches,
@@ -70,6 +71,8 @@ export interface SdlcServiceOptions {
   roles: RoleDirectory;
   documents: DocumentSchemas;
   repoConfig?: RepoConfig;
+  /** Clock override (milliseconds) for deterministic tests; it decides what "today" is. */
+  now?: () => number;
 }
 
 export interface QueueEntry {
@@ -129,6 +132,15 @@ export interface ActOptions {
   comment?: string;
   /** Act as CI/automation (only for system transitions). */
   system?: boolean;
+  /** Accepting work: the date (YYYY-MM-DD) the engineer commits to having it done by. */
+  committedDate?: string;
+}
+
+export interface CommitResult {
+  ref: WorkItemRef;
+  date: string;
+  /** The commitment it replaces, if there was one. */
+  previous: string | null;
 }
 
 export interface ItemView {
@@ -242,6 +254,7 @@ export class SdlcService {
   readonly roles: RoleDirectory;
   readonly documents: DocumentSchemas;
   readonly repoConfig: RepoConfig | undefined;
+  private readonly now: () => number;
   private me: Promise<Person> | null = null;
 
   constructor(opts: SdlcServiceOptions) {
@@ -251,6 +264,11 @@ export class SdlcService {
     this.roles = opts.roles;
     this.documents = opts.documents;
     this.repoConfig = opts.repoConfig;
+    this.now = opts.now ?? Date.now;
+  }
+
+  private today(): string {
+    return new Date(this.now()).toISOString().slice(0, 10);
   }
 
   // ------------------------------------------------------------------ identity
@@ -398,7 +416,14 @@ export class SdlcService {
     const actor = await this.actor(opts);
     const ctx = { ...(await this.evalContext(item)), comment: opts.comment };
     const evaluation = await this.gates.evaluate(item, rule, actor, ctx);
-    if (!evaluation.allowed) throw new SdlcError(`${transition} refused for ${ref.display}`, evaluation.reasons);
+    const committed = opts.committedDate?.trim();
+    const commitProblem = !committed
+      ? null
+      : rule.to !== "development" || item.state === "development"
+        ? `A committed date is given when work is accepted (a move into development), not with ${transition}. To change one, use commit.`
+        : commitDateProblem(committed, this.today());
+    const reasons = [...evaluation.reasons, ...(commitProblem ? [commitProblem] : [])];
+    if (!evaluation.allowed || commitProblem) throw new SdlcError(`${transition} refused for ${ref.display}`, reasons);
 
     const owner = await this.resolveOwner(rule.owner, { actor, history: ctx.history, parentOf: item.links, item });
     // A transition also repairs an item recorded in no state, or several (a hand edit).
@@ -412,10 +437,39 @@ export class SdlcService {
       await this.tracker.assign(ref, newOwner);
     }
     await this.tracker.comment(ref, auditComment(rule, evaluation, actor, newOwner, opts.comment));
+    if (committed) await this.tracker.comment(ref, renderCommitment(committed));
 
     const after = await this.tracker.get(ref);
     const unblocked = await this.releaseParent(after);
     return { evaluation, item: after, owner: newOwner, ...(unblocked ? { unblocked } : {}) };
+  }
+
+  // ------------------------------------------------------------------ commitments
+
+  /**
+   * Commit to a date an accepted item will be done by, or change the date (with the reason).
+   * The item's owner or an engineer may, while it is being built, reviewed, tested or in UAT.
+   */
+  async commit(input: string | WorkItemRef, date: string, opts: { comment?: string } = {}): Promise<CommitResult> {
+    const ref = this.ref(input);
+    const item = await this.tracker.get(ref);
+    const actor = await this.actor();
+    const previous = currentCommitment(parseCommitments(await this.tracker.comments(ref)))?.date ?? null;
+    const reasons: string[] = [];
+    const open: State[] = ["development", "review", "testing", "uat"];
+    if (!open.includes(item.state)) reasons.push(`${ref.display} is in ${item.state}: commit to a date once the work is accepted (development) and until it is done.`);
+    else if (item.flags.includes("uat-passed")) reasons.push(`${ref.display} has passed UAT: it is done, so there is nothing left to commit to.`);
+    const owns = sameLogin(item.owner?.login, actor.person?.login);
+    if (!owns && !actor.roles.includes("engineer")) {
+      reasons.push(`Committing to a date is for the item's owner or an engineer; ${actor.person?.login ?? "you"} is neither.`);
+    }
+    const problem = commitDateProblem(date.trim(), this.today());
+    if (problem) reasons.push(problem);
+    if (previous === date.trim()) reasons.push(`${ref.display} is already committed to ${previous}.`);
+    if (previous && !opts.comment?.trim()) reasons.push(`Say why the date changes from ${previous} (a comment), so the team can see what moved it.`);
+    if (reasons.length) throw new SdlcError(`commit refused for ${ref.display}`, reasons);
+    await this.tracker.comment(ref, renderCommitment(date.trim(), { ...(previous ? { previous } : {}), reason: opts.comment }));
+    return { ref, date: date.trim(), previous };
   }
 
   // ------------------------------------------------------------------ test runs
@@ -763,7 +817,7 @@ export class SdlcService {
    * open item and every item changed in the period, with its history and test runs.
    */
   async dashboard(opts: { days?: number; now?: () => number } = {}): Promise<Dashboard> {
-    const now = (opts.now ?? Date.now)();
+    const now = (opts.now ?? this.now)();
     const days = opts.days ?? 30;
     const since = now - days * 86_400_000;
     const items = (await this.tracker.query({})).filter(
@@ -772,7 +826,7 @@ export class SdlcService {
     const entries: DashboardInput[] = [];
     for (const item of items) {
       const [history, comments] = await Promise.all([this.tracker.history(item.ref), this.tracker.comments(item.ref)]);
-      entries.push({ item, history, testRuns: parseTestRuns(comments) });
+      entries.push({ item, history, testRuns: parseTestRuns(comments), commitments: parseCommitments(comments) });
     }
     return computeDashboard(entries, { now, days, terminal: (s) => this.gates.isTerminal(s) });
   }
