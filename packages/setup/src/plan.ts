@@ -71,6 +71,33 @@ export interface PlanOptions {
   force?: boolean;
 }
 
+/**
+ * What stops a setup before any question is asked: the repository's state, not the answers.
+ * The CLI runs it first; buildPlan runs it again.
+ */
+export function preflight(facts: RepoFacts, mode: SetupAnswers["mode"], opts: Pick<PlanOptions, "force"> = {}): string[] {
+  const problems: string[] = [];
+  if (facts.has.sdlcConfig && !opts.force) problems.push("This repository already has .kworum/config.yml. Use --force to regenerate the SDLC files.");
+  if (mode !== "adopt") return problems;
+  const g = facts.git;
+  if (!g.isRepo || !g.hasCommits) {
+    problems.push(`${facts.dir} is not a git repository with history. Use \`kw init\` for a new repository.`);
+    return problems;
+  }
+  if (!g.clean) problems.push("The working tree has uncommitted changes. Commit or stash them first: adopt works on a new branch.");
+  if (!g.origin) problems.push("The repository has no `origin` remote; adopt needs the hosted repository to open a pull request.");
+  // Adopt reads the files in the working tree and opens its pull request from the default
+  // branch: both must be the latest default branch, or the pull request undoes newer work.
+  const main = g.defaultBranch;
+  if (main && g.currentBranch !== main) {
+    problems.push(`You are on ${g.currentBranch ?? "a detached HEAD"}, not ${main}. Switch to it first (\`git switch ${main}\`): adopt reads the repository as it is on ${main} and branches from it.`);
+  }
+  if (main && g.behind) {
+    problems.push(`${main} is ${g.behind} commit${g.behind === 1 ? "" : "s"} behind origin/${main}. Update it first (\`git switch ${main}\`, then \`git pull\`), so the pull request starts from the latest ${main}.`);
+  }
+  return problems;
+}
+
 export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions = {}): SetupPlan {
   const problems: string[] = [];
   const warnings: string[] = [];
@@ -85,14 +112,13 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
   if (!a.roles.engineer?.length) problems.push("At least one engineer is required.");
   if (!a.roles["product-owner"]?.length) warnings.push("No product owner: nobody will be able to mark work ready until one is added to .kworum/config.yml.");
   if (!a.roles.tester?.length) warnings.push("No tester: merged work will wait in `testing` unassigned. Add testers, or customise the workflow in .kworum/gates.yml.");
-  if (facts.has.sdlcConfig && !opts.force) problems.push("This repository already has .kworum/config.yml. Use --force to regenerate the SDLC files.");
+  problems.push(...preflight(facts, a.mode, opts));
 
   const origin = facts.git.origin;
   if (a.mode === "adopt") {
-    if (!facts.git.isRepo || !facts.git.hasCommits) problems.push(`${root} is not a git repository with history. Use \`kw init\` for a new repository.`);
-    if (!facts.git.clean) problems.push("The working tree has uncommitted changes. Commit or stash them first: adopt works on a new branch.");
-    if (!origin) problems.push("The repository has no `origin` remote; adopt needs the hosted repository to open a pull request.");
-    else if (origin.backend === "github" && (origin.owner.toLowerCase() !== a.target.owner.toLowerCase() || origin.repo.toLowerCase() !== a.target.repo.toLowerCase())) {
+    if (!origin) {
+      // preflight reports it
+    } else if (origin.backend === "github" && (origin.owner.toLowerCase() !== a.target.owner.toLowerCase() || origin.repo.toLowerCase() !== a.target.repo.toLowerCase())) {
       problems.push(`origin points at ${origin.owner}/${origin.repo}, not ${a.target.owner}/${a.target.repo}.`);
     } else if (origin.backend === "unknown") {
       problems.push(`origin (${origin.url}) is not a GitHub or Azure DevOps repository.`);

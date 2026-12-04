@@ -22,6 +22,8 @@ export interface RepoFacts {
     origin: Remote | null;
     defaultBranch: string | null;
     currentBranch: string | null;
+    /** Commits origin's default branch (as last fetched) has that the local one lacks. */
+    behind: number | null;
     commitCount: number;
     lastCommit: string | null;
     authors: Author[];
@@ -55,6 +57,7 @@ export function gatherFacts(dirInput: string): RepoFacts {
     ...new Set(merges.map((s) => /^Merge pull request #\d+ from [^/]+\/(.+)$/.exec(s)?.[1]).filter((b): b is string => !!b)),
   ].slice(0, 5);
   const readme = docs.find((d) => /^readme\./i.test(d.path));
+  const defaultBranch = hasCommits ? g.defaultBranch() : null;
 
   return {
     dir,
@@ -65,8 +68,9 @@ export function gatherFacts(dirInput: string): RepoFacts {
       hasCommits,
       clean: isRepo ? g.isClean() : true,
       origin: isRepo && g.originUrl() ? parseRemote(g.originUrl()!) : null,
-      defaultBranch: hasCommits ? g.defaultBranch() : null,
+      defaultBranch,
       currentBranch: isRepo ? g.currentBranch() : null,
+      behind: defaultBranch ? g.behindOrigin(defaultBranch) : null,
       commitCount: hasCommits ? g.commitCount() : 0,
       lastCommit: hasCommits ? g.lastCommitDate() : null,
       authors: hasCommits ? g.authors() : [],

@@ -8,11 +8,13 @@ import { createHosting, createRuntime } from "@kworum-sdlc/runtime";
 import {
   POLICY_PRESETS,
   STACK_PRESETS,
+  Git,
   SetupError,
   applyPlan,
   buildPlan,
   describePlan,
   gatherFacts,
+  preflight,
   suggestAnswers,
   suggestedPeople,
   type RepoFacts,
@@ -32,9 +34,17 @@ const say = (s = "") => console.log(s);
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 
 export async function runSetup(mode: SetupMode, dirArg: string | undefined, flags: SetupFlags): Promise<number> {
-  const facts = gatherFacts(resolve(dirArg ?? "."));
+  const dir = resolve(dirArg ?? ".");
+  // Adopt starts from origin's latest default branch: learn what origin has now (refs only).
+  if (mode === "adopt") new Git(dir).tryRun(["fetch", "--quiet", "origin"]);
+  const facts = gatherFacts(dir);
   say(mode === "init" ? `Setting up a new repository in ${facts.dir}` : `Adopting the SDLC in ${facts.dir}`);
   summariseFacts(facts, mode);
+  const blocking = preflight(facts, mode, { force: flags.force });
+  if (blocking.length) {
+    console.error(`\n${new SetupError(blocking).message}`);
+    return 1;
+  }
 
   const origin = facts.git.origin;
   if (origin?.backend === "azure-devops") {
@@ -199,7 +209,8 @@ async function ask(
     if (facts.docs.length) {
       const chosen = await checkbox({
         message: "Documents the agents should read for context",
-        choices: facts.docs.map((d) => ({ name: `${d.path}  [${d.kind}]`, value: d, checked: d.kind !== "other" })),
+        // starts from the suggested context: the existing config's on a re-run
+        choices: facts.docs.map((d) => ({ name: `${d.path}  [${d.kind}]`, value: d, checked: Object.values(a.context).flat().includes(d.path) })),
         pageSize: 15,
       });
       a.context = { overview: [], architecture: [], requirements: [], other: [] };
