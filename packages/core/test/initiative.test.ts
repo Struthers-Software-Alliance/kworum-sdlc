@@ -210,6 +210,51 @@ describe("backlog plan files", () => {
     expect(creationOrder(plan.items).map((i) => i.id)).toEqual(["F2", "F1", "T1"]);
   });
 
+  it("reads a foundation plan: tasks between its framing sections", () => {
+    const plan = parseBacklog(`# Foundation: Booking service
+
+Initiative: #7
+
+## Summary
+
+The bootstrap tasks for the approved architecture.
+
+## T1: Scaffold the application
+Type: task
+Priority: critical
+
+The repository's skeleton.
+
+### Definition of Done
+- [ ] Builds and lints in CI
+
+## T2: Database access and migrations
+Type: task
+Priority: critical
+Blocked by: T1
+
+Typed access and the first migration.
+
+### Definition of Done
+- [ ] Migrations run in the pipeline
+
+## Dependencies
+
+T1 first; T2 after it.
+
+## Out of scope
+
+Features: they come from the backlog plan.
+`);
+    expect(plan.errors).toEqual([]);
+    expect(plan.initiative).toBe("#7");
+    expect(plan.items.map((i) => [i.id, i.type, i.priority, i.blockedBy])).toEqual([
+      ["T1", "task", "critical", []],
+      ["T2", "task", "critical", ["T1"]],
+    ]);
+    expect(plan.items[1]!.summary).toBe("Typed access and the first migration.");
+  });
+
   it("reports every problem with the item it belongs to", () => {
     const plan = parseBacklog(`Initiative: #1
 

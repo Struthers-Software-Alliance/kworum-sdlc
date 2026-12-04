@@ -43,12 +43,13 @@ infrastructure-request:
     - Timeline
     - Open Questions
 
+# The bootstrap tasks of a greenfield initiative (derive-foundation-tasks). Its tasks are items in
+# the backlog plan format ("## T1: <title>"), which kw_create_backlog checks; these are the
+# sections around them.
 foundation-plan:
   title: Foundation Plan
   sections:
     - Summary
-    - Tasks
-    - Dependencies
     - Out of Scope
 
 validation-report:

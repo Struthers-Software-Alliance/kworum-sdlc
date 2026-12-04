@@ -572,10 +572,10 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
     {
       title: "Create backlog from a plan file",
       description:
-        "Create the work items of a reviewed backlog plan file under its initiative. Validates everything first and creates nothing if any problem is found. " +
+        "Create the work items of a reviewed plan file (a backlog plan, or a foundation plan of tasks) under its initiative. Validates everything first and creates nothing if any problem is found. " +
         "Always run with dryRun first and show the result. Created items' references are written back into the file; items that already have one are skipped, so a failed run can be repeated.",
       inputSchema: {
-        path: z.string().min(1).describe("Plan file, relative to the repository root (e.g. docs/sdlc/<initiative>/backlog-plan.md)."),
+        path: z.string().min(1).describe("Plan file, relative to the repository root (e.g. docs/sdlc/<initiative>/backlog-plan.md or foundation-plan.md)."),
         dryRun: z.boolean().optional(),
         markReady: z.boolean().optional().describe("Move created features and bugs to ready (needs the product-owner role)."),
         initiative: RefArg.optional().describe("The parent initiative, if the file does not name one."),
