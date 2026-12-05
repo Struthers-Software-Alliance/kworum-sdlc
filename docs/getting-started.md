@@ -1,0 +1,98 @@
+# Getting started
+
+Put a repository on Kworum SDLC in about fifteen minutes. You need:
+
+- [Claude Code](https://claude.com/claude-code) and Node 22 or later;
+- GitHub access: `gh auth login`, or a `GITHUB_TOKEN`;
+- permission to open pull requests in the repository, and to create labels in it;
+- read access to `Struthers-Software-Alliance/kworum-sdlc` (private for now).
+
+## 1. Install (2 minutes)
+
+In Claude Code:
+
+```
+/plugin marketplace add Struthers-Software-Alliance/kworum-sdlc
+/plugin install kw@kworum-sdlc
+```
+
+In a terminal:
+
+```sh
+npm install -g github:Struthers-Software-Alliance/kworum-sdlc
+kw --help
+```
+
+## 2. Set up the repository (5 minutes)
+
+For an existing repository, from an up-to-date default branch:
+
+```sh
+cd my-repo
+git switch main && git pull
+kw adopt
+```
+
+For a new one, `kw init my-app` creates the folder, the hosted repository (if you want) and
+the first commit.
+
+Most answers are suggested from the repository: the stack, the documents the skills should
+read, and people for each role from its contributors. You choose:
+
+| Question | Pick |
+|---|---|
+| Roles | Who is product owner, architect, engineer, tester, devops. Logins or GitHub teams (`@org/team`). At least one engineer |
+| Separation of duties | **Solo**: one person may do everything. **Small team**: allowed, recorded with a warning. **Strict**: someone else must accept, test and approve. See [example workflows](workflows.md) |
+| Environments | The names of your test and production deployment environments, if you deploy with GitHub environments. Leave them empty if not |
+| First initiative | Optional: a folder for the first initiative's planning documents |
+
+It shows every file and step before it changes anything (`--dry-run` stops there). `adopt`
+writes on a `kworum/adopt` branch, opens a pull request and creates the SDLC labels; `init`
+commits and pushes. The files are described in [setup-tool.md](setup-tool.md); every setting is
+in the [configuration reference](configuration.md).
+
+## 3. Merge and check (3 minutes)
+
+1. Review and merge the adopt pull request. From then on, every change arrives through the SDLC.
+2. Back on the default branch, `git pull`, then:
+
+   ```sh
+   kw doctor
+   ```
+
+   It checks the configuration, the roles, the GitHub workflow and your sign-in, and says how to
+   fix anything wrong. See [troubleshooting](troubleshooting.md).
+3. In the repository's Settings:
+   - **Actions → General**: allow GitHub Actions to create pull requests, if you use a roadmap
+     export;
+   - **Branches** (or Rulesets): make the `pr-validate` check required on the default branch,
+     so only accepted, validated and independently approved work merges.
+
+## 4. Start working (5 minutes)
+
+Open Claude Code in the repository.
+
+| To | Run |
+|---|---|
+| Plan something new from an idea | `/kw:plan-initiative` (product owner) |
+| Add one feature, bug or task | `/kw:create-work-item` |
+| See what you can do now | `/kw:next` |
+| Accept ready work and build it | `/kw:review-queue`, then `/kw:dev-work` |
+| Finish it and open the pull request | `/kw:dev-complete` |
+| Test merged work | `/kw:test-queue` (tester) |
+| Sign off | `/kw:uat` (product owner) |
+
+From a terminal, `kw next` shows the same queue and `kw get 42` shows where an item stands and
+what can happen to it next. The [README](../README.md#use-it) lists every skill and command.
+
+## What happens on its own
+
+The workflow added in `.github/workflows/kworum.yml`:
+
+- moves an item to testing when its pull request merges, assigned to the tester (or, with
+  several, waiting in the testers' queue);
+- checks every pull request (`pr-validate`);
+- notes where to test when the test environment is deployed, and releases what production
+  includes, if environments are configured;
+- reports (or restores) a state changed outside the SDLC tools;
+- sweeps daily for anything it missed.

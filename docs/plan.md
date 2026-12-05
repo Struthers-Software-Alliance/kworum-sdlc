@@ -279,12 +279,12 @@ tests** → Simon UATs.
 - **Packaging:**
   - ✅ bundle the MCP server and CLI into single files, so the plugin works straight from the marketplace with no `npm install`. Done early, on 2026-12-03, for the pilot: `npm run bundle` writes `bin/`, and CI checks it is up to date. The plugin installs with `/plugin marketplace add` and the CLI with `npm install -g github:…`;
   - publish the CLI and a reusable CI action;
-  - version the config schema, with migration notes.
-- **Docs for adopters:**
-  - getting started (onboard a repo in 15 minutes);
-  - configuration reference (config, gates and documents);
-  - example workflows (solo developer, small team, team with a separate QA function);
-  - troubleshooting.
+  - ✅ version the config schema, with migration notes (`version: 1`; [configuration.md](configuration.md#versions-and-migrations)), and `kw doctor`, which checks a repository's setup and says how to fix each problem.
+- ✅ **Docs for adopters:**
+  - [getting started](getting-started.md) (onboard a repo in 15 minutes);
+  - [configuration reference](configuration.md) (config, gates and documents);
+  - [example workflows](workflows.md) (solo developer, small team, team with a separate QA function);
+  - [troubleshooting](troubleshooting.md).
 - **Quality:** `evals/` for the validator, test planner, `dev-complete` (seeded bugs) and `test-queue`, run in CI on skill changes.
 - **Second pilot:** a repo with a different stack and team shape, to flush out anything formful-specific.
 - **Also:**

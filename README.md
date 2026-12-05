@@ -1,8 +1,12 @@
 # Kworum SDLC: an agentic software delivery lifecycle
 
-> Status: the core, GitHub provider, MCP server, CLI and setup tool are built (Phase 0), along with
-> the initiative-planning skills (Phase 1) and the engineers' daily loop (Phase 2). The CI action, then
-> testing and UAT, are next. See the [plan](docs/plan.md).
+> Status: the whole lifecycle runs on GitHub, from initiative planning through testing, UAT and
+> release by deployment (Phases 0–5). Productization is under way (Phase 6). See the
+> [plan](docs/plan.md).
+>
+> New here? [Getting started](docs/getting-started.md) puts a repository on it in fifteen minutes.
+> Then: [configuration reference](docs/configuration.md) · [example workflows](docs/workflows.md)
+> · [troubleshooting](docs/troubleshooting.md).
 
 Kworum SDLC gives a team an AI-assisted lifecycle that runs from idea to release inside
 [Claude Code](https://claude.com/claude-code):
@@ -40,7 +44,7 @@ Both run the bundles in `bin/`, which have no dependencies to install. To update
 
 ## Set up a repository
 
-See [docs/setup-tool.md](docs/setup-tool.md).
+See [getting started](docs/getting-started.md) and [docs/setup-tool.md](docs/setup-tool.md).
 
 ```sh
 kw init my-app          # new repository: prompts, creates it, pushes
@@ -49,9 +53,11 @@ kw adopt                # existing repository: opens a pull request
 ```
 
 Both show the plan first (`--dry-run` stops there), accept `--answers answers.yml` and
-`--yes` for unattended runs, and write a `.kworum/config.yml` like this one:
+`--yes` for unattended runs, and write a `.kworum/config.yml` like this one (every setting is in the
+[configuration reference](docs/configuration.md)):
 
 ```yaml
+version: 1
 tracker:
   backend: github                # or: memory (local, for trying things out)
   github: { owner: my-org, repo: my-repo }
@@ -64,6 +70,9 @@ policy:
   gateCheck: report              # report | revert | off: a state changed without the SDLC tools
   prValidate: { exempt: ["chore/*"] } # branches pr-validate does not check
 ```
+
+`kw doctor` checks a repository's setup and says how to fix each problem
+([troubleshooting](docs/troubleshooting.md)).
 
 ## Use it
 

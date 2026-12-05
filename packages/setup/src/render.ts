@@ -1,5 +1,5 @@
 /** The files setup writes, rendered from the answers. Pure functions. */
-import { ROLES, slugify, type Role } from "@kworum-sdlc/core";
+import { CONFIG_VERSION, ROLES, slugify, type Role } from "@kworum-sdlc/core";
 import { isMap, parseDocument, stringify } from "yaml";
 import { POLICY_PRESETS, type SetupAnswers } from "./answers.js";
 import type { RepoFacts } from "./facts.js";
@@ -23,6 +23,7 @@ export function renderConfig(a: SetupAnswers, existing?: string): string {
   for (const r of ROLES) if (a.roles[r]?.length) roles[r] = a.roles[r]!;
   const selfApproval = POLICY_PRESETS[a.policy].selfApproval;
   const config = {
+    version: CONFIG_VERSION,
     project: { name: a.project.name, ...(a.project.description ? { description: a.project.description } : {}) },
     tracker: { backend: a.backend, ...(a.backend === "github" ? { github: { owner: a.target.owner, repo: a.target.repo } } : {}) },
     repo: {
@@ -82,6 +83,7 @@ function updateConfig(existing: string, generated: Record<string, unknown>, pres
   }
   const pattern = (generated.repo as Record<string, unknown>).branchPattern;
   if (!doc.hasIn(["repo", "branchPattern"])) doc.setIn(["repo", "branchPattern"], pattern);
+  if (!doc.has("version")) (doc.contents.items as unknown[]).unshift(doc.createPair("version", generated.version));
   if (doc.commentBefore) doc.commentBefore = doc.commentBefore.replace(/^ ?Policy preset: .*$/m, preset.slice(1));
   return doc.toString({ lineWidth: 0 });
 }

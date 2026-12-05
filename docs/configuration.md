@@ -1,0 +1,232 @@
+# Configuration reference
+
+A repository on Kworum SDLC has up to three files under `.kworum/`:
+
+| File | Needed | What it holds |
+|---|---|---|
+| `config.yml` | Yes | The tracker, roles, policy, environments and the context the skills read. Written by `kw init` or `kw adopt` |
+| `gates.yml` | No | The repository's own workflow: states, who creates what, and transitions. Replaces the [default](../config/gates.yml) whole |
+| `documents.yml` | No | Stage document types: adds new ones, or overrides a default one by name |
+
+`kw doctor` checks all three, says what is wrong and how to fix it. Run it after editing any of
+them.
+
+## `.kworum/config.yml`
+
+```yaml
+version: 1
+
+project:
+  name: Shop
+  description: The web shop and its back office
+
+tracker:
+  backend: github                      # github | memory
+  github: { owner: my-org, repo: shop }
+
+repo:
+  backend: github
+  defaultBranch: main
+  branchPattern: feature/issue-{id}-{slug}
+
+roles:
+  product-owner: ["@my-org/product"]
+  architect: [alice]
+  engineer: ["@my-org/engineering"]
+  tester: [carol]
+  devops: [dave]
+
+policy:
+  selfApproval: { accept: warn, test-pass: block }
+  gateCheck: report
+  prValidate: { exempt: ["chore/*"] }
+
+environments:
+  test: staging
+  production: production
+
+stack:
+  languages: [TypeScript]
+  frameworks: [Next.js, React]
+  databases: [PostgreSQL]
+  packageManager: npm
+  cloud: AWS
+
+context:
+  overview: [README.md]
+  architecture: [docs/architecture.md]
+  requirements: []
+  other: []
+
+standards:
+  architecture: github:my-org/standards-architecture
+  devops: github:my-org/standards-devops
+
+exports:
+  roadmap: { path: public/roadmap.json, doneWhen: released }
+```
+
+### `version`
+
+The version of this file's format. `1` is the only version; a file without one is read as `1`.
+`kw init` and `kw adopt` write it, and `kw adopt --force` adds it to a file that has none. See
+[Versions and migrations](#versions-and-migrations).
+
+### `project`
+
+| Setting | Default | |
+|---|---|---|
+| `name` | none | The project's name, shown in documents and pull requests |
+| `description` | none | One line about what it is |
+
+### `tracker`
+
+Where work items live.
+
+| Setting | Default | |
+|---|---|---|
+| `backend` | required | `github`: GitHub issues. `memory`: a local file, for trying Kworum out without a hosted repository. (`azure-devops` is planned: Phase 7) |
+| `github.owner`, `github.repo` | required for `github` | The repository whose issues are the work items |
+| `memory.stateFile` | `.kworum/memory.json` | Where the `memory` backend keeps its items. Keep it out of git |
+
+On GitHub, `kw` uses `GITHUB_TOKEN` or `GH_TOKEN`, then the token of `gh auth login`.
+
+### `repo`
+
+Where the code and pull requests live. Without it, the tracker's repository is used.
+
+| Setting | Default | |
+|---|---|---|
+| `backend` | required | `github` or `memory` |
+| `github.owner`, `github.repo` | the tracker's | When the code is in a different repository from the issues |
+| `defaultBranch` | `main` | The branch pull requests merge into |
+| `branchPattern` | `feature/issue-{id}-{slug}` | The branch `/kw:dev-work` creates for an item. `{id}` is the item's number, `{type}` its type, `{slug}` its title in lower case with dashes |
+
+### `roles`
+
+Who does what. Each role is a login, a list of logins, or a group: on GitHub, a team as
+`"@org/team"` (quote it: YAML reads a leading `@` as reserved). A list can mix logins and
+groups.
+
+| Role | Does |
+|---|---|
+| `product-owner` | Writes and readies requirements; answers clarifications; signs off UAT; closes initiatives |
+| `architect` | Approves architecture proposals |
+| `engineer` | Accepts ready work, builds it, opens pull requests, reviews others' |
+| `tester` | Tests merged work against its manual test script; raises defects |
+| `devops` | Reviews infrastructure requests; owns environments and deployments |
+| `designer` | The optional design step |
+
+A role nobody holds blocks the transitions only it can make: `kw doctor` lists them. When a
+transition hands an item to a role (`owner: role:tester`), the item is assigned to that role's
+one member, or left unassigned for the role's queue when it has several.
+
+### `policy`
+
+| Setting | Default | |
+|---|---|---|
+| `selfApproval` | from `gates.yml` | Separation of duties, per transition: `block` refuses when the same person did the earlier step (accepting their own request, testing or signing off their own work), `warn` allows it and records a warning, `off` does not check. The transitions that check are `accept`, `test-pass` and `uat-pass` |
+| `gateCheck` | `report` | What CI does when an item's state changed without the SDLC tools, for example a label edited by hand: `report` comments on it, `revert` restores the state and comments, `off` does nothing ([ADR-007](decisions/ADR-007-gate-check.md)) |
+| `prValidate.exempt` | `[]` | Branch patterns `kw pr-validate` does not check, besides `kworum/*`, `dependabot/*` and `renovate/*` ([ADR-008](decisions/ADR-008-pr-validate.md)) |
+
+The setup presets set `selfApproval` and `gateCheck` together:
+
+| Preset | `selfApproval` | `gateCheck` |
+|---|---|---|
+| Solo | `accept`, `test-pass`, `uat-pass`: `off` | `report` |
+| Small team | the defaults (`warn`) | `report` |
+| Strict | `accept`, `test-pass`, `uat-pass`: `block` | `revert` |
+
+### `environments`
+
+The deployment environments, by their name on the hosting backend (on GitHub, the
+environment a deployment names).
+
+| Setting | |
+|---|---|
+| `test` | Where testers test merged work. A successful deployment here notes on each item it includes where to test it |
+| `production` | A successful deployment here releases the items it includes that passed UAT |
+
+Without them, deployments move nothing: testers test from the default branch, and work that
+passed UAT waits there. See
+[ADR-009](decisions/ADR-009-deployments.md).
+
+### `stack`
+
+What the repository is built with: `languages`, `frameworks`, `databases` (lists),
+`packageManager` and `cloud`. The architecture, infrastructure and test skills read it; nothing
+is enforced.
+
+### `context`
+
+Existing documents the skills read before they write: `overview`, `architecture`,
+`requirements` and `other`, each a list of paths from the repository root. `kw adopt` fills it
+from what it finds.
+
+### `standards`
+
+Where `/kw:propose-architecture` and `/kw:request-infrastructure` read the organization's
+standards, per domain (`architecture`, `devops`):
+
+- `github:<owner>/<repo>`, or `github:<owner>/<repo>@<ref>` for a branch or tag;
+- a folder, relative to the repository root or absolute.
+
+Either holds `.claude/options.md`, `.claude/instructions.md` and optionally
+`.claude/template.md`. A configured source replaces the [Kworum defaults](../standards/) whole.
+`kw standards <domain>` shows what the skills will read.
+
+### `exports`
+
+Files Kworum keeps up to date from the tracker.
+
+| Setting | Default | |
+|---|---|---|
+| `roadmap.path` | none | A roadmap JSON file whose items link to work items; `kw export roadmap` updates their progress, and CI proposes the change in a pull request |
+| `roadmap.doneWhen` | `released` | When a work item counts as done: `released`, or `uat-passed` |
+
+## `.kworum/gates.yml`
+
+The workflow as data: the states, where each type of item starts, and the transitions between
+states. Start from a copy of [config/gates.yml](../config/gates.yml); its header documents every
+owner rule and precondition. A repository's file replaces the default whole, and is checked the
+same way: unknown states, roles, flags or owner rules are refused, and every transition needs
+roles or `system: true`.
+
+| Part | |
+|---|---|
+| `version` | `1` |
+| `states` | Each state's gate (shown to people) and whether it is terminal |
+| `creation` | Per item type: its first state, who may create it, what it needs (`criteria-or-dod`, `has-parent`), its owner, and whether it blocks its parent (`blocksParent`) |
+| `transitions` | Each one's `name`, `from` states, `to` state, `roles` (or `system: true` with a `trigger`), `types`, `requires` (preconditions), flags it adds or removes, the `owner` after it, `selfApproval`, and the `queue` label people see in `kw next` |
+
+The skills and the default documents name the default transitions (`accept`, `test-pass`, …).
+Rename one and the skills that use it stop working: add states and transitions rather than
+renaming.
+
+## `.kworum/documents.yml`
+
+Stage document types, each with a `title` and the `sections` it must have as `## ` headings.
+The defaults are in [config/documents.yml](../config/documents.yml). A repository's file adds
+types, or replaces a default type of the same name:
+
+```yaml
+architecture-proposal:
+  title: Architecture Proposal
+  sections: [Context, Decisions, Components, Data, Security, Observability, Compliance, Risks, Open Questions]
+```
+
+`kw lint <file> --type <type>` checks a document against its type.
+
+## Versions and migrations
+
+`version` in `.kworum/config.yml` changes only when a release would read an existing file
+differently. Settings are added without a new version: a `kw` older than a setting ignores it, and
+`kw doctor` names settings it does not know (a typo, or a setting from a newer `kw`).
+
+When a `kw` meets a newer version than it reads, it stops and says to update `kw`. When a
+release raises the version, it still reads the version before, and the steps from one to the
+next are listed here. `kw adopt --force` applies them in a pull request.
+
+| Version | Since | Changes |
+|---|---|---|
+| 1 | 0.1.0 | The first version. A file written before `version` existed is version 1 as it is; `kw adopt --force` adds the line |

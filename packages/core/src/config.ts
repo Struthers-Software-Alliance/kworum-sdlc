@@ -113,7 +113,14 @@ const MemoryTarget = z.object({ stateFile: z.string().optional() });
 /** A backend group reference ("@org/team") or an explicit list of logins. */
 const RoleRef = z.union([z.string().min(1), z.array(z.string().min(1))]);
 
+/**
+ * The version of `.kworum/config.yml` this release reads. A change that would break an existing
+ * file raises it, with a migration note in docs/configuration.md; a file without `version` is 1.
+ */
+export const CONFIG_VERSION = 1;
+
 export const RepoConfigSchema = z.object({
+  version: z.literal(CONFIG_VERSION).default(CONFIG_VERSION),
   tracker: z.object({
     backend: z.enum(["github", "memory", "azure-devops"]),
     github: GitHubTarget.optional(),
@@ -195,8 +202,39 @@ export function findRepoConfig(start: string): string | null {
   }
 }
 
+/** Keys a config has that the schema does not know, as dotted paths. Unknown keys are otherwise ignored, so a typo goes unnoticed. */
+export function unknownConfigKeys(raw: unknown): string[] {
+  return unknownKeys(RepoConfigSchema, raw, "");
+}
+
+function unknownKeys(schema: z.ZodType, value: unknown, path: string): string[] {
+  let s = schema as z.ZodType & { def: { type: string; innerType?: z.ZodType }; shape?: Record<string, z.ZodType> };
+  while (s.def.type === "optional" || s.def.type === "default" || s.def.type === "nullable") s = s.def.innerType as typeof s;
+  if (s.def.type !== "object" || !s.shape || !value || typeof value !== "object" || Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(value)) {
+    const p = path ? `${path}.${k}` : k;
+    if (!(k in s.shape)) out.push(p);
+    else out.push(...unknownKeys(s.shape[k]!, v, p));
+  }
+  return out;
+}
+
 export function parseRepoConfig(raw: unknown): RepoConfig {
-  const cfg = RepoConfigSchema.parse(raw);
+  const version = (raw as { version?: unknown } | null)?.version;
+  if (version !== undefined && version !== CONFIG_VERSION) {
+    throw new Error(
+      typeof version === "number" && Number.isInteger(version) && version > CONFIG_VERSION
+        ? `.kworum/config.yml is version ${version}, but this kw reads up to version ${CONFIG_VERSION}. Update kw (see the README's Install section).`
+        : `.kworum/config.yml has version ${JSON.stringify(version)}; the current version is ${CONFIG_VERSION}.`,
+    );
+  }
+  const parsed = RepoConfigSchema.safeParse(raw);
+  if (!parsed.success) {
+    const lines = parsed.error.issues.map((i) => `- ${i.path.join(".") || "(top level)"}: ${i.message}`);
+    throw new Error(`.kworum/config.yml is not valid:\n${lines.join("\n")}`);
+  }
+  const cfg = parsed.data;
   if (cfg.tracker.backend === "github" && !cfg.tracker.github) {
     throw new Error("tracker.github { owner, repo } is required when tracker.backend is github");
   }
