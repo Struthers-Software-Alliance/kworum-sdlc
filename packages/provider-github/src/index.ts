@@ -456,7 +456,17 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
   }
 
   async deployments(q: { environment: string; limit?: number }): Promise<Deployment[]> {
-    const { data } = await this.gh.repos.listDeployments({ ...this.base, environment: q.environment, per_page: q.limit ?? 30 });
+    let data;
+    try {
+      ({ data } = await this.gh.repos.listDeployments({ ...this.base, environment: q.environment, per_page: q.limit ?? 30 }));
+    } catch (e) {
+      if ((e as { status?: number }).status !== 403) throw e;
+      throw new Error(
+        `Cannot read ${this.owner}/${this.repo}'s deployments: the token has no access to them. In a workflow, add ` +
+          "`deployments: read` under `permissions:` (`kw adopt --force` regenerates the workflow with it); " +
+          "otherwise use a token that can read the repository's deployments.",
+      );
+    }
     const out: Deployment[] = [];
     for (const d of data) {
       const { data: statuses } = await this.gh.repos.listDeploymentStatuses({ ...this.base, deployment_id: d.id, per_page: 1 });

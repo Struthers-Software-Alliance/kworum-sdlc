@@ -100,6 +100,12 @@ ignores (`off`) such a change. Make the change with `kw transition` or a skill i
   deployment to each environment.
 - Release needs the item to have passed UAT (`uat-passed`).
 
+**The daily sweep fails with "Cannot read … deployments" (or "Resource not accessible by integration").**
+The workflow's token cannot read deployments: workflows generated before `deployments: read`
+was added to their `permissions:` lack it. Regenerate the workflow (`kw adopt --force`, then
+merge its pull request), or add the line by hand. `kw doctor` warns when the workflow is older
+than the current one. The sweep's other steps (the gate check, the roadmap) still run.
+
 See [ADR-009](decisions/ADR-009-deployments.md).
 
 ## Claude Code

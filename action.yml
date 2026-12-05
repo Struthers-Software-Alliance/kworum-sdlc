@@ -52,7 +52,7 @@ runs:
         node "$GITHUB_ACTION_PATH/bin/kw.mjs" pr-validate "$PR" | tee -a "$GITHUB_STEP_SUMMARY"
 
     - name: Sync merged pull requests
-      if: inputs.sync == 'true' && inputs.deployment-environment == '' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed'))
+      if: ${{ !cancelled() && inputs.sync == 'true' && inputs.deployment-environment == '' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed')) }}
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
@@ -60,7 +60,7 @@ runs:
       run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" sync ${PR:+--pr "$PR"}
 
     - name: Sync deployments
-      if: inputs.deployments == 'true' && (inputs.deployment-environment != '' || (github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      if: ${{ !cancelled() && inputs.deployments == 'true' && (inputs.deployment-environment != '' || (github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
@@ -75,7 +75,7 @@ runs:
         fi
 
     - name: Gate check
-      if: inputs.gate-check == 'true' && inputs.deployment-environment == '' && ((github.event_name == 'issues' && (github.event.action == 'labeled' || github.event.action == 'unlabeled')) || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      if: ${{ !cancelled() && inputs.gate-check == 'true' && inputs.deployment-environment == '' && ((github.event_name == 'issues' && (github.event.action == 'labeled' || github.event.action == 'unlabeled')) || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
@@ -83,7 +83,7 @@ runs:
       run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" gate-check ${ISSUE:+"$ISSUE"}
 
     - name: Propose roadmap progress
-      if: inputs.roadmap == 'true' && inputs.deployment-environment == '' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed'))
+      if: ${{ !cancelled() && inputs.roadmap == 'true' && inputs.deployment-environment == '' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed')) }}
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
