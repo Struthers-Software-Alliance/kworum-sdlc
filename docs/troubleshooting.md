@@ -67,6 +67,12 @@ validation-report` checks it.
 **`pr-validate` waits for "independent approval".**
 It needs an approving review from someone other than the author. It runs again on each review.
 
+**Moving an item to review is refused: "No open or merged pull request references this item".**
+Its pull request's body must close it: `Closes #42`, with the item's number. A mention without
+`Closes`, `Fixes` or `Resolves` does not count. Kworum finds the pull request through the link
+GitHub records, or, where GitHub records none (a body written with the built-in GitHub Actions
+token), through the body itself, among the open and the 100 most recently closed pull requests.
+
 **A Kworum pull request (`kworum/roadmap`, `kworum/adopt`) was not opened by CI.**
 GitHub Actions may not create pull requests in the repository. Allow it under the repository's
 Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".

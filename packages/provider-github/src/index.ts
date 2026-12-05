@@ -104,6 +104,8 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
   private readonly gh: Octokit;
   private readonly defaultBranch: string;
   private readonly subIssues: boolean;
+  /** Open and recently closed pull requests' numbers and bodies, kept briefly (pullRequestsFor). */
+  private pullBodies?: { at: number; pulls: Promise<{ number: number; body: string | null }[]> };
   readonly refs: RefCodec;
 
   constructor(opts: GitHubProviderOptions) {
@@ -347,6 +349,7 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
     const already = new Set(closingRefs(pr.body, this.owner, this.repo).map(String));
     const closing = pr.closes.filter((r) => !already.has(r.id)).map((r) => `Closes #${r.id}`);
     const body = closing.length ? `${pr.body.trimEnd()}\n\n${closing.join("\n")}\n` : pr.body;
+    this.pullBodies = undefined;
     const { data } = await this.gh.pulls.create({
       ...this.base,
       head: pr.branch,
@@ -387,6 +390,12 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
     };
   }
 
+  /**
+   * Pull requests that reference the item. GitHub links a pull request to the issues its body
+   * mentions (a cross-reference in the issue's timeline), but not when the body was written with
+   * the built-in GitHub Actions token: an agent or workflow opening the pull request leaves no link.
+   * So the open and recently closed pull requests whose body closes the item count too.
+   */
   async pullRequestsFor(item: WorkItemRef): Promise<PullRequestInfo[]> {
     const timeline = (await this.gh.paginate(this.gh.issues.listEventsForTimeline, {
       ...this.base,
@@ -404,9 +413,30 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
       if (full && full.toLowerCase() !== `${this.owner}/${this.repo}`.toLowerCase()) continue;
       numbers.add(src.number);
     }
+    for (const pr of await this.recentPullBodies()) {
+      if (closingRefs(pr.body, this.owner, this.repo).includes(Number(item.id))) numbers.add(pr.number);
+    }
     const out: PullRequestInfo[] = [];
-    for (const n of numbers) out.push(await this.pullRequest({ backend: "github", id: String(n), display: `#${n}` }));
+    for (const n of [...numbers].sort((a, b) => a - b)) out.push(await this.pullRequest({ backend: "github", id: String(n), display: `#${n}` }));
     return out;
+  }
+
+  /**
+   * Every open pull request and the 100 most recently updated closed ones, for 30 seconds: one
+   * listing serves a run that looks up many items (a roadmap export, a sweep).
+   */
+  private recentPullBodies(): Promise<{ number: number; body: string | null }[]> {
+    if (this.pullBodies && Date.now() - this.pullBodies.at < 30_000) return this.pullBodies.pulls;
+    const slim = (prs: { number: number; body?: string | null }[]) => prs.map((p) => ({ number: p.number, body: p.body ?? null }));
+    const pulls = Promise.all([
+      this.gh.paginate(this.gh.pulls.list, { ...this.base, state: "open", per_page: 100 }),
+      this.gh.pulls.list({ ...this.base, state: "closed", sort: "updated", direction: "desc", per_page: 100 }).then((r) => r.data),
+    ]).then(([open, closed]) => [...slim(open), ...slim(closed)]);
+    this.pullBodies = { at: Date.now(), pulls };
+    pulls.catch(() => {
+      if (this.pullBodies?.pulls === pulls) this.pullBodies = undefined;
+    });
+    return pulls;
   }
 
   async submitReview(pr: PullRequestRef, review: { verdict: ReviewVerdict; body: string }): Promise<void> {
