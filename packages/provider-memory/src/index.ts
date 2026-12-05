@@ -14,6 +14,7 @@ import type {
   Person,
   PullRequestInfo,
   PullRequestRef,
+  ReviewVerdict,
   RepoProvider,
   SdlcEvent,
   State,
@@ -50,6 +51,17 @@ interface Snapshot {
   commits?: string[];
   /** Pull request id -> its merge commit. */
   mergeCommits?: Record<string, string>;
+  /** Files changed on a branch (branch -> path -> content); other files are the default branch's. */
+  branchFiles?: Record<string, Record<string, string>>;
+  /** Pull request id -> the reviews left on it, oldest first. */
+  reviews?: Record<string, MemoryReview[]>;
+}
+
+export interface MemoryReview {
+  author: string;
+  verdict: ReviewVerdict;
+  body: string;
+  at: string;
 }
 
 const INVERSE: Record<LinkKind, LinkKind | null> = {
@@ -146,12 +158,17 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
     this.save();
   }
 
-  /** Put a file on the default branch (null removes it), e.g. a merged stage document. */
-  setFile(path: string, content: string | null): void {
-    const files = (this.s.files ??= {});
+  /** Put a file on the default branch, or on `branch` (null removes it), e.g. a merged stage document. */
+  setFile(path: string, content: string | null, branch?: string): void {
+    const files = branch && branch !== this.s.branches[0] ? ((this.s.branchFiles ??= {})[branch] ??= {}) : (this.s.files ??= {});
     if (content === null) delete files[path];
     else files[path] = content;
     this.save();
+  }
+
+  /** The reviews left on a pull request (for tests). */
+  reviewsOf(ref: PullRequestRef): MemoryReview[] {
+    return structuredClone(this.s.reviews?.[ref.id] ?? []);
   }
 
   /** Requested reviewers of a pull request (for tests). */
@@ -314,6 +331,7 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
       state: "open",
       author: this.s.currentUser,
       branch: pr.branch,
+      base: this.s.branches[0] ?? "main",
       approvals: [],
       workItems: pr.closes,
       body: pr.body,
@@ -347,8 +365,24 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
     return commit === head || (at >= 0 && at <= history.indexOf(head));
   }
 
-  async readFile(path: string): Promise<string | null> {
+  async submitReview(ref: PullRequestRef, review: { verdict: ReviewVerdict; body: string }): Promise<void> {
+    const pr = this.s.pullRequests.find((p) => p.ref.id === ref.id);
+    if (!pr) throw new Error(`No PR ${ref.display}`);
+    if (pr.state !== "open") throw new Error(`${ref.display} is ${pr.state}`);
+    const me = this.s.currentUser;
+    ((this.s.reviews ??= {})[ref.id] ??= []).push({ author: me.login, ...review, at: this.now() });
+    // Like GitHub: a reviewer's latest approving or change-requesting review counts.
+    if (review.verdict !== "comment") {
+      pr.approvals = pr.approvals.filter((a) => a.login.toLowerCase() !== me.login.toLowerCase());
+      if (review.verdict === "approve") pr.approvals.push(me);
+    }
+    this.save();
+  }
+
+  async readFile(path: string, branch?: string): Promise<string | null> {
     const clean = path.replace(/^\.?\//, "");
+    const onBranch = branch ? this.s.branchFiles?.[branch]?.[clean] : undefined;
+    if (onBranch !== undefined) return onBranch;
     const inMemory = this.s.files?.[clean];
     if (inMemory !== undefined) return inMemory;
     if (!this.filesRoot) return null;

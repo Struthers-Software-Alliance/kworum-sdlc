@@ -10,8 +10,10 @@ import { MemoryProvider } from "@kworum-sdlc/provider-memory";
 import { createRuntime } from "@kworum-sdlc/runtime";
 import { createSdlcMcpServer } from "@kworum-sdlc/mcp-server";
 
-async function connect(login = "alice") {
-  const mem = new MemoryProvider({ currentUser: { login } });
+/** A session as `login`; pass `shared` for a second person on the same backend. */
+async function connect(login = "alice", shared?: MemoryProvider) {
+  const mem = shared ?? new MemoryProvider({ currentUser: { login } });
+  if (shared) shared.setCurrentUser({ login });
   const config = parseRepoConfig({
     tracker: { backend: "memory" },
     repo: { backend: "memory" },
@@ -57,10 +59,13 @@ describe("kw MCP server", () => {
       "kw_lint_document",
       "kw_next",
       "kw_open_pull_request",
+      "kw_pull_request",
       "kw_query_work_items",
       "kw_queue",
       "kw_record_test_run",
       "kw_review_criteria",
+      "kw_review_pull_request",
+      "kw_review_queue",
       "kw_standards",
       "kw_test_runs",
       "kw_transition",
@@ -152,6 +157,31 @@ it("reviews acceptance criteria mechanically", async () => {
     expect(r.isError).toBe(false);
     expect(r.data.reviewers).toEqual(["bob"]);
     expect(mem.reviewersOf({ backend: "memory", id: "1", display: "!1" })).toEqual(["bob"]);
+  });
+
+  it("finds pull requests to review, shows their checks, and records a review", async () => {
+    const { call, mem } = await connect();
+    const created = await call("kw_create_work_item", { type: "task", title: "Upgrade the database driver", summary: "Security fix.", definitionOfDone: ["Tests pass"] });
+    expect(created.isError).toBe(false);
+    await mem.createBranch("feature/issue-1-driver");
+    await call("kw_open_pull_request", { branch: "feature/issue-1-driver", title: "Upgrade the driver", body: "Upgrade.", closes: ["#1"] });
+    expect((await call("kw_transition", { ref: "#1", transition: "submit-for-review" })).isError).toBe(false);
+
+    // the author has nothing to review; bob does
+    expect((await call("kw_review_queue")).data).toEqual([]);
+    const bob = (await connect("bob", mem)).call;
+    const queue = await bob("kw_review_queue");
+    expect(queue.data).toEqual([{ item: expect.objectContaining({ ref: "#1", state: "review" }), pullRequest: expect.objectContaining({ pullRequest: "!1", author: "alice", branch: "feature/issue-1-driver", base: "main" }) }]);
+
+    const pr = await bob("kw_pull_request", { number: "1" });
+    expect(pr.data.validation.passed).toBe(false);
+
+    const approve = await bob("kw_review_pull_request", { number: "1", verdict: "approve", body: "Looks right." });
+    expect(approve.isError).toBe(true);
+    expect(JSON.stringify(approve.data)).toMatch(/does not pass pr-validate yet/);
+    const changes = await bob("kw_review_pull_request", { number: "1", verdict: "request-changes", body: "Add the validation report." });
+    expect(changes.data).toMatchObject({ verdict: "request-changes", workItems: ["#1"] });
+    expect(mem.reviewsOf({ backend: "memory", id: "1", display: "!1" })).toEqual([expect.objectContaining({ author: "bob", verdict: "request-changes" })]);
   });
 
   it("creates a backlog from a plan file, dry run first", async () => {

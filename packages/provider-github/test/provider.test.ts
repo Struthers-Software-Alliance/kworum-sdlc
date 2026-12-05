@@ -30,6 +30,7 @@ function fakeGitHub(me = "octo-user") {
   const contentRequests: { path: string; ref?: string }[] = [];
   const pulls: { head: string; base: string; title: string; body: string }[] = [];
   const reviewRequests: { pull_number: number; reviewers: string[] }[] = [];
+  const reviews: { pull_number: number; event: string; body: string }[] = [];
   let clock = 0;
   const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, clock++)).toISOString();
   const find = (n: number) => {
@@ -125,6 +126,10 @@ function fakeGitHub(me = "octo-user") {
         pulls.push(p);
         return { data: { number: 100 + pulls.length, html_url: `https://github.com/o/r/pull/${100 + pulls.length}`, user: { login: me } } };
       },
+      createReview: async (p: { pull_number: number; event: string; body: string }) => {
+        reviews.push(p);
+        return { data: {} };
+      },
       requestReviewers: async (p: { pull_number: number; reviewers: string[] }) => {
         if (p.reviewers.includes("outsider")) throw Object.assign(new Error("not a collaborator"), { status: 422 });
         reviewRequests.push(p);
@@ -146,7 +151,7 @@ function fakeGitHub(me = "octo-user") {
       return (await (fn as (p: unknown) => Promise<{ data: unknown[] }>)(p)).data;
     },
   };
-  return { octokit: octokit as unknown as Octokit, issues, comments, subIssues, createParams, files, contentRequests, pulls, reviewRequests };
+  return { octokit: octokit as unknown as Octokit, issues, comments, subIssues, createParams, files, contentRequests, pulls, reviewRequests, reviews };
 }
 
 trackerConformance("github (fake REST client)", () => {
@@ -216,6 +221,23 @@ describe("GitHubProvider specifics", () => {
     expect(await gh.readFile("./docs/sdlc/a/initiative-summary.md")).toBe("## Overview\n\nHello ✓\n");
     expect(fake.contentRequests[0]).toEqual(expect.objectContaining({ path: "docs/sdlc/a/initiative-summary.md", ref: "trunk" }));
     expect(await gh.readFile("docs/missing.md")).toBeNull();
+    // a pull request's own files, from its branch
+    await gh.readFile("docs/sdlc/a/initiative-summary.md", "feature/issue-1-a");
+    expect(fake.contentRequests.at(-1)).toEqual(expect.objectContaining({ ref: "feature/issue-1-a" }));
+  });
+
+  it("submits reviews with the backend's verdicts", async () => {
+    const fake = fakeGitHub();
+    const gh = new GitHubProvider({ owner: "o", repo: "r", octokit: fake.octokit });
+    const pr = { backend: "github" as const, id: "7", display: "#7" };
+    await gh.submitReview(pr, { verdict: "approve", body: "AC-1 is tested." });
+    await gh.submitReview(pr, { verdict: "request-changes", body: "Missing the report." });
+    await gh.submitReview(pr, { verdict: "comment", body: "A note." });
+    expect(fake.reviews.map((r) => [r.pull_number, r.event])).toEqual([
+      [7, "APPROVE"],
+      [7, "REQUEST_CHANGES"],
+      [7, "COMMENT"],
+    ]);
   });
 
   it("requests reviewers on a new pull request, skipping the author and tolerating non-collaborators", async () => {

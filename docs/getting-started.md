@@ -79,6 +79,7 @@ Open Claude Code in the repository.
 | See what you can do now | `/kw:next` |
 | Accept ready work and build it | `/kw:review-queue`, then `/kw:dev-work` |
 | Finish it and open the pull request | `/kw:dev-complete` |
+| Review a teammate's pull request | `/kw:pr-review` |
 | Test merged work | `/kw:test-queue` (tester) |
 | Sign off | `/kw:uat` (product owner) |
 

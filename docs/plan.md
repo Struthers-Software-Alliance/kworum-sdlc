@@ -288,7 +288,7 @@ tests** → Simon UATs.
 - **Quality:** `evals/` for the validator, test planner, `dev-complete` (seeded bugs) and `test-queue`, run in CI on skill changes.
 - **Second pilot:** a repo with a different stack and team shape, to flush out anything formful-specific.
 - **Also:**
-  - `pr-review` skill;
+  - ✅ `pr-review` skill: a reviewer checks someone else's pull request (pr-validate on its own files, the change against the criteria with the `code-reviewer`, the report's evidence and manual test script) and leaves a review they decided on. `kw_review_queue`, `kw_pull_request` and `kw_review_pull_request`; `kw review`. Refuses a review of one's own pull request, and approval until pr-validate's other checks pass. Never merges;
   - headless agents (triage, stale-item nudges);
   - optional per-PR preview environments, so testing can happen before merge.
 

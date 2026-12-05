@@ -165,6 +165,8 @@ export interface PullRequestInfo {
   state: "open" | "merged" | "closed";
   author: Person | null;
   branch: string;
+  /** The branch it merges into. */
+  base?: string;
   approvals: Person[];
   /** When it was merged (ISO 8601), if it was. */
   mergedAt?: string;
@@ -173,6 +175,10 @@ export interface PullRequestInfo {
   /** Its description, as written. */
   body?: string;
 }
+
+/** A reviewer's verdict on a pull request. */
+export const REVIEW_VERDICTS = ["approve", "request-changes", "comment"] as const;
+export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
 
 export interface Deployment {
   id: string;

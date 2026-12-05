@@ -37,13 +37,14 @@ import { exportRoadmap, type RoadmapOptions, type RoadmapResult } from "./roadma
 import { RoleDirectory, sameLogin } from "./roles.js";
 import { documentPath } from "./documents.js";
 import { manualTestSteps, parseTestRuns, renderTestRun, runShortfalls, validateTestRun, type TestRun, type TestStepResult } from "./testing.js";
-import { PRIORITIES, STATES } from "./types.js";
+import { PRIORITIES, REVIEW_VERDICTS, STATES } from "./types.js";
 import type {
   Flag,
   LinkKind,
   Person,
   PullRequestInfo,
   PullRequestRef,
+  ReviewVerdict,
   Role,
   SdlcEvent,
   State,
@@ -53,6 +54,23 @@ import type {
   WorkItemQuery,
   WorkItemRef,
 } from "./types.js";
+
+export interface PullRequestView {
+  pullRequest: PullRequestInfo;
+  /** pr-validate's checks, against the pull request's own files. */
+  validation: PullRequestValidation;
+}
+
+export interface ReviewQueueEntry {
+  item: WorkItem;
+  pullRequest: PullRequestInfo;
+}
+
+export interface ReviewResult {
+  pullRequest: PullRequestRef;
+  verdict: ReviewVerdict;
+  workItems: WorkItemRef[];
+}
 
 export class SdlcError extends Error {
   constructor(
@@ -792,6 +810,76 @@ export class SdlcService {
         "matching `policy.prValidate.exempt` are not checked.",
     });
     return done("unlinked");
+  }
+
+  // ------------------------------------------------------------------ pull request review
+
+  /** A pull request reference from its number (`12`, `#12`, `!12`). */
+  pullRequestRef(input: string | PullRequestRef): PullRequestRef {
+    if (typeof input !== "string") return input;
+    const repo = this.requireRepo();
+    const id = input.trim().replace(/^[#!]/, "");
+    if (!/^\d+$/.test(id)) throw new SdlcError(`Not a pull request number: "${input}"`);
+    return { backend: repo.backend, id, display: `#${id}` };
+  }
+
+  /** A pull request, with pr-validate's checks run against its own files (read from its branch). */
+  async pullRequestView(input: string | PullRequestRef): Promise<PullRequestView> {
+    const repo = this.requireRepo();
+    const pullRequest = await repo.pullRequest(this.pullRequestRef(input));
+    const validation = await this.validatePullRequest(pullRequest.ref, { readFile: (path) => repo.readFile(path, pullRequest.branch) });
+    return { pullRequest, validation };
+  }
+
+  /**
+   * Open pull requests that deliver work in review and wait for the current user: written by
+   * someone else, and not yet approved by them.
+   */
+  async reviewQueue(): Promise<ReviewQueueEntry[]> {
+    const repo = this.requireRepo();
+    const me = (await this.actor()).person?.login;
+    const out: ReviewQueueEntry[] = [];
+    const seen = new Set<string>();
+    for (const item of await this.tracker.query({ states: ["review"] })) {
+      for (const pr of await repo.pullRequestsFor(item.ref)) {
+        if (pr.state !== "open" || seen.has(pr.ref.id)) continue;
+        if (sameLogin(pr.author?.login, me) || pr.approvals.some((a) => sameLogin(a.login, me))) continue;
+        seen.add(pr.ref.id);
+        out.push({ item, pullRequest: pr });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Leave a review as the current user. Someone other than the author reviews, so the approval
+   * pr-validate requires is independent; and only work that passes pr-validate's other checks
+   * (accepted, with its validation report) can be approved.
+   */
+  async reviewPullRequest(input: string | PullRequestRef, review: { verdict: ReviewVerdict; body: string }): Promise<ReviewResult> {
+    const repo = this.requireRepo();
+    const { pullRequest: pr, validation } = await this.pullRequestView(input);
+    const actor = await this.actor();
+    const who = actor.person?.login ?? "you";
+    const reasons: string[] = [];
+    if (!(REVIEW_VERDICTS as readonly string[]).includes(review.verdict)) reasons.push(`The verdict is one of: ${REVIEW_VERDICTS.join(", ")}.`);
+    if (pr.state !== "open") reasons.push(`${pr.ref.display} is ${pr.state}: only an open pull request can be reviewed.`);
+    if (!actor.roles.length) reasons.push(`Reviewing needs an SDLC role; ${who} has none.`);
+    if (sameLogin(pr.author?.login, actor.person?.login)) {
+      reasons.push(`${pr.ref.display} is ${who}'s own pull request: someone other than its author reviews it, so the approval is independent.`);
+    }
+    if (!review.body.trim()) reasons.push("A review needs a summary: what was checked, and what was found.");
+    if (review.verdict === "approve" && pr.state === "open") {
+      const failing = validation.checks.filter((c) => !c.passed && c.name !== "independent approval");
+      if (failing.length) {
+        reasons.push(
+          `It does not pass pr-validate yet (${failing.map((c) => `${c.name}: ${c.detail}`).join(" ")}). Request changes instead, saying what is missing.`,
+        );
+      }
+    }
+    if (reasons.length) throw new SdlcError(`Review refused for ${pr.ref.display}`, reasons);
+    await repo.submitReview(pr.ref, { verdict: review.verdict, body: review.body.trim() });
+    return { pullRequest: pr.ref, verdict: review.verdict, workItems: pr.workItems };
   }
 
   private async reportCheck(item: WorkItem, readFile: (path: string) => Promise<string | null>): Promise<PullRequestCheck> {
