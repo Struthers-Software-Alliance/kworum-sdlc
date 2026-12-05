@@ -310,6 +310,7 @@ permissions:
   contents: write
   issues: write
   pull-requests: write
+  deployments: read # the deployment sync reads them
 
 jobs:
   # Merge and deployment sync, the gate check and the roadmap: one run at a time, none cancelled.

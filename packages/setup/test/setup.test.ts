@@ -211,6 +211,8 @@ describe("kw adopt", () => {
     expect(workflow.jobs.kworum.concurrency).toEqual({ group: "kworum-sdlc", "cancel-in-progress": false });
     expect(workflow.jobs["pr-validate"].concurrency["cancel-in-progress"]).toBe(true);
     expect(workflow.jobs["pr-validate"].permissions).toEqual({ contents: "read", issues: "read", "pull-requests": "read" });
+    // the daily sweep reads deployments (a 403 without this stopped the gate check and roadmap)
+    expect(workflow.permissions).toEqual({ contents: "write", issues: "write", "pull-requests": "write", deployments: "read" });
     expect(plan.nextSteps).toContain("Add a `pull_request` trigger to CI so validation reports can link to CI runs before merge.");
 
     const mem = new MemoryProvider({ currentUser: { login: "alice" } });

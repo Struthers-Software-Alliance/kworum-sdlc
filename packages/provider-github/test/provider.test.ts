@@ -317,3 +317,17 @@ describe("GitHubProvider: pull requests for a work item", () => {
     expect((await gh.pullRequestsFor(item(1))).map((p) => p.ref.display)).toEqual(["#10"]); // linked and in the body: once
   });
 });
+
+describe("GitHubProvider: deployments", () => {
+  it("says which permission is missing when the token cannot read deployments", async () => {
+    const octokit = {
+      repos: {
+        listDeployments: async () => {
+          throw Object.assign(new Error("Resource not accessible by integration"), { status: 403 });
+        },
+      },
+    };
+    const gh = new GitHubProvider({ owner: "o", repo: "r", octokit: octokit as unknown as Octokit });
+    await expect(gh.deployments({ environment: "staging" })).rejects.toThrow(/Cannot read o\/r's deployments.*`deployments: read` under `permissions:`.*kw adopt --force/);
+  });
+});
