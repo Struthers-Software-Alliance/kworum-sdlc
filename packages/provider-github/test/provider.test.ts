@@ -257,3 +257,63 @@ describe("GitHubProvider specifics", () => {
     expect(issues[0]!.labels.map((l) => l.name).sort()).toEqual(["accessibility", "priority:normal", "state:ready", "type:feature"]);
   });
 });
+
+describe("GitHubProvider: pull requests for a work item", () => {
+  interface FakePull { number: number; body: string; state: "open" | "closed"; merged_at?: string; author: string }
+
+  /** Pull requests and issue timelines only; counts the listings so caching shows. */
+  function fakePulls(pullList: FakePull[], crossRefs: Record<number, number[]>) {
+    const calls = { list: 0 };
+    const octokit = {
+      issues: {
+        listEventsForTimeline: async (p: { issue_number: number }) => ({
+          data: (crossRefs[p.issue_number] ?? []).map((n) => ({ event: "cross-referenced", source: { issue: { number: n, pull_request: {}, repository: { full_name: "o/r" } } } })),
+        }),
+      },
+      pulls: {
+        list: async (p: { state: "open" | "closed" }) => {
+          calls.list++;
+          return { data: pullList.filter((x) => x.state === p.state).map(({ number, body }) => ({ number, body })) };
+        },
+        get: async (p: { pull_number: number }) => {
+          const x = pullList.find((y) => y.number === p.pull_number)!;
+          return {
+            data: {
+              number: x.number, title: `PR ${x.number}`, html_url: `https://github.com/o/r/pull/${x.number}`, state: x.state,
+              merged_at: x.merged_at ?? null, user: { login: x.author }, head: { ref: `b${x.number}` }, base: { ref: "main" }, body: x.body,
+            },
+          };
+        },
+        listReviews: async () => ({ data: [] }),
+      },
+      paginate: async (fn: (p: unknown) => Promise<{ data: unknown[] }>, p: unknown) => (await fn(p)).data,
+    };
+    return { gh: new GitHubProvider({ owner: "o", repo: "r", octokit: octokit as unknown as Octokit }), calls };
+  }
+  const item = (n: number) => ({ backend: "github" as const, id: String(n), display: `#${n}` });
+
+  it("finds a pull request GitHub did not link, from the closing reference in its body", async () => {
+    // #10: a person opened it, so GitHub linked it. #11 and #12: written with the Actions token, unlinked.
+    const { gh } = fakePulls(
+      [
+        { number: 10, body: "Closes #1", state: "open", author: "alice" },
+        { number: 11, body: "Closes #2\n\nAdds a README.", state: "open", author: "github-actions[bot]" },
+        { number: 12, body: "Fixes #3", state: "closed", merged_at: "2026-01-02T00:00:00Z", author: "github-actions[bot]" },
+        { number: 13, body: "Mentions #2 but closes nothing.", state: "open", author: "bob" },
+        { number: 14, body: "Closes other/repo#2", state: "open", author: "bob" },
+      ],
+      { 1: [10] },
+    );
+    expect((await gh.pullRequestsFor(item(1))).map((p) => p.ref.display)).toEqual(["#10"]);
+    expect((await gh.pullRequestsFor(item(2))).map((p) => [p.ref.display, p.state, p.author?.login])).toEqual([["#11", "open", "github-actions[bot]"]]);
+    expect((await gh.pullRequestsFor(item(3))).map((p) => [p.ref.display, p.state])).toEqual([["#12", "merged"]]);
+    expect(await gh.pullRequestsFor(item(4))).toEqual([]);
+  });
+
+  it("lists the repository's pull requests once for many lookups", async () => {
+    const { gh, calls } = fakePulls([{ number: 10, body: "Closes #1", state: "open", author: "alice" }], { 1: [10] });
+    for (const n of [1, 2, 3, 1]) await gh.pullRequestsFor(item(n));
+    expect(calls.list).toBe(2); // one open listing and one closed, shared by the four lookups
+    expect((await gh.pullRequestsFor(item(1))).map((p) => p.ref.display)).toEqual(["#10"]); // linked and in the body: once
+  });
+});
