@@ -206,7 +206,7 @@ export function renderTeamReadme(a: SetupAnswers): string {
     "|---|---|",
     "| Product owner | `/kw:plan-initiative`, `/kw:derive-backlog`, `/kw:create-backlog`, `/kw:create-work-item`, `/kw:review-queue --po`, `/kw:uat` |",
     "| Architect | `/kw:propose-architecture` |",
-    "| Engineer | `/kw:review-queue`, `/kw:dev-work`, `/kw:dev-complete`, `/kw:create-task`, `/kw:request-infrastructure`, `/kw:derive-foundation-tasks` |",
+    "| Engineer | `/kw:review-queue`, `/kw:dev-work`, `/kw:dev-complete`, `/kw:pr-review`, `/kw:create-task`, `/kw:request-infrastructure`, `/kw:derive-foundation-tasks` |",
     "| Tester | `/kw:test-queue`, `/kw:create-work-item` (bugs and defects) |",
     "| Anyone | `/kw:next` (what to do now), `/kw:status` (where an item stands) |",
     "",

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { GATE_CHECK_MODES, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type State, type WorkItem } from "@kworum-sdlc/core";
+import { GATE_CHECK_MODES, REVIEW_VERDICTS, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type ReviewVerdict, type State, type WorkItem } from "@kworum-sdlc/core";
 import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook, projectDir } from "@kworum-sdlc/runtime";
 
 const USAGE = `kw <command> [options]
@@ -36,6 +36,10 @@ Work with items
                                        progress, what needs attention, stage times, cycle time,
                                        test pass rate, escape rate
   test-runs <ref>                      the test runs recorded on an item, against its manual test script
+  review                               pull requests waiting for your review
+  review <number>                      a pull request and pr-validate's checks against its own files
+  review <number> <approve|request-changes|comment> --comment text
+                                       leave your review (never on your own; approve once it validates)
   check <ref> <transition> [--comment text] [--system]
                                        would the transition be allowed? (exit 1 if not)
   transition <ref> <transition> [--comment text] [--system] [--committed YYYY-MM-DD]
@@ -314,6 +318,30 @@ async function main(argv: string[]): Promise<number> {
       );
       out(renderPullRequestValidation(v), v);
       return v.passed ? 0 : 1;
+    }
+    case "review": {
+      if (!args[0]) {
+        const queue = await service.reviewQueue();
+        const lines = queue.map((e) => `${e.pullRequest.ref.display} ${e.pullRequest.title} (by ${e.pullRequest.author?.login ?? "unknown"}; ${e.item.ref.display} ${e.item.title})`);
+        out(lines.join("\n") || "No pull requests wait for your review.", queue);
+        return 0;
+      }
+      if (!args[1]) {
+        const v = await service.pullRequestView(args[0]);
+        const pr = v.pullRequest;
+        const head = [
+          `${pr.ref.display} ${pr.title} (${pr.state})`,
+          `  ${pr.branch} → ${pr.base ?? "?"}, by ${pr.author?.login ?? "unknown"}; approved by ${pr.approvals.map((a) => a.login).join(", ") || "nobody yet"}`,
+          "",
+        ];
+        out([...head, renderPullRequestValidation(v.validation)].join("\n"), v);
+        return 0;
+      }
+      if (!(REVIEW_VERDICTS as readonly string[]).includes(args[1])) throw new UsageError(`Usage: kw review <number> <${REVIEW_VERDICTS.join("|")}> --comment text`);
+      if (!values.comment) throw new UsageError("A review needs --comment: what was checked, and what was found.");
+      const r = await service.reviewPullRequest(args[0], { verdict: args[1] as ReviewVerdict, body: values.comment });
+      out(`${r.pullRequest.display}: ${r.verdict} recorded.`, r);
+      return 0;
     }
     case "gate-check": {
       const mode = values.mode;

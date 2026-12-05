@@ -92,6 +92,7 @@ In Claude Code, from the repository:
 | `/kw:create-task` | engineer | A task with a Definition of Done, straight into development |
 | `/kw:dev-work` | engineer | The item's branch, an approved test plan before code, tests first, a resumable work plan |
 | `/kw:dev-complete` | engineer | Code review, tests per criterion, validation, docs, then the pull request with its validation report |
+| `/kw:pr-review` | engineer (not the author) | Someone else's pull request: its checks, the change against the criteria, the report's evidence and manual test script; drafts the review for you to approve or request changes. Never merges |
 | `/kw:test-queue` | tester | Items ready to test: run the manual test script (the `functional-tester` can drive the browser), record the run, then pass or file defects |
 | `/kw:uat` | product owner | Work that passed testing: review it against the need, then pass UAT or file defects |
 | `/kw:next` | anyone | Your queues and your own work, and the one thing to do next |
@@ -111,6 +112,7 @@ kw dashboard --days 30                 # flow and quality over the last 30 days
 kw transition 42 accept --committed 2026-12-20   # accept, committing to a done-by date
 kw commit 42 2026-12-27 --comment "…"  # move the date, saying why
 kw test-runs 42                        # the test runs recorded on an item, against its manual test script
+kw review                              # pull requests waiting for your review; kw review 12: one, with its checks
 kw bootstrap                           # (re)create the SDLC labels
 ```
 

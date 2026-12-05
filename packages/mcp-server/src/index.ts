@@ -11,6 +11,7 @@ import {
   FLAGS,
   LINK_KINDS,
   PRIORITIES,
+  REVIEW_VERDICTS,
   ROLES,
   SdlcError,
   STATES,
@@ -20,6 +21,8 @@ import {
   renderDashboard,
   reviewCriteria,
   type Criterion,
+  type PullRequestInfo,
+  type ReviewVerdict,
   type Role,
   type TestStepResult,
   type WorkItem,
@@ -77,6 +80,20 @@ function brief(item: WorkItem) {
     owner: item.owner?.login ?? null,
     priority: item.priority,
     url: item.url,
+  };
+}
+
+function pullRequestBrief(pr: PullRequestInfo) {
+  return {
+    pullRequest: pr.ref.display,
+    url: pr.ref.url,
+    title: pr.title,
+    state: pr.state,
+    author: pr.author?.login ?? null,
+    branch: pr.branch,
+    base: pr.base ?? null,
+    approvals: pr.approvals.map((p) => p.login),
+    workItems: pr.workItems.map((w) => w.display),
   };
 }
 
@@ -617,6 +634,53 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
         reviewers,
       });
       return { pullRequest: pr.display, url: pr.url, reviewers };
+    }),
+  );
+
+  const PrArg = z.string().min(1).describe('Pull request number, e.g. "12" or "#12".');
+
+  server.registerTool(
+    "kw_review_queue",
+    {
+      title: "Pull requests to review",
+      description:
+        "Open pull requests delivering work in review that wait for you: written by someone else and not yet approved by you, each with its work item.",
+      inputSchema: {},
+    },
+    run(async (rt) =>
+      (await rt.service.reviewQueue()).map((e) => ({ item: brief(e.item), pullRequest: pullRequestBrief(e.pullRequest) })),
+    ),
+  );
+
+  server.registerTool(
+    "kw_pull_request",
+    {
+      title: "Pull request",
+      description:
+        "A pull request: its branch and base, author, approvals, the work items it closes, its description, and pr-validate's checks against its own files (accepted work, the validation report, an independent approval).",
+      inputSchema: { number: PrArg },
+    },
+    run(async (rt, a: { number: string }) => {
+      const v = await rt.service.pullRequestView(a.number);
+      return { ...pullRequestBrief(v.pullRequest), body: v.pullRequest.body ?? "", validation: v.validation };
+    }),
+  );
+
+  server.registerTool(
+    "kw_review_pull_request",
+    {
+      title: "Review pull request",
+      description:
+        "Leave your review on an open pull request: approve, request-changes or comment, with a summary of what was checked and found. Refused on your own pull request, and approval is refused until pr-validate's other checks pass. It never merges: merging is a person's decision.",
+      inputSchema: {
+        number: PrArg,
+        verdict: z.enum(REVIEW_VERDICTS),
+        body: z.string().min(1).describe("The review: what was checked, findings with file and line, and what must change."),
+      },
+    },
+    run(async (rt, a: { number: string; verdict: ReviewVerdict; body: string }) => {
+      const r = await rt.service.reviewPullRequest(a.number, { verdict: a.verdict, body: a.body });
+      return { pullRequest: r.pullRequest.display, url: r.pullRequest.url, verdict: r.verdict, workItems: r.workItems.map((w) => w.display) };
     }),
   );
 

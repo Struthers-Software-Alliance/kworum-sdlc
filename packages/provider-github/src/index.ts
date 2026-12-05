@@ -13,6 +13,7 @@ import type {
   Person,
   PullRequestInfo,
   PullRequestRef,
+  ReviewVerdict,
   RefCodec,
   RepoProvider,
   SdlcEvent,
@@ -378,6 +379,7 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
       state: data.merged_at ? "merged" : data.state === "closed" ? "closed" : "open",
       author: data.user ? toPerson(data.user) : null,
       branch: data.head.ref,
+      base: data.base.ref,
       approvals: [...latest].filter(([, s]) => s === "APPROVED").map(([login]) => ({ login })),
       ...(data.merged_at ? { mergedAt: data.merged_at } : {}),
       workItems: closingRefs(data.body, this.owner, this.repo).map((x) => this.mkRef(x)),
@@ -407,9 +409,14 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
     return out;
   }
 
-  async readFile(path: string): Promise<string | null> {
+  async submitReview(pr: PullRequestRef, review: { verdict: ReviewVerdict; body: string }): Promise<void> {
+    const event = review.verdict === "approve" ? "APPROVE" : review.verdict === "request-changes" ? "REQUEST_CHANGES" : "COMMENT";
+    await this.gh.pulls.createReview({ ...this.base, pull_number: Number(pr.id), event, body: review.body });
+  }
+
+  async readFile(path: string, branch?: string): Promise<string | null> {
     try {
-      const { data } = await this.gh.repos.getContent({ ...this.base, path: path.replace(/^\.?\//, ""), ref: this.defaultBranch });
+      const { data } = await this.gh.repos.getContent({ ...this.base, path: path.replace(/^\.?\//, ""), ref: branch ?? this.defaultBranch });
       if (Array.isArray(data) || data.type !== "file" || !("content" in data)) return null;
       return Buffer.from(data.content, (data.encoding as BufferEncoding) || "base64").toString("utf8");
     } catch (e) {

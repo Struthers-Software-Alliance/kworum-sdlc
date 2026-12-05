@@ -187,3 +187,67 @@ describe("after the merge", () => {
     });
   });
 });
+
+describe("reviewing a pull request", () => {
+  /** bob accepted the feature, opened its pull request and submitted it for review. */
+  async function inReview() {
+    const ref = await feature();
+    const branch = `feature/issue-${ref.id}-reminder`;
+    const pr = await openPr(branch, "Sends the reminder.", [ref]);
+    await as("bob").transition(ref, "submit-for-review");
+    return { ref, pr, branch, report: `docs/sdlc/work/${ref.id}/validation-report.md` };
+  }
+
+  it("queues work in review for everyone but its author, until they approve", async () => {
+    const { pr, branch, report } = await inReview();
+    expect(await as("bob").reviewQueue()).toEqual([]);
+    const queue = await as("alice").reviewQueue();
+    expect(queue.map((e) => [e.pullRequest.ref.id, e.item.state])).toEqual([[pr.id, "review"]]);
+
+    mem.setFile(report, REPORT, branch);
+    await as("alice").reviewPullRequest(pr.id, { verdict: "approve", body: "Checked AC-1 against reminder.test.ts." });
+    expect(await as("alice").reviewQueue()).toEqual([]);
+  });
+
+  it("validates the pull request against the files on its own branch", async () => {
+    const { pr, branch, report } = await inReview();
+    const before = await as("alice").pullRequestView(`#${pr.id}`);
+    expect(before.pullRequest).toMatchObject({ branch, base: "main", author: { login: "bob" } });
+    expect(before.validation.checks.find((c) => c.name.endsWith("validation report"))).toMatchObject({ passed: false });
+
+    mem.setFile(report, REPORT, branch);
+    // the default branch does not have it: only the pull request does
+    expect(await mem.readFile(report)).toBeNull();
+    const after = await as("alice").pullRequestView(pr.id);
+    expect(after.validation.checks.filter((c) => !c.passed).map((c) => c.name)).toEqual(["independent approval"]);
+  });
+
+  it("refuses a review of one's own pull request, and approval before it validates", async () => {
+    const { pr, branch, report } = await inReview();
+    await expect(as("bob").reviewPullRequest(pr.id, { verdict: "approve", body: "Looks good." })).rejects.toThrow(/bob's own pull request: someone other than its author/);
+    await expect(as("alice").reviewPullRequest(pr.id, { verdict: "approve", body: "Looks good." })).rejects.toThrow(
+      /does not pass pr-validate yet \(#\d+ validation report: .*is not in this pull request.*\)\. Request changes instead/,
+    );
+    await expect(as("alice").reviewPullRequest(pr.id, { verdict: "comment", body: "  " })).rejects.toThrow(/needs a summary/);
+
+    await as("alice").reviewPullRequest(pr.id, { verdict: "request-changes", body: "The validation report is missing." });
+    expect((await mem.pullRequest(pr)).approvals).toEqual([]);
+
+    mem.setFile(report, REPORT, branch);
+    const r = await as("alice").reviewPullRequest(pr.id, { verdict: "approve", body: "AC-1 is built and tested." });
+    expect(r).toMatchObject({ verdict: "approve", workItems: [expect.objectContaining({ id: "1" })] });
+    expect(mem.reviewsOf(pr).map((x) => [x.author, x.verdict])).toEqual([
+      ["alice", "request-changes"],
+      ["alice", "approve"],
+    ]);
+    expect((await as("alice").pullRequestView(pr.id)).validation.passed).toBe(true);
+  });
+
+  it("refuses a review of a merged pull request, and by someone with no SDLC role", async () => {
+    const { pr } = await inReview();
+    await expect(as("mallory").reviewPullRequest(pr.id, { verdict: "comment", body: "Hi." })).rejects.toThrow(/needs an SDLC role; mallory has none/);
+    mem.mergePullRequest(pr, [{ login: "alice" }]);
+    await expect(as("alice").reviewPullRequest(pr.id, { verdict: "comment", body: "Late note." })).rejects.toThrow(/is merged: only an open pull request/);
+    await expect(as("alice").pullRequestView("twelve")).rejects.toThrow(/Not a pull request number/);
+  });
+});

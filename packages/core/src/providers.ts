@@ -5,6 +5,7 @@ import type {
   Person,
   PullRequestInfo,
   PullRequestRef,
+  ReviewVerdict,
   SdlcEvent,
   State,
   WorkItem,
@@ -113,6 +114,9 @@ export interface RepoProvider {
   /**
    * A file's content on the default branch, or null if it is not there. Stage documents count
    * as approved once they are merged, so gates read them here rather than from a working tree.
+   * With `branch`, the file as it is on that branch instead (a pull request's own files).
    */
-  readFile(path: string): Promise<string | null>;
+  readFile(path: string, branch?: string): Promise<string | null>;
+  /** Leave a review on an open pull request as the current user. */
+  submitReview(pr: PullRequestRef, review: { verdict: ReviewVerdict; body: string }): Promise<void>;
 }

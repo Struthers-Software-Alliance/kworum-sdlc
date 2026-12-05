@@ -18,10 +18,12 @@ their other unfinished items (`mine`), with what they can do on each (`canDo`) a
 If it fails because the repository has no `.kworum/config.yml`, say the repository is not on the
 SDLC yet, and stop.
 
+Then `kw_review_queue`: other people's pull requests waiting for the user's review.
+
 ## 2. Show
 
 Start with **finishing**: the user's own items in `development` or `review` come before anything
-new. Then each queue, under its label, as a short table: ref, priority, type, title, and, if the
+new. Reviews come next: a pull request waiting for review holds up a teammate's work. Then each queue, under its label, as a short table: ref, priority, type, title, and, if the
 user cannot act on it yet, the first reason verbatim.
 
 For each queue, name the skill that works it:
@@ -35,6 +37,7 @@ For each queue, name the skill that works it:
 | Initiative Summaries to finish (`summary-complete`) | `/plan-initiative` |
 | Architecture proposals to approve (`approve-architecture`) | review and merge the proposal's pull request, then `kw_transition` with `approve-architecture` |
 | Initiatives to close (`complete`) | `kw_transition` with `complete` |
+| Pull requests to review (`kw_review_queue`) | `/pr-review <number>` |
 
 For the user's own items, map what they can do:
 

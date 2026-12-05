@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Reviews one work item's change before its pull request opens - whether it meets each acceptance criterion, correctness bugs, security, and the repository's own rules - and returns findings ranked blocker, should-fix or nit, with the file and line. Read-only. Used by the dev-complete skill.
+description: Reviews one work item's change, before its pull request opens or while it is reviewed - whether it meets each acceptance criterion, correctness bugs, security, and the repository's own rules - and returns findings ranked blocker, should-fix or nit, with the file and line. Read-only. Used by the dev-complete and pr-review skills.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -16,9 +16,11 @@ You receive:
 
 - the work item: ref, acceptance criteria with ids, or a Definition of Done;
 - the path of its work plan;
-- the base commit.
+- the base commit;
+- the head, when it is not `HEAD`: a pull request under review, fetched but not checked out.
 
-The change is `git diff <base>...HEAD`. Read:
+The change is `git diff <base>...<head>` (`HEAD` unless a head is given). Read files as they
+are at the head: `git show <head>:<path>` when it is not checked out. Read:
 
 - the whole diff;
 - the files it touches, in full, where the context matters;
