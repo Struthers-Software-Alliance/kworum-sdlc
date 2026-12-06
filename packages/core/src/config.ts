@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { GATE_CHECK_MODES } from "./integrity.js";
+import { NudgePolicySchema } from "./nudges.js";
 import { FLAGS, ROLES, STATES, WORK_ITEM_TYPES } from "./types.js";
 
 /**
@@ -142,6 +143,8 @@ export const RepoConfigSchema = z.object({
       gateCheck: z.enum(GATE_CHECK_MODES).default("report"),
       /** pr-validate (ADR-008): branches it does not check, besides kworum/*, dependabot/* and renovate/*. */
       prValidate: z.object({ exempt: z.array(z.string()).default([]) }).default({ exempt: [] }),
+      /** Reminders on items that waited too long (ADR-010). Absent: none. `nudges: {}` uses the defaults. */
+      nudges: NudgePolicySchema.optional(),
     })
     .default({ selfApproval: {}, gateCheck: "report", prValidate: { exempt: [] } }),
   environments: z
