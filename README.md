@@ -26,7 +26,7 @@ You need [Claude Code](https://claude.com/claude-code), Node 22 or later, and Gi
 `gh auth login`, or a `GITHUB_TOKEN`. The repository is private for now, so you also need read
 access to it.
 
-**The Claude Code plugin** (skills and the `kw` MCP server). In Claude Code:
+**The Claude Code plugin** (skills and the `sdlc` MCP server). In Claude Code:
 
 ```
 /plugin marketplace add Struthers-Software-Alliance/kworum-sdlc

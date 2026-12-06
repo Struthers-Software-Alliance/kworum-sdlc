@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "kw": {
+    "sdlc": {
       "command": "node",
       "args": [
         "${CLAUDE_PLUGIN_ROOT}/bin/kw-mcp.mjs"
