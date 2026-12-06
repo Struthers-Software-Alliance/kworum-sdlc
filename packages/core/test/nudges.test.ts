@@ -121,7 +121,9 @@ describe("stale-item nudges", () => {
     later(7);
     const again = await as("ci").nudge();
     expect(again.results[0]!.reasons.map((r) => r.kind)).toEqual(["waiting", "flagged"]);
-    expect(nudges(ref).at(-1)!.body).toContain("- It has been blocked for 7 days.");
+    expect(nudges(ref).at(-1)!.body).toContain(
+      "- It has been blocked for 7 days. No open item is recorded as blocking it: once what holds it back is resolved, remove the `blocked` flag.",
+    ); // flagged by hand, not by a defect
   });
 
   it("remind the owner of an item past its committed date, and say how to move the date", async () => {
@@ -132,6 +134,50 @@ describe("stale-item nudges", () => {
     expect(results[0]).toMatchObject({ who: ["bob"], reasons: [{ kind: "overdue", what: "2026-12-03", days: 1 }] });
     expect(nudges(ref)[0]!.body).toContain("- It is 1 day past the date committed to, 2026-12-03.");
     expect(nudges(ref)[0]!.body).toContain("Move it on (`submit-for-review`), commit to a new date, or comment on why it waits.");
+  });
+
+  it("name what blocks an item, not a step its flag refuses", async () => {
+    const ref = await ready("Reminders");
+    await as("bob").transition(ref, "accept");
+    const { ref: defect } = await as("carol").create({
+      type: "defect",
+      title: "Reminder sent twice",
+      summary: "Seen in testing.",
+      acceptanceCriteria: [{ id: "AC-1", text: "Given a reminder, when it is due, then it is sent once." }],
+      links: [{ kind: "parent", ref }],
+    });
+    later(7); // blocked 7 days; 7 days in development (limit 10)
+    const { results } = await as("ci").nudge();
+    expect(results.map((r) => [r.ref.display, r.reasons.map((x) => x.kind)])).toEqual([[ref.display, ["flagged"]]]); // the defect: 7 days in development
+    expect(nudges(ref)[0]!.body).toBe(
+      [
+        `**SDLC** reminder: @bob: ${ref.display} needs attention.`,
+        "",
+        `- It has been blocked for 7 days. It is unblocked once ${defect.display} reaches \`testing\`.`,
+        "",
+        "Comment on why it waits.", // not submit-for-review: it refuses a blocked item
+        "",
+        NUDGE_MARKER,
+      ].join("\n"),
+    );
+  });
+
+  it("ask for the answer an item waiting for clarification needs", async () => {
+    const ref = await ready("Reminders");
+    await as("bob").transition(ref, "reject", { comment: "AC-1: which timezone?" }); // back to intake, for alice
+    later(7);
+    await as("ci").nudge();
+    expect(nudges(ref)[0]!.body).toBe(
+      [
+        `**SDLC** reminder: @alice: ${ref.display} needs attention.`,
+        "",
+        "- It has been waiting for clarification for 7 days. Answer the question raised on it first.",
+        "",
+        "Move it on (`mark-ready`), or comment on why it waits.",
+        "",
+        NUDGE_MARKER,
+      ].join("\n"),
+    );
   });
 
   it("say what a dry run would do, and change nothing", async () => {

@@ -100,22 +100,65 @@ export function findNudges(
   return out.sort((a, b) => Math.max(...b.reasons.map((r) => r.days)) - Math.max(...a.reasons.map((r) => r.days)));
 }
 
-const plural = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+/**
+ * Whether the item's flags let a transition with these preconditions through. The reminder
+ * names only the transitions that do: a blocked item cannot pass `not-blocked`, whatever else
+ * is done.
+ */
+export function flagsAllow(flags: readonly string[], requires: readonly string[]): boolean {
+  return requires.every((r) =>
+    r === "not-blocked"
+      ? !flags.includes("blocked")
+      : r === "no-needs-clarification"
+        ? !flags.includes("needs-clarification")
+        : r.startsWith("flag:")
+          ? flags.includes(r.slice("flag:".length))
+          : true,
+  );
+}
 
-/** The reminder comment. `who`: the logins it is for (the owner, or the people who can move it on). */
-export function renderNudge(n: Nudge, who: readonly string[], next: readonly string[]): string {
+/** What else the reminder says: the transitions that move it on, and what blocks it. */
+export interface NudgeContext {
+  /** The logins it is for: the owner, or the people who can move it on. */
+  who: readonly string[];
+  /** The transitions that move it on that its flags allow. */
+  next: readonly string[];
+  /** The open items that block it (`blocksParent`), and the state that unblocks it. */
+  blockedBy?: readonly { refs: readonly string[]; until: string }[];
+}
+
+const plural = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+const list = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+
+/** The reminder comment. */
+export function renderNudge(n: Nudge, ctx: NudgeContext): string {
+  const unblock = (ctx.blockedBy ?? [])
+    .filter((b) => b.refs.length)
+    .map((b) => ` It is unblocked once ${list(b.refs)} ${b.refs.length === 1 ? "reaches" : "reach"} \`${b.until}\`.`)
+    .join("");
   const lines = n.reasons.map((r) =>
     r.kind === "waiting"
       ? `- It has been in \`${r.what}\` for ${plural(r.days)} (the team's limit is ${r.limit}).${r.what === "review" ? " Its pull request needs a review (`/kw:pr-review`) and a merge." : ""}`
       : r.kind === "flagged"
-        ? `- It has been ${r.what === "blocked" ? "blocked" : "waiting for clarification"} for ${plural(r.days)}.`
+        ? r.what === "blocked"
+          ? `- It has been blocked for ${plural(r.days)}.${unblock || " No open item is recorded as blocking it: once what holds it back is resolved, remove the `blocked` flag."}`
+          : `- It has been waiting for clarification for ${plural(r.days)}. Answer the question raised on it first.`
         : `- It is ${plural(r.days)} past the date committed to, ${r.what}.`,
   );
-  const to = who.length ? `${who.map((l) => `@${l}`).join(" ")}: ` : "";
+  const to = ctx.who.length ? `${ctx.who.map((l) => `@${l}`).join(" ")}: ` : "";
   const ask = [
-    next.length ? `Move it on (${next.map((t) => `\`${t}\``).join(", ")})` : "Move it on",
+    ctx.next.length ? `move it on (${ctx.next.map((t) => `\`${t}\``).join(", ")})` : null,
     n.reasons.some((r) => r.kind === "overdue") ? "commit to a new date" : null,
-    "or comment on why it waits",
-  ].filter(Boolean);
-  return [`**SDLC** reminder: ${to}${n.item.ref.display} needs attention.`, "", ...lines, "", `${ask.join(", ")}.`, "", NUDGE_MARKER].join("\n");
+    "comment on why it waits",
+  ].filter((x): x is string => !!x);
+  const sentence = ask.length > 1 ? `${ask.slice(0, -1).join(", ")}, or ${ask.at(-1)}` : ask[0]!;
+  return [
+    `**SDLC** reminder: ${to}${n.item.ref.display} needs attention.`,
+    "",
+    ...lines,
+    "",
+    `${sentence[0]!.toUpperCase()}${sentence.slice(1)}.`,
+    "",
+    NUDGE_MARKER,
+  ].join("\n");
 }

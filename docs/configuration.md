@@ -138,7 +138,9 @@ long. `nudges: {}` turns them on with the defaults.
 
 The reminder mentions the item's owner. An item with no owner is waiting in a queue, so the
 reminder mentions the people in the roles that work that queue. For example, the engineers
-for an item that is ready to accept.
+for an item that is ready to accept. It names the steps that move the item on. A blocked item's
+reminder names what blocks it instead, such as its open defects, since no step moves it on
+until they are fixed.
 
 | Setting | Default | |
 |---|---|---|

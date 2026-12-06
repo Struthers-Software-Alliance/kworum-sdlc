@@ -34,8 +34,11 @@ Nudges do not: whether an item has waited too long is a fact in its history.
    waiting to be accepted. A state with no queue falls back to the transitions that move the
    item on without needing a comment, which leaves out rejections and cancellations: an unowned
    item in development goes to the engineers, through `submit-for-review`. The reminder names
-   those transitions. An item in `review` also gets
-   a pointer to `/kw:pr-review`.
+   those transitions, but only the ones the item's flags let through: `submit-for-review` and
+   `test-pass` refuse a blocked item, so its reminder names the open items that block it (its
+   defects) and the state that unblocks it instead, or, flagged by hand with nothing open
+   blocking it, says to remove the flag once the cause is resolved. An item waiting for clarification is asked
+   for the answer first. An item in `review` also gets a pointer to `/kw:pr-review`.
 
 4. **One comment per item, not repeated.** The comment lists every reason and carries a marker.
    An item is reminded again after `every` days (default 7). After a change to its state or
