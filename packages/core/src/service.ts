@@ -19,7 +19,7 @@ import {
   type PullRequestValidation,
 } from "./pullrequests.js";
 import { computeDashboard, type Dashboard, type DashboardInput } from "./metrics.js";
-import { findNudges, renderNudge, type NudgeInput, type NudgeReason } from "./nudges.js";
+import { findNudges, flagsAllow, renderNudge, type NudgeInput, type NudgeReason } from "./nudges.js";
 import {
   GATE_CHECK,
   expectedFlags,
@@ -54,6 +54,7 @@ import type {
   WorkItemPatch,
   WorkItemQuery,
   WorkItemRef,
+  WorkItemType,
 } from "./types.js";
 
 export interface PullRequestView {
@@ -974,10 +975,25 @@ export class SdlcService {
         results.push({ ...base, status: "already-nudged" });
         continue;
       }
-      if (!opts.dryRun) await this.tracker.comment(n.item.ref, renderNudge(n, who, queues.map((r) => r.name)));
+      // Only the transitions its flags let through, and what blocks it when it is blocked.
+      const next = queues.filter((r) => flagsAllow(n.item.flags, r.requires)).map((r) => r.name);
+      if (!opts.dryRun) await this.tracker.comment(n.item.ref, renderNudge(n, { who, next, blockedBy: await this.blockers(n.item) }));
       results.push({ ...base, status: opts.dryRun ? "would-nudge" : "nudged" });
     }
     return { enabled: true, results };
+  }
+
+  /** The open items holding a flag on this one (`blocksParent`: its defects, by default). */
+  private async blockers(item: WorkItem): Promise<{ refs: string[]; until: State }[]> {
+    const out: { refs: string[]; until: State }[] = [];
+    for (const [type, rule] of Object.entries(this.gates.config.creation)) {
+      const blocks = rule?.blocksParent;
+      if (!blocks || !item.flags.includes(blocks.flag)) continue;
+      const children = await this.tracker.query({ parent: item.ref, types: [type as WorkItemType] });
+      const open = children.filter((c) => !reached(c.state, blocks.until, (s) => this.gates.isTerminal(s)));
+      if (open.length) out.push({ refs: open.map((c) => c.ref.display), until: blocks.until });
+    }
+    return out;
   }
 
   // ------------------------------------------------------------------ gate check
