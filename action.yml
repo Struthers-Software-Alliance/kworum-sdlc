@@ -15,6 +15,9 @@ inputs:
   pr-validate:
     description: On a pull request being opened, updated or reviewed, check that it delivers accepted work with its validation report and is approved by someone other than its author. Fails the step if not, so it can be a required check.
     default: "true"
+  nudges:
+    description: On a schedule or a manual run, remind people of items that waited too long, stayed blocked, or passed their committed date (policy.nudges in .kworum/config.yml; nothing if it is not set).
+    default: "true"
   deployments:
     description: Act on successful deployments to the test and production environments named in .kworum/config.yml. To the test environment, note on each item in testing or UAT that it includes where to test it; to production, release the items it includes whose UAT has passed. On a deployment_status event, that deployment; on a schedule or a manual run, the latest successful one to each environment.
     default: "true"
@@ -81,6 +84,13 @@ runs:
         GITHUB_TOKEN: ${{ inputs.token }}
         ISSUE: ${{ github.event_name == 'issues' && github.event.issue.number || '' }}
       run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" gate-check ${ISSUE:+"$ISSUE"}
+
+    - name: Nudge
+      if: ${{ !cancelled() && inputs.nudges == 'true' && inputs.deployment-environment == '' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" nudge
 
     - name: Propose roadmap progress
       if: ${{ !cancelled() && inputs.roadmap == 'true' && inputs.deployment-environment == '' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed')) }}

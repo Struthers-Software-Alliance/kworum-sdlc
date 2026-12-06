@@ -40,6 +40,7 @@ policy:
   selfApproval: { accept: warn, test-pass: block }
   gateCheck: report
   prValidate: { exempt: ["chore/*"] }
+  nudges: { after: { ready: 14, development: 10, review: 2, testing: 5, uat: 7 } }
 
 environments:
   test: staging
@@ -128,6 +129,26 @@ one member, or left unassigned for the role's queue when it has several.
 | `selfApproval` | from `gates.yml` | Separation of duties, per transition: `block` refuses when the same person did the earlier step (accepting their own request, testing or signing off their own work), `warn` allows it and records a warning, `off` does not check. The transitions that check are `accept`, `test-pass` and `uat-pass` |
 | `gateCheck` | `report` | What CI does when an item's state changed without the SDLC tools, for example a label edited by hand: `report` comments on it, `revert` restores the state and comments, `off` does nothing ([ADR-007](decisions/ADR-007-gate-check.md)) |
 | `prValidate.exempt` | `[]` | Branch patterns `kw pr-validate` does not check, besides `kworum/*`, `dependabot/*` and `renovate/*` ([ADR-008](decisions/ADR-008-pr-validate.md)) |
+| `nudges` | none: no reminders | Reminders on items that waited too long; see below ([ADR-010](decisions/ADR-010-nudges.md)) |
+
+#### `policy.nudges`
+
+With `nudges` set, the daily sweep leaves a reminder on each open item that has waited too
+long. `nudges: {}` turns them on with the defaults.
+
+The reminder mentions the item's owner. An item with no owner is waiting in a queue, so the
+reminder mentions the people in the roles that work that queue. For example, the engineers
+for an item that is ready to accept.
+
+| Setting | Default | |
+|---|---|---|
+| `after` | `ready: 14`, `development: 10`, `review: 3`, `testing: 5`, `uat: 7` | Days an item may stay in a state before a reminder. Given, it replaces the whole list: a state left out is never nudged for waiting |
+| `flagged` | `7` | Days an item may stay blocked or needing clarification |
+| `overdue` | `true` | Remind the owner of an item past the date they committed to |
+| `every` | `7` | Days before the same item is reminded again. After a change to its state or flags, it is reminded as soon as it is due again |
+
+Initiatives are never nudged. `kw nudge --dry-run` lists what the sweep would remind, without
+writing anything.
 
 The setup presets set `selfApproval` and `gateCheck` together:
 

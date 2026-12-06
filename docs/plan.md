@@ -289,7 +289,8 @@ tests** → Simon UATs.
 - **Second pilot:** a repo with a different stack and team shape, to flush out anything formful-specific.
 - **Also:**
   - ✅ `pr-review` skill: a reviewer checks someone else's pull request (pr-validate on its own files, the change against the criteria with the `code-reviewer`, the report's evidence and manual test script) and leaves a review they decided on. `kw_review_queue`, `kw_pull_request` and `kw_review_pull_request`; `kw review`. Refuses a review of one's own pull request, and approval until pr-validate's other checks pass. Never merges;
-  - headless agents (triage, stale-item nudges);
+  - ✅ stale-item nudges ([ADR-010](decisions/ADR-010-nudges.md)): with `policy.nudges` set, the daily sweep reminds the owner, or the people who work the item's queue, of items that waited too long in a state, stayed blocked or needing clarification, or passed their committed date. It reminds each item at most once every `every` days. `kw nudge [--dry-run]`. Opt-in, with no model needed;
+  - headless agents: triage (needs a model, and an API key in CI);
   - optional per-PR preview environments, so testing can happen before merge.
 
 ### Phase 7: Azure DevOps (≈3–4 weeks, after everything above works on GitHub)

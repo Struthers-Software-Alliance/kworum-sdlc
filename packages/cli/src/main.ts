@@ -69,7 +69,10 @@ Automation (CI and hooks)
                                        is each item in the state its audit trail gives? Reports or
                                        restores a state changed without the SDLC tools
                                        (policy.gateCheck); without <ref>, every item
-  pr-validate <number>                 does the pull request deliver accepted work, with its validation
+  nudge [--dry-run]                    remind the owner (or the people who can move it on) of each
+                                       item that waited too long, stayed blocked, or passed its
+                                       committed date (policy.nudges; none if it is not set)
+  pr-validate <number>                does the pull request deliver accepted work, with its validation
                                        report (read from the working tree: its checkout), approved by
                                        someone other than its author? (exit 1 if not)
   hook pre-tool-use                    Claude Code hook: the gate guard, reading the event on stdin
@@ -359,6 +362,20 @@ async function main(argv: string[]): Promise<number> {
         r.flags ? `; flags ${[...r.flags.missing.map((f) => `-${f}`), ...r.flags.unexpected.map((f) => `+${f}`)].join(" ")} by hand` : "";
       const lines = shown.map((r) => `${r.ref.display}: ${r.status} (recorded ${r.recorded.join("+") || "none"}, audit trail ${r.expected}${flagNote(r)})`);
       out(lines.join("\n") || `${results.length} item(s) checked: each is in the state its audit trail gives.`, results);
+      return 0;
+    }
+    case "nudge": {
+      const { enabled, results } = await service.nudge({ dryRun: values["dry-run"] });
+      if (!enabled) {
+        out("Nudges are off: policy.nudges is not set in .kworum/config.yml.", { enabled, results });
+        return 0;
+      }
+      const why = (r: (typeof results)[number]) =>
+        r.reasons
+          .map((x) => (x.kind === "waiting" ? `${x.days}d in ${x.what}` : x.kind === "flagged" ? `${x.what} ${x.days}d` : `${x.days}d past ${x.what}`))
+          .join(", ");
+      const lines = results.map((r) => `${r.ref.display}: ${r.status} (${why(r)}) for ${r.who.map((w) => `@${w}`).join(" ") || "nobody"}: ${r.title}`);
+      out(lines.join("\n") || "Nothing needs a nudge.", { enabled, results });
       return 0;
     }
     case "export": {

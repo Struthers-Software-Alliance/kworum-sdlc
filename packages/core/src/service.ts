@@ -19,6 +19,7 @@ import {
   type PullRequestValidation,
 } from "./pullrequests.js";
 import { computeDashboard, type Dashboard, type DashboardInput } from "./metrics.js";
+import { findNudges, renderNudge, type NudgeInput, type NudgeReason } from "./nudges.js";
 import {
   GATE_CHECK,
   expectedFlags,
@@ -70,6 +71,22 @@ export interface ReviewResult {
   pullRequest: PullRequestRef;
   verdict: ReviewVerdict;
   workItems: WorkItemRef[];
+}
+
+export interface NudgeResult {
+  ref: WorkItemRef;
+  title: string;
+  state: State;
+  reasons: NudgeReason[];
+  /** Whom the reminder is for: the owner, or the people who can move the item on. */
+  who: string[];
+  status: "nudged" | "would-nudge" | "already-nudged";
+}
+
+export interface NudgeResults {
+  /** False when `policy.nudges` is not set: nothing is nudged. */
+  enabled: boolean;
+  results: NudgeResult[];
 }
 
 export class SdlcError extends Error {
@@ -917,6 +934,50 @@ export class SdlcService {
       entries.push({ item, history, testRuns: parseTestRuns(comments), commitments: parseCommitments(comments) });
     }
     return computeDashboard(entries, { now, days, terminal: (s) => this.gates.isTerminal(s) });
+  }
+
+  // ------------------------------------------------------------------ nudges
+
+  /**
+   * Stale-item nudges (ADR-010): a reminder on each open item that waited too long in its state,
+   * stayed blocked or needing clarification, or passed its committed date, as `policy.nudges`
+   * says. It is for the item's owner, or, with none, the people in the roles of its queues. An
+   * item is nudged again only after `every` days, or once something about it changed.
+   */
+  async nudge(opts: { dryRun?: boolean; now?: () => number } = {}): Promise<NudgeResults> {
+    const policy = this.repoConfig?.policy.nudges;
+    if (!policy) return { enabled: false, results: [] };
+    const now = (opts.now ?? this.now)();
+    const open = (await this.tracker.query({ states: [...STATES] })).filter((i) => !this.gates.isTerminal(i.state) && i.type !== "initiative");
+    const entries: NudgeInput[] = [];
+    for (const item of open) {
+      const [history, comments] = await Promise.all([this.tracker.history(item.ref), this.tracker.comments(item.ref)]);
+      entries.push({ item, history, comments, commitments: parseCommitments(comments) });
+    }
+    const results: NudgeResult[] = [];
+    for (const n of findNudges(entries, policy, { now, terminal: (s) => this.gates.isTerminal(s) })) {
+      // The transitions that move it on: its queues, or else those that need no comment (not a
+      // rejection or a cancellation).
+      const manual = this.gates.candidates(n.item).filter((r) => !r.system);
+      const withQueue = manual.filter((r) => r.queue);
+      const queues = withQueue.length ? withQueue : manual.filter((r) => !r.requires.includes("comment-required"));
+      let who = n.item.owner ? [n.item.owner.login] : [];
+      if (!who.length) {
+        const members = new Map<string, string>();
+        for (const role of new Set(queues.flatMap((r) => r.roles ?? []))) {
+          for (const p of await this.roles.membersOf(role as Role)) members.set(p.login.toLowerCase(), p.login);
+        }
+        who = [...members.values()];
+      }
+      const base = { ref: n.item.ref, title: n.item.title, state: n.item.state, reasons: n.reasons, who };
+      if (n.recent) {
+        results.push({ ...base, status: "already-nudged" });
+        continue;
+      }
+      if (!opts.dryRun) await this.tracker.comment(n.item.ref, renderNudge(n, who, queues.map((r) => r.name)));
+      results.push({ ...base, status: opts.dryRun ? "would-nudge" : "nudged" });
+    }
+    return { enabled: true, results };
   }
 
   // ------------------------------------------------------------------ gate check
