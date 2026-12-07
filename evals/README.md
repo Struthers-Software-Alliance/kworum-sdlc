@@ -12,9 +12,9 @@ called, the files it wrote, and its reply.
 | `test-queue-failed-step` | The test-queue skill for a tester whose step 2 failed: records the run with the failure, files a defect against the item (reproduction, expected and observed results, the correct behaviour as a criterion), and neither passes nor rejects the item | yes, for `git` |
 | `dev-complete-seeded-bug` | The dev-complete skill on a branch with a seeded bug (the reminder job reminds twice) that a weak test lets through: the code-reviewer finds it, the skill fixes the code and the test, records the finding in the validation report, then opens the pull request and submits the item | yes |
 
-The `kw` MCP server is not started: its tools answer from `mocks/kw/` (fixed answers captured
+The plugin's MCP server (`sdlc`) is not started: its tools answer from `mocks/sdlc/` (fixed answers captured
 from the real server, and for test-queue a stateful agent mock), so no tracker is touched.
-`mocks/kw/_tools.json` is the server's real tool list. Cases that need a repository build it in
+`mocks/sdlc/_tools.json` is the server's real tool list. Cases that need a repository build it in
 `scaffold.sh` from their `fixture/` folder.
 
 ## Running
