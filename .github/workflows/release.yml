@@ -47,8 +47,8 @@ jobs:
         if: steps.version.outputs.new == 'true'
         run: |
           npm run bundle
-          if [ -n "$(git status --porcelain -- bin/)" ]; then
-            echo "::error::bin/ is out of date: v${{ steps.version.outputs.version }} is not released. Run 'npm run bundle' and commit the result."
+          if [ -n "$(git status --porcelain -- bin/ .claude-plugin/)" ]; then
+            echo "::error::bin/ or the plugin manifest is out of date: v${{ steps.version.outputs.version }} is not released. Run 'npm run bundle' and commit the result."
             exit 1
           fi
       - name: Release
@@ -58,5 +58,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           node scripts/release.mjs notes "$VERSION" > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Kworum SDLC $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          # The CLI as an npm package file: people install it from the release, not from git.
+          npm pack --pack-destination "$RUNNER_TEMP"
+          gh release create "v$VERSION" "$RUNNER_TEMP/kworum-sdlc-$VERSION.tgz" --target "$GITHUB_SHA" --title "Kworum SDLC $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           echo "Released [v$VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION)." >> "$GITHUB_STEP_SUMMARY"

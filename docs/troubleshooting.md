@@ -9,6 +9,11 @@ ones that need more than the message.
 
 ## Setting up
 
+**`npm install -g github:…` fails with `EALLOWGIT`, or `kw` then says "Cannot find module …kw.mjs".**
+Install the CLI from the release's package instead
+([getting started](getting-started.md#1-install-2-minutes)). npm 12 refuses installs from git
+unless allowed, and npm 10 installs this repository from git as a link to a deleted clone.
+
 **`kw adopt` says "You are on <branch>, not main" or "main is N commits behind".**
 Adopt reads the repository as it is on the latest default branch and opens its pull request
 from it; anything older would undo newer work. Run `git switch main` and `git pull`, then run it
@@ -112,7 +117,7 @@ See [ADR-009](decisions/ADR-009-deployments.md).
 
 **A `/kw:` skill is missing, or behaves as an older version.**
 Update the plugin (`/plugin marketplace update kworum-sdlc`, then restart Claude Code), and the
-CLI (`npm install -g github:Struthers-Software-Alliance/kworum-sdlc#v0.2.0`).
+CLI (the install commands in [getting started](getting-started.md#1-install-2-minutes)).
 
 **Claude Code refuses a shell command with "Kworum SDLC: …".**
 That is the gate guard. It stops commits to the default branch, code for an item nobody has accepted, merging

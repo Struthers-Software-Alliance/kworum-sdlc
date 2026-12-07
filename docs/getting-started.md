@@ -16,12 +16,15 @@ In Claude Code:
 /plugin install kw@kworum-sdlc
 ```
 
-In a terminal:
+In a terminal, the CLI from the latest release's package (then delete `kworum-sdlc.tgz`):
 
 ```sh
-npm install -g github:Struthers-Software-Alliance/kworum-sdlc#v0.2.0
-kw --help
+gh release download -R Struthers-Software-Alliance/kworum-sdlc -p "*.tgz" -O kworum-sdlc.tgz --clobber
+npm install -g ./kworum-sdlc.tgz
+kw --version
 ```
+
+For a particular release, name its tag after `download` (`gh release download v0.2.1 …`).
 
 ## 2. Set up the repository (5 minutes)
 
@@ -107,7 +110,7 @@ release of the `kw` that wrote it, so a new release changes nothing in your repo
 choose to upgrade:
 
 1. Read the release's changelog section for anything you must do.
-2. Update the CLI: `npm install -g github:Struthers-Software-Alliance/kworum-sdlc#v<version>`.
+2. Update the CLI: the two install commands in [step 1](#1-install-2-minutes) fetch the latest release.
 3. Update the plugin: `/plugin marketplace update kworum-sdlc`, then restart Claude Code.
 4. In the repository, from an up-to-date default branch, `kw adopt --force`. It proposes the
    workflow pinned to the new release in a pull request; merge it.

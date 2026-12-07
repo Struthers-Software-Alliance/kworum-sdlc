@@ -7,6 +7,12 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 
 ## Unreleased
 
+## 0.2.1
+
+- **The CLI installs from the release's package**, `kworum-sdlc-<version>.tgz`, with
+  `gh release download` and `npm install -g` (getting started, step 1). Installing from git no
+  longer works: npm 12 refuses it by default (`EALLOWGIT`), and npm 10 leaves a broken link.
+
 ## 0.2.0
 
 The first release. Versions before it were never released: everyone ran the default branch.

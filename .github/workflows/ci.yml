@@ -22,12 +22,13 @@ jobs:
       - run: node scripts/release.mjs check
       - run: npm run build
       - run: npm test
-      # The plugin runs the committed bundles in bin/, so they must match the sources.
+      # The plugin runs the committed bundles in bin/, and Claude Code reads its manifest's version:
+      # both are made from the sources and package.json by the bundle script.
       - name: Bundles are up to date
         run: |
           npm run bundle
-          if [ -n "$(git status --porcelain -- bin/)" ]; then
-            git status --short -- bin/
-            echo "::error::bin/ is out of date. Run 'npm run bundle' and commit the result."
+          if [ -n "$(git status --porcelain -- bin/ .claude-plugin/)" ]; then
+            git status --short -- bin/ .claude-plugin/
+            echo "::error::bin/ or the plugin manifest is out of date. Run 'npm run bundle' and commit the result."
             exit 1
           fi
