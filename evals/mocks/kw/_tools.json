@@ -1,0 +1,1072 @@
+{
+  "tools": [
+    {
+      "name": "kw_whoami",
+      "title": "Who am I",
+      "description": "The current user and their SDLC roles.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_gate_rules",
+      "title": "Gate rules",
+      "description": "The SDLC states and transitions (who may perform each, and its preconditions).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_get_work_item",
+      "title": "Get work item",
+      "description": "A work item with its gate, and which transitions the current user can perform now (with reasons if not).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_query_work_items",
+      "title": "Query work items",
+      "description": "Find work items by state, type, flags, owner (\"me\", \"none\" or a login) or parent.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "states": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "intake",
+                "ready",
+                "design",
+                "development",
+                "review",
+                "testing",
+                "uat",
+                "released",
+                "cancelled"
+              ]
+            }
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "initiative",
+                "feature",
+                "bug",
+                "defect",
+                "task"
+              ]
+            }
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "needs-clarification",
+                "blocked",
+                "uat-passed"
+              ]
+            }
+          },
+          "owner": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 500
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_queue",
+      "title": "Work queue",
+      "description": "Work items waiting for a transition, most urgent first (priority; then defects, bugs, features; then oldest), in full. Each says whether the current user may perform the transition now (with the reasons if not: unmet dependencies, an initiative whose architecture is not approved, a needs-clarification flag) and lists mechanical findings on its acceptance criteria. transition 'accept' with states ['ready'] is the engineers' queue.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "transition": {
+            "type": "string",
+            "minLength": 1,
+            "description": "e.g. accept"
+          },
+          "states": {
+            "description": "Only these of the transition's from-states.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "intake",
+                "ready",
+                "design",
+                "development",
+                "review",
+                "testing",
+                "uat",
+                "released",
+                "cancelled"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "transition"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_standards",
+      "title": "Organization standards",
+      "description": "The organization's standards for a domain, which planning documents follow: architecture (read by propose-architecture) or devops (read by request-infrastructure). Returns where they come from and up to three markdown files: options (the approved choices and when to pick each; versions are looked up live, never taken from here), instructions (rules the document must follow and what the reviewer checks) and template (the document to fill in; when missing, use the skill's own).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "enum": [
+              "architecture",
+              "devops"
+            ],
+            "description": "architecture or devops"
+          }
+        },
+        "required": [
+          "domain"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_dashboard",
+      "title": "SDLC dashboard",
+      "description": "Flow and quality measures for the repository's work, over the last N days (default 30): open items by state and owner, what needs attention (blocked, needs clarification, longest in their stage), time in each stage, cycle time (accepted → done), test pass rate and first-time pass, and the escape rate (problems found in UAT or after release). Returns markdown to show, and the numbers.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "description": "The period, in days (default 30).",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 365
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_next",
+      "title": "What next",
+      "description": "What the current user can do now, by role: each queue their roles act on (the gate rules' queues, e.g. 'Ready to accept', 'Ready to test', 'Waiting for UAT', 'To refine and mark ready'), with the items they own or nobody owns, most urgent first; then their other unfinished items with the transitions they could perform (and why not, when not).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "description": "Items per queue.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 100
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_record_test_run",
+      "title": "Record a test run",
+      "description": "Record a tester's results for a work item's manual test script (the Manual Test Script in its merged validation report), as a comment on the item. test-pass needs the last run since the item entered testing to pass every step. The item must be in testing or uat. Returns the script's steps and what is still missing or failing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Where it was tested: \"local (docker compose)\", \"staging\", a URL."
+          },
+          "version": {
+            "description": "What was tested: a commit, build or version.",
+            "type": "string"
+          },
+          "steps": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "The step's number in the Manual Test Script."
+                },
+                "result": {
+                  "type": "string",
+                  "enum": [
+                    "pass",
+                    "fail",
+                    "blocked"
+                  ]
+                },
+                "observed": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "What actually happened."
+                },
+                "evidence": {
+                  "description": "Links or paths: screenshots, recordings, logs.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "required": [
+                "step",
+                "result",
+                "observed"
+              ]
+            }
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "environment",
+          "steps"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_test_runs",
+      "title": "Test runs",
+      "description": "The test runs recorded on a work item, oldest first, and its manual test script's step numbers (null when the validation report cannot be read).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_create_work_item",
+      "title": "Create work item",
+      "description": "Create a work item. Its starting state and allowed creators come from the gate rules (e.g. features start in intake; tasks start in development and need a Definition of Done; defects need a parent).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "initiative",
+              "feature",
+              "bug",
+              "defect",
+              "task"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 3
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "acceptanceCriteria": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^AC-\\d+$"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text"
+                  ]
+                }
+              ]
+            },
+            "description": "Acceptance criteria, ideally \"Given …, when …, then …\". Strings get ids AC-1, AC-2… in order."
+          },
+          "definitionOfDone": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "done": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "done"
+                  ]
+                }
+              ]
+            },
+            "description": "Definition of Done checklist (tasks)."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "references": {
+            "description": "Requirement ids, decision ids, document paths.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "parent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          },
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A work item reference, e.g. \"#42\" or \"42\"."
+            }
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "summary"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_update_work_item",
+      "title": "Update work item",
+      "description": "Change a work item's content (not its state or owner: use transitions and kw_assign for those).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 3
+          },
+          "summary": {
+            "type": "string"
+          },
+          "acceptanceCriteria": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^AC-\\d+$"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text"
+                  ]
+                }
+              ]
+            },
+            "description": "Acceptance criteria, ideally \"Given …, when …, then …\". Strings get ids AC-1, AC-2… in order."
+          },
+          "definitionOfDone": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "done": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "done"
+                  ]
+                }
+              ]
+            },
+            "description": "Definition of Done checklist (tasks)."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_check_transition",
+      "title": "Check transition",
+      "description": "Dry run: would this transition be allowed for the current user right now? Returns reasons and warnings.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          },
+          "transition": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Transition name from kw_gate_rules, e.g. mark-ready, accept, reject."
+          },
+          "comment": {
+            "description": "Why; required by some transitions (reject, cancel).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "transition"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_transition",
+      "title": "Transition work item",
+      "description": "Move a work item through a gate. Enforces roles, preconditions and separation of duties; sets the next owner; writes an audit comment.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          },
+          "transition": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Transition name from kw_gate_rules, e.g. mark-ready, accept, reject."
+          },
+          "comment": {
+            "description": "Why; required by some transitions (reject, cancel).",
+            "type": "string"
+          },
+          "committedDate": {
+            "description": "accept only: the date (YYYY-MM-DD) the engineer commits to having the work done by (released, or UAT passed). Optional; ask the engineer.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "transition"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_commit",
+      "title": "Commit to a done-by date",
+      "description": "Commit to the date (YYYY-MM-DD) an accepted work item will be done by (released, or UAT passed), or move it. Moving a date needs a comment saying why. The item's owner or an engineer may. The dashboard measures commitment reliability against the first date committed to.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          },
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "comment": {
+            "description": "Why the date moves (required when changing one).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "date"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_assign",
+      "title": "Reassign work item",
+      "description": "Hand a work item to someone (login) or back to the queue (null). Recorded with an audit comment.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          },
+          "login": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "login"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_comment",
+      "title": "Comment",
+      "description": "Add a markdown comment to a work item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          },
+          "markdown": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "ref",
+          "markdown"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_comments",
+      "title": "Read comments",
+      "description": "A work item's comments, oldest first (e.g. the question behind a rejection or a revise-summary). Use limit for the most recent ones.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_link",
+      "title": "Link work items",
+      "description": "Link two work items (parent, blocks, blocked-by, relates). The inverse link is recorded too.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "parent",
+              "blocks",
+              "blocked-by",
+              "relates"
+            ]
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          }
+        },
+        "required": [
+          "from",
+          "kind",
+          "to"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_history",
+      "title": "History",
+      "description": "State, owner and flag changes of a work item, oldest first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_branch_name",
+      "title": "Branch name",
+      "description": "The branch name the SDLC convention gives a work item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A work item reference, e.g. \"#42\" or \"42\"."
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_lint_document",
+      "title": "Lint stage document",
+      "description": "Check a stage document (initiative-summary, architecture-proposal, infrastructure-request, foundation-plan, validation-report) has every required section, non-empty.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "path": {
+            "description": "Path relative to the repo root, instead of markdown.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_review_criteria",
+      "title": "Review acceptance criteria",
+      "description": "Mechanical review of acceptance criteria: Given/When/Then shape, vague words, ambiguity, placeholders, duplicates. Judgment (missing scenarios, testability) is the quality-validator's job.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "criteria": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^AC-\\d+$"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text"
+                  ]
+                }
+              ]
+            },
+            "description": "Acceptance criteria, ideally \"Given …, when …, then …\". Strings get ids AC-1, AC-2… in order."
+          }
+        },
+        "required": [
+          "criteria"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_create_backlog",
+      "title": "Create backlog from a plan file",
+      "description": "Create the work items of a reviewed plan file (a backlog plan, or a foundation plan of tasks) under its initiative. Validates everything first and creates nothing if any problem is found. Always run with dryRun first and show the result. Created items' references are written back into the file; items that already have one are skipped, so a failed run can be repeated.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Plan file, relative to the repository root (e.g. docs/sdlc/<initiative>/backlog-plan.md or foundation-plan.md)."
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "markReady": {
+            "description": "Move created features and bugs to ready (needs the product-owner role).",
+            "type": "boolean"
+          },
+          "initiative": {
+            "description": "The parent initiative, if the file does not name one.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_open_pull_request",
+      "title": "Open pull request",
+      "description": "Open a pull request for a pushed branch (e.g. a stage document for review). Reviewers can be logins or SDLC roles; merging the pull request is the document's approval.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "minLength": 1
+          },
+          "base": {
+            "description": "Target branch (default: the repository's default branch).",
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 3
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1
+          },
+          "closes": {
+            "description": "Work items this pull request completes.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A work item reference, e.g. \"#42\" or \"42\"."
+            }
+          },
+          "reviewers": {
+            "description": "Logins to ask for review.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reviewerRoles": {
+            "description": "Ask every member of these SDLC roles (e.g. architect).",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "product-owner",
+                "architect",
+                "engineer",
+                "tester",
+                "devops",
+                "designer"
+              ]
+            }
+          }
+        },
+        "required": [
+          "branch",
+          "title",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_review_queue",
+      "title": "Pull requests to review",
+      "description": "Open pull requests delivering work in review that wait for you: written by someone else and not yet approved by you, each with its work item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_pull_request",
+      "title": "Pull request",
+      "description": "A pull request: its branch and base, author, approvals, the work items it closes, its description, and pr-validate's checks against its own files (accepted work, the validation report, an independent approval).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Pull request number, e.g. \"12\" or \"#12\"."
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_review_pull_request",
+      "title": "Review pull request",
+      "description": "Leave your review on an open pull request: approve, request-changes or comment, with a summary of what was checked and found. Refused on your own pull request, and approval is refused until pr-validate's other checks pass. It never merges: merging is a person's decision.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Pull request number, e.g. \"12\" or \"#12\"."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "request-changes",
+              "comment"
+            ]
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The review: what was checked, findings with file and line, and what must change."
+          }
+        },
+        "required": [
+          "number",
+          "verdict",
+          "body"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    }
+  ]
+}

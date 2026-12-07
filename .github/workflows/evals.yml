@@ -1,0 +1,67 @@
+name: Evals
+
+# Behaviour checks for the skills and agents (evals/README.md). They call the model, so they run
+# only when a skill, an agent or a case changes, or by hand, and only with an API key.
+on:
+  pull_request:
+    paths: ["skills/**", "agents/**", "evals/**", "bin/kw-mcp.mjs"]
+  workflow_dispatch:
+    inputs:
+      case:
+        description: Case name glob (empty for every case)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - name: API key
+        id: key
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::Evals skipped: add an ANTHROPIC_API_KEY repository secret to run them."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.key.outputs.present == 'true'
+      - uses: actions/setup-node@v7
+        if: steps.key.outputs.present == 'true'
+        with:
+          node-version: 24
+      # Claude Code, and the sandbox it needs before it grants a shell (bubblewrap, socat).
+      - name: Install Claude Code
+        if: steps.key.outputs.present == 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq bubblewrap socat
+          npm install -g @anthropic-ai/claude-code
+          claude --version
+      - name: Run the evals
+        if: steps.key.outputs.present == 'true'
+        env:
+          CASE: ${{ inputs.case }}
+        run: |
+          args=(. --trust-plugin --scaffold --ablation none --threshold 0.8 --max-cost-usd 25
+                --model claude-sonnet-5-5 --judge-model claude-haiku-5-5 --no-publish
+                --report evals-report.html --json evals-result.json)
+          if [ -n "$CASE" ]; then args+=(--case "$CASE"); fi
+          claude plugin eval "${args[@]}" --allow-tools Bash Write Edit
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.key.outputs.present == 'true'
+        with:
+          name: evals
+          path: |
+            evals-report.html
+            evals-result.json
+          if-no-files-found: ignore
