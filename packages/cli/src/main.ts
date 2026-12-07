@@ -45,6 +45,7 @@ Work with items
   transition <ref> <transition> [--comment text] [--system] [--committed YYYY-MM-DD]
                                        --committed: on accept, the date the work will be done by
   block <ref> --comment <why>          flag it blocked by hand, saying what blocks it
+  retype <ref> <bug|feature>           swap a feature and a bug before work starts
   unblock <ref> [--comment text]       clear a blocked flag set by hand (not one an open defect holds)
   commit <ref> <YYYY-MM-DD> [--comment why]
                                        commit to a date an accepted item will be done by, or move
@@ -78,6 +79,10 @@ Automation (CI and hooks)
                                        report (read from the working tree: its checkout), approved by
                                        someone other than its author? (exit 1 if not)
   hook pre-tool-use                    Claude Code hook: the gate guard, reading the event on stdin
+  triage [<ref>] [--dry-run] [--days n] [--all]
+                                       issues filed outside the tools: record them in intake, turn form
+                                       answers into criteria, ask for what is missing, name likely
+                                       duplicates; without <ref>, those of the last 7 days (--all: every open one)
   command <ref> --by <login>           run the comment command on stdin ("/kw accept", "/kw help", …) as
                                        the person who wrote it, answering on the item (ADR-011)
 
@@ -119,6 +124,7 @@ async function main(argv: string[]): Promise<number> {
       url: { type: "string" },
       offline: { type: "boolean", default: false },
       by: { type: "string" },
+      all: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },
     },
@@ -422,10 +428,29 @@ async function main(argv: string[]): Promise<number> {
       out(lines.join("\n"), r);
       return 0;
     }
+    case "triage": {
+      const results = args[0]
+        ? [await service.triage(args[0], { dryRun: values["dry-run"] })]
+        : await service.triageRecent({ dryRun: values["dry-run"], all: values.all, ...(values.days ? { days: Number(values.days) } : {}) });
+      const lines = results.map((r) =>
+        r.status === "skipped"
+          ? `${r.ref.display}: skipped (${r.reason})`
+          : `${r.ref.display}: ${r.status} as a ${r.type}${r.problems.length ? `; needs ${r.problems.length} answer${r.problems.length === 1 ? "" : "s"}` : ""}${r.duplicates.length ? `; may duplicate ${r.duplicates.join(", ")}` : ""}`,
+      );
+      out(lines.join("\n") || "Nothing to triage.", results);
+      return 0;
+    }
     case "block": {
       need(1, "<ref> --comment <what blocks it>");
       await service.block(args[0]!, values.comment ?? "");
       out(`${args[0]}: blocked`, { ref: args[0], blocked: true });
+      return 0;
+    }
+    case "retype": {
+      need(2, "<ref> <bug|feature>");
+      if (args[1] !== "bug" && args[1] !== "feature") throw new UsageError("Usage: kw retype <ref> <bug|feature>");
+      await service.retype(args[0]!, args[1], { comment: values.comment });
+      out(`${args[0]}: now a ${args[1]}`, { ref: args[0], type: args[1] });
       return 0;
     }
     case "unblock": {

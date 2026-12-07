@@ -1,5 +1,5 @@
 /** The files setup writes, rendered from the answers. Pure functions. */
-import { CONFIG_VERSION, KWORUM_VERSION, ROLES, slugify, type Role } from "@kworum-sdlc/core";
+import { CONFIG_VERSION, INTAKE_FORM, KWORUM_VERSION, ROLES, slugify, type Role } from "@kworum-sdlc/core";
 import { isMap, parseDocument, stringify } from "yaml";
 import { POLICY_PRESETS, type SetupAnswers } from "./answers.js";
 import type { RepoFacts } from "./facts.js";
@@ -215,6 +215,14 @@ export function renderTeamReadme(a: SetupAnswers): string {
     "`/kw accept 2026-12-31`, `/kw reject <why>`, `/kw block <why>` and the rest do it. A refusal is",
     "answered with what to do instead.",
     "",
+    ...(a.backend === "github"
+      ? [
+          "**Asking for something**, from inside or outside the team: open an issue with the feature or bug form.",
+          "It is recorded in `intake` for the product owner, and the reply says what it still needs, if anything,",
+          "and which open items it may duplicate. `/kw type bug` (or `feature`) corrects the type.",
+          "",
+        ]
+      : []),
     "## Documents",
     "",
     "Stage documents for each initiative live in `docs/sdlc/<initiative>/`. Skills read these existing documents for context:",
@@ -294,13 +302,62 @@ export const KWORUM_ACTION_REPO = "Struthers-Software-Alliance/kworum-sdlc";
 export const KWORUM_ACTION = `${KWORUM_ACTION_REPO}@v${KWORUM_VERSION}`;
 
 /** The GitHub workflow that runs the action: merge sync, and the roadmap export if configured. */
+/** Where the intake forms go: GitHub's issue forms. */
+export const ISSUE_FORM_PATHS = { feature: ".github/ISSUE_TEMPLATE/feature.yml", bug: ".github/ISSUE_TEMPLATE/bug.yml" } as const;
+
+/**
+ * An intake form (a GitHub issue form). Triage reads the answers by their questions, so the
+ * labels here are INTAKE_FORM's; the descriptions and placeholders are only help.
+ */
+export function renderIssueForm(type: "feature" | "bug"): string {
+  const q = INTAKE_FORM;
+  const field = (id: string, label: string, description: string, opts: { placeholder?: string; required?: boolean; input?: boolean } = {}) => ({
+    type: opts.input ? "input" : "textarea",
+    id,
+    attributes: { label, description, ...(opts.placeholder ? { placeholder: opts.placeholder } : {}) },
+    ...(opts.required ? { validations: { required: true } } : {}),
+  });
+  const criteria = field("criteria", q.feature.criteria, "What must be true when it is done, one per line. Leave it empty if you are not sure: the product owner will ask.", {
+    placeholder: "- Given <the situation>, when <the action>, then <what should happen>.",
+  });
+  const other = field("other", q.feature.other, "Links, screenshots, constraints, who is waiting for it.");
+  const form =
+    type === "feature"
+      ? {
+          name: "Feature request",
+          description: "Something new the product should do, or do differently",
+          labels: ["type:feature"],
+          body: [field("need", q.feature.need, "The need, and who has it. What they do today without it helps too.", { required: true }), criteria, other],
+        }
+      : {
+          name: "Bug report",
+          description: "Something that does not work as it should",
+          labels: ["type:bug"],
+          body: [
+            field("happened", q.bug.happened, "What you saw, and any error message.", { required: true }),
+            field("steps", q.bug.steps, "The steps that show it, one per line.", { placeholder: "1. Open …\n2. Click …" }),
+            field("expected", q.bug.expected, "What you expected to happen."),
+            field("environment", q.bug.environment, "Browser, device, operating system, app version: whichever matter.", { input: true }),
+            criteria,
+            other,
+          ],
+        };
+  return [
+    "# Written by Kworum SDLC (kw adopt). Triage reads the answers by these questions:",
+    "# change the descriptions freely, but keep each label as it is.",
+    stringify(form, { lineWidth: 0 }),
+  ].join("\n");
+}
+
 export function renderWorkflow(): string {
   return `# Kworum SDLC: moves work items on when their pull requests merge (review → testing) and when
 # their changes are deployed (environments in .kworum/config.yml: the test environment says where
 # to test; production releases), checks that every state change went through the SDLC gates
 # (policy.gateCheck), and keeps the roadmap file's progress up to date (exports.roadmap), proposed
 # in a pull request. Nothing is pushed to the default branch. People can also move work on from
-# the issue page: a comment starting "/kw" ("/kw help" lists what they can do) runs as them.
+# the issue page: a comment starting "/kw" ("/kw help" lists what they can do) runs as them. An
+# issue opened on the page (or with an intake form) is triaged: recorded in intake, its author
+# asked for what is missing.
 name: Kworum SDLC
 
 on:
@@ -309,7 +366,7 @@ on:
   pull_request_review:
     types: [submitted, dismissed]
   issues:
-    types: [labeled, unlabeled, edited, closed, reopened]
+    types: [opened, labeled, unlabeled, edited, closed, reopened]
   issue_comment:
     types: [created]
   # Deployments made with a personal or app token. One made with a workflow's own GITHUB_TOKEN

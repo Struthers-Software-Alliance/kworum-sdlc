@@ -18,6 +18,9 @@ inputs:
   commands:
     description: On an issue comment that starts with "/kw", run the command as the person who wrote it, through the SDLC gates, and answer a refusal or "/kw help" on the issue (ADR-011).
     default: "true"
+  triage:
+    description: When an issue is opened outside the SDLC tools (the issue page or an intake form), record it in intake, turn its form answers into criteria, ask its author for what is missing, and name likely duplicates. On a schedule or a manual run, the issues of the last 7 days that were missed.
+    default: "true"
   nudges:
     description: On a schedule or a manual run, remind people of items that waited too long, stayed blocked, or passed their committed date (policy.nudges in .kworum/config.yml; nothing if it is not set).
     default: "true"
@@ -98,6 +101,14 @@ runs:
         GITHUB_TOKEN: ${{ inputs.token }}
         ISSUE: ${{ github.event_name == 'issues' && github.event.issue.number || '' }}
       run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" gate-check ${ISSUE:+"$ISSUE"}
+
+    - name: Triage incoming issues
+      if: ${{ !cancelled() && inputs.triage == 'true' && inputs.deployment-environment == '' && ((github.event_name == 'issues' && github.event.action == 'opened') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        ISSUE: ${{ github.event_name == 'issues' && github.event.issue.number || '' }}
+      run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" triage ${ISSUE:+"$ISSUE"}
 
     - name: Nudge
       if: ${{ !cancelled() && inputs.nudges == 'true' && inputs.deployment-environment == '' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}

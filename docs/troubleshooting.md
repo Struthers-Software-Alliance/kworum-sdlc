@@ -58,6 +58,12 @@ adopted before comment commands lacks it: `kw adopt --force` adds it in a pull r
 starts with `/kw` is a command; comments on pull requests and by bots are not. The workflow
 run for the comment shows what happened.
 
+**A new issue got no triage reply.**
+Triage runs on the workflow's `opened` trigger, which a repository adopted before triage lacks:
+`kw adopt --force` adds it, with the issue forms. The daily sweep also triages issues from the
+last 7 days. Issues created with the SDLC tools, closed issues, initiatives and issues already
+triaged are skipped; `kw triage <ref> --dry-run` says which reason applies.
+
 **A `/kw` command says it "Cannot read the members of @org/team".**
 The workflow's own token cannot see an organization's teams. Use a GitHub App or a token with
 `read:org` for the action's `token` input, or name logins under `roles` instead of the team.

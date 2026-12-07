@@ -135,6 +135,9 @@ export function trackerConformance(
       expect(item.summary).toBe("Changed.");
       expect(item.references).toEqual(["REG-1"]);
       expect(item.acceptanceCriteria).toHaveLength(1);
+      // a feature becomes a bug (SdlcService.retype), in the same state
+      await env.tracker.update(ref, { type: "bug" });
+      expect(await env.tracker.get(ref)).toMatchObject({ type: "bug", state: item.state, summary: "Changed." });
     });
 
     it("links blocked-by with its inverse, and parents", { timeout }, async () => {

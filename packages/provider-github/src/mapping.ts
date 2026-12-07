@@ -1,6 +1,6 @@
 /** Pure mapping between GitHub issue data and the SDLC domain model (see ADR-002). */
 import type { Flag, Person, Priority, SdlcEvent, State, WorkItem, WorkItemRef, WorkItemType } from "@kworum-sdlc/core";
-import { FLAGS, PRIORITIES, STATES, WORK_ITEM_TYPES, parseBody, type RefCodec } from "@kworum-sdlc/core";
+import { BODY_MARKER, FLAGS, PRIORITIES, STATES, WORK_ITEM_TYPES, parseBody, type RefCodec } from "@kworum-sdlc/core";
 
 export const STATE_PREFIX = "state:";
 export const TYPE_PREFIX = "type:";
@@ -114,6 +114,7 @@ export interface GhIssue {
   created_at?: string;
   updated_at?: string;
   pull_request?: unknown;
+  state?: string;
 }
 
 export const labelNames = (labels: GhIssue["labels"]): string[] =>
@@ -141,6 +142,8 @@ export function issueToWorkItem(issue: GhIssue, ref: WorkItemRef, refs: RefCodec
     createdAt: issue.created_at,
     updatedAt: issue.updated_at,
     ...(meta.recordedStates ? { recordedStates: meta.recordedStates } : {}),
+    ...(issue.state === "closed" ? { closed: true } : {}),
+    ...(issue.body?.trimStart().startsWith(BODY_MARKER) ? { writtenByTools: true } : {}),
   };
 }
 

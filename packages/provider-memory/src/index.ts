@@ -25,6 +25,7 @@ import type {
   WorkItemPatch,
   WorkItemQuery,
   WorkItemRef,
+  WorkItemType,
 } from "@kworum-sdlc/core";
 import { sameLogin } from "@kworum-sdlc/core";
 
@@ -120,6 +121,36 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
   // ------------------------------------------------------------ test / dev helpers
 
   /** Act as a different user from now on. */
+  /**
+   * An issue filed outside the SDLC tools (the tracker's own page or form, test helper): no state
+   * recorded, read as a feature in intake unless a type is given, its body kept as written.
+   */
+  fileExternally(issue: { title: string; body: string; type?: WorkItemType; author?: Person; createdAt?: string }): WorkItemRef {
+    const ref = this.mkRef(String(this.s.nextId++));
+    const at = issue.createdAt ?? this.now();
+    this.s.items.push({
+      ref,
+      type: issue.type ?? "feature",
+      title: issue.title,
+      summary: issue.body,
+      acceptanceCriteria: [],
+      definitionOfDone: [],
+      state: "intake",
+      recordedStates: [],
+      flags: [],
+      owner: null,
+      priority: "normal",
+      links: [],
+      references: [],
+      notes: "",
+      createdAt: at,
+      updatedAt: at,
+    });
+    this.s.events.push({ kind: "created", ref, actor: issue.author ?? this.s.currentUser, at });
+    this.save();
+    return ref;
+  }
+
   setCurrentUser(person: Person): void {
     this.s.currentUser = person;
     this.save();
@@ -196,7 +227,8 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
 
   async query(q: WorkItemQuery): Promise<WorkItem[]> {
     let items = this.s.items.filter((i) => {
-      if (q.states && !q.states.includes(i.state)) return false;
+      // Like a tracker filtering on its state field: an item with no state recorded matches none.
+      if (q.states && (!q.states.includes(i.state) || i.recordedStates?.length === 0)) return false;
       if (q.types && !q.types.includes(i.type)) return false;
       if (q.flags && !q.flags.every((f) => i.flags.includes(f))) return false;
       if (q.owner === null && i.owner) return false;
@@ -250,7 +282,9 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
 
   async setState(ref: WorkItemRef, to: State): Promise<void> {
     const item = this.find(ref);
-    if (item.state === to) return;
+    // An item filed outside the tools is read as intake with no state recorded: record it.
+    if (item.state === to && !item.recordedStates) return;
+    delete item.recordedStates;
     this.s.events.push({ kind: "state-changed", ref, from: item.state, to, actor: this.s.currentUser, at: this.now() });
     item.state = to;
     this.touch(item);
