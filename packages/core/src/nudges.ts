@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { SdlcEvent, State, WorkItem } from "./types.js";
 import { STATES } from "./types.js";
 import { currentCommitment, endOf, type Commitment } from "./commitments.js";
+import type { WipBreach } from "./wip.js";
 
 const DAY = 86_400_000;
 
@@ -40,14 +41,25 @@ export interface NudgeInput {
   commitments: readonly Commitment[];
 }
 
-export interface NudgeReason {
-  kind: "waiting" | "flagged" | "overdue";
-  /** waiting: the state; flagged: the flag; overdue: the committed date. */
-  what: string;
-  days: number;
-  /** The limit it passed (days), for waiting and flagged. */
-  limit?: number;
-}
+export type NudgeReason =
+  | {
+      kind: "waiting" | "flagged" | "overdue";
+      /** waiting: the state; flagged: the flag; overdue: the committed date. */
+      what: string;
+      days: number;
+      /** The limit it passed (days), for waiting and flagged. */
+      limit?: number;
+    }
+  | {
+      /** A work-in-progress limit (ADR-017) this item took the state or its owner over. */
+      kind: "wip";
+      scope: "state" | "person";
+      /** The state, or the owner's login. */
+      what: string;
+      count: number;
+      limit: number;
+      days: 0;
+    };
 
 export interface Nudge {
   item: WorkItem;
@@ -59,11 +71,14 @@ export interface Nudge {
 const at = (iso: string) => Date.parse(iso);
 const wholeDays = (ms: number) => Math.floor(ms / DAY);
 
-/** The items to nudge, and why. Initiatives and items in a terminal state never are. */
+/**
+ * The items to nudge, and why. Initiatives and items in a terminal state never are. A
+ * work-in-progress breach (`wip`) is a reason on the item that went over the limit.
+ */
 export function findNudges(
   entries: readonly NudgeInput[],
   policy: NudgePolicy,
-  opts: { now: number; terminal: (s: State) => boolean },
+  opts: { now: number; terminal: (s: State) => boolean; wip?: readonly WipBreach[] },
 ): Nudge[] {
   const out: Nudge[] = [];
   for (const e of entries) {
@@ -88,6 +103,9 @@ export function findNudges(
     const committed = policy.overdue ? currentCommitment(e.commitments) : null;
     if (committed && endOf(committed.date) < opts.now) {
       reasons.push({ kind: "overdue", what: committed.date, days: Math.max(1, wholeDays(opts.now - endOf(committed.date))) });
+    }
+    for (const b of opts.wip ?? []) {
+      if (b.latest.ref.id === item.ref.id) reasons.push({ kind: "wip", scope: b.scope, what: b.what, count: b.count, limit: b.limit, days: 0 });
     }
     if (!reasons.length) continue;
 
@@ -137,7 +155,11 @@ export function renderNudge(n: Nudge, ctx: NudgeContext): string {
     .map((b) => ` It is unblocked once ${list(b.refs)} ${b.refs.length === 1 ? "reaches" : "reach"} \`${b.until}\`.`)
     .join("");
   const lines = n.reasons.map((r) =>
-    r.kind === "waiting"
+    r.kind === "wip"
+      ? r.scope === "state"
+        ? `- \`${r.what}\` holds ${r.count} items, over the team's limit of ${r.limit}, and this one entered it last. Finish work there before starting more.`
+        : `- @${r.what} has ${r.count} items in progress, over the team's limit of ${r.limit} each. Finish one before taking on another.`
+      : r.kind === "waiting"
       ? `- It has been in \`${r.what}\` for ${plural(r.days)} (the team's limit is ${r.limit}).${r.what === "review" ? " Its pull request needs a review (`/kw:pr-review`) and a merge." : ""}`
       : r.kind === "flagged"
         ? r.what === "blocked"

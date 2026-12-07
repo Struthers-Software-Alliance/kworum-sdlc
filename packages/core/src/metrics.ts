@@ -19,6 +19,8 @@ import type { SdlcEvent, State, WorkItem, WorkItemType } from "./types.js";
 import { STATES } from "./types.js";
 import { tally, type TestRun } from "./testing.js";
 import { currentCommitment, endOf, measuredCommitment, type Commitment } from "./commitments.js";
+import { renderForecasts, type Forecasts } from "./forecast.js";
+import { wipBreaches, type WipPolicy } from "./wip.js";
 
 const DAY = 86_400_000;
 /** States work moves through, in order (the terminal ones are counts, not stages). */
@@ -54,6 +56,8 @@ export interface Dashboard {
     oldest: { ref: string; title: string; state: State; owner: string | null; days: number }[];
     /** Open items past the date now committed to, latest first. */
     overdue: { ref: string; title: string; owner: string | null; due: string; days: number }[];
+    /** States and people over their work-in-progress limits (policy.wip, ADR-017). */
+    wip: { scope: "state" | "person"; what: string; count: number; limit: number; refs: string[] }[];
   };
   stages: ({ state: State } & Spread)[];
   cycleTime: Spread;
@@ -63,6 +67,8 @@ export interface Dashboard {
   commitments: { committed: number; onTime: number; moved: number; uncommitted: number; reliability: number | null };
   /** Expedited items (ADR-013) open now or done in the period: they skipped testing and UAT, so the team reviews them. */
   expedited: { ref: string; title: string; state: State }[];
+  /** When each open initiative will be done (ADR-017), when the caller worked it out. */
+  forecasts?: Forecasts;
 }
 
 const at = (iso: string) => Date.parse(iso);
@@ -100,7 +106,10 @@ const passed = (run: TestRun) => {
   return run.steps.length > 0 && t.fail === 0 && t.blocked === 0;
 };
 
-export function computeDashboard(entries: readonly DashboardInput[], opts: { now: number; days: number; terminal: (s: State) => boolean }): Dashboard {
+export function computeDashboard(
+  entries: readonly DashboardInput[],
+  opts: { now: number; days: number; terminal: (s: State) => boolean; wip?: WipPolicy; forecasts?: Forecasts },
+): Dashboard {
   const { now } = opts;
   const since = now - opts.days * DAY;
   const inPeriod = (t: number) => t >= since && t <= now;
@@ -211,7 +220,12 @@ export function computeDashboard(entries: readonly DashboardInput[], opts: { now
     days: opts.days,
     states,
     owners,
-    attention: { flagged, oldest, overdue },
+    attention: {
+      flagged,
+      oldest,
+      overdue,
+      wip: wipBreaches(open, opts.wip).map(({ latest: _, ...b }) => b),
+    },
     stages,
     cycleTime: spread(cycles),
     testing,
@@ -220,6 +234,7 @@ export function computeDashboard(entries: readonly DashboardInput[], opts: { now
     expedited: entries
       .filter((e) => e.item.flags.includes("expedited") && (!opts.terminal(e.item.state) || inPeriod(doneAt(e.history) ?? at(e.item.updatedAt ?? "0"))))
       .map((e) => ({ ref: ref(e), title: e.item.title, state: e.item.state })),
+    ...(opts.forecasts ? { forecasts: opts.forecasts } : {}),
   };
 }
 
@@ -263,7 +278,13 @@ export function renderDashboard(db: Dashboard): string {
   const flagged = db.attention.flagged.map((f) => `- ${f.ref} ${f.flag === "blocked" ? "blocked" : "needs clarification"} for ${d(f.days)}: ${f.title}`);
   const oldest = db.attention.oldest.slice(0, 5).map((o) => `- ${o.ref} in ${o.state} for ${d(o.days)} (${who(o.owner)}): ${o.title}`);
   const overdue = db.attention.overdue.map((o) => `- ${o.ref} past its committed date (${o.due}) by ${d(o.days)} (${who(o.owner)}): ${o.title}`);
-  if (!flagged.length && !oldest.length && !overdue.length) out.push("Nothing.");
+  const wip = db.attention.wip.map((w) =>
+    w.scope === "state"
+      ? `- Over the WIP limit: \`${w.what}\` holds ${w.count} items (limit ${w.limit}): ${w.refs.join(", ")}`
+      : `- Over the WIP limit: @${w.what} has ${w.count} items in progress (limit ${w.limit}): ${w.refs.join(", ")}`,
+  );
+  if (!flagged.length && !oldest.length && !overdue.length && !wip.length) out.push("Nothing.");
+  if (wip.length) out.push(...wip, ...(flagged.length || overdue.length || oldest.length ? [""] : []));
   if (flagged.length) out.push(...flagged);
   if (overdue.length) out.push(...(flagged.length ? [""] : []), ...overdue);
   if (oldest.length) out.push(...(flagged.length || overdue.length ? [""] : []), "Longest in their current stage:", ...oldest);
@@ -279,6 +300,7 @@ export function renderDashboard(db: Dashboard): string {
       ? `Cycle time (accepted → done): ${db.cycleTime.count} item(s), median ${d(db.cycleTime.median)}, 85% within ${d(db.cycleTime.p85)}.`
       : "Cycle time (accepted → done): no item was done in the period.",
   );
+  if (db.forecasts) out.push("", renderForecasts(db.forecasts));
 
   const t = db.testing;
   const p = db.problems;

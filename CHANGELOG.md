@@ -22,8 +22,16 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
   Those fields are created if missing; a team can name its own fields and options instead. The
   owner is the assignee, already on the board. It needs a token that can use Projects, in the
   secret `KWORUM_PROJECT_TOKEN`. `kw project sync [<ref>] [--dry-run]` runs it from a terminal.
-- **To use them, run `kw adopt --force`** once this is released: it moves the workflow to the
-  new action and passes the webhook and project secrets to it.
+- **Forecasts** ([ADR-017](docs/decisions/ADR-017-forecasts-and-wip-limits.md)): when each open
+  initiative will be done, as the dates its remaining work is finished by with 50%, 85% and 95%
+  likelihood. They come from the items the team finished each week over the last 12 weeks, by
+  Monte Carlo simulation, with no estimates. `kw forecast [<ref>] [--weeks n]`, the
+  `kw_forecast` tool, and a new Forecasts section of the dashboard.
+- **Work-in-progress limits**: `policy.wip: { states: { development: 6 }, person: 3 }`. A state or
+  person over a limit is listed on the dashboard, and the item that went over it gets a
+  reminder with the daily nudges and in the digest. Nothing is refused.
+- **For the digest and the project board, run `kw adopt --force`** once this is released: it
+  moves the workflow to the new action and passes the webhook and project secrets to it.
 
 ## 0.3.0
 

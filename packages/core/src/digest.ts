@@ -52,6 +52,7 @@ export interface Digest {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function why(r: NudgeReason): string {
+  if (r.kind === "wip") return r.scope === "state" ? `took ${r.what} over its limit of ${r.limit} (${r.count} items)` : `${r.count} items in progress, over the limit of ${r.limit} each`;
   if (r.kind === "waiting") return `${plural(r.days, "day")} in ${r.what} (limit ${r.limit})`;
   if (r.kind === "flagged") return `${r.what === "blocked" ? "blocked" : "waiting for clarification"} for ${plural(r.days, "day")}`;
   return `${plural(r.days, "day")} past its committed date, ${r.what}`;

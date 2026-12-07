@@ -20,6 +20,7 @@ import {
   WORK_ITEM_TYPES,
   branchName,
   renderDashboard,
+  renderForecasts,
   renderPlanStatus,
   reviewCriteria,
   type Criterion,
@@ -277,13 +278,32 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
       title: "SDLC dashboard",
       description:
         "Flow and quality measures for the repository's work, over the last N days (default 30): open items by state and owner, " +
-        "what needs attention (blocked, needs clarification, longest in their stage), time in each stage, cycle time (accepted → done), " +
-        "test pass rate and first-time pass, and the escape rate (problems found in UAT or after release). Returns markdown to show, and the numbers.",
+        "what needs attention (blocked, needs clarification, longest in their stage, over a work-in-progress limit), time in each stage, cycle time (accepted → done), " +
+        "test pass rate and first-time pass, the escape rate (problems found in UAT or after release), and when each open initiative will be done. Returns markdown to show, and the numbers.",
       inputSchema: { days: z.number().int().positive().max(365).optional().describe("The period, in days (default 30).") },
     },
     run(async (rt, a: { days?: number }) => {
       const dashboard = await rt.service.dashboard({ days: a.days });
       return { markdown: renderDashboard(dashboard), dashboard };
+    }),
+  );
+
+  server.registerTool(
+    "kw_forecast",
+    {
+      title: "Forecast initiatives",
+      description:
+        "When each open initiative (or the one given) will be done: the dates by which its remaining work items are finished with 50%, 85% and 95% likelihood, " +
+        "from how many items the team finished each week (a Monte Carlo simulation; no estimates). Says why when there is no forecast " +
+        "(no work items yet, all done, or too little history). Returns markdown to show, and the numbers.",
+      inputSchema: {
+        ref: z.string().optional().describe("An initiative, e.g. #12. Default: every open initiative."),
+        weeks: z.number().int().positive().max(52).optional().describe("Weeks of the team's throughput to sample (default 12)."),
+      },
+    },
+    run(async (rt, a: { ref?: string; weeks?: number }) => {
+      const forecasts = await rt.service.forecast({ ...(a.ref ? { ref: a.ref } : {}), ...(a.weeks ? { weeks: a.weeks } : {}) });
+      return { markdown: renderForecasts(forecasts), forecasts };
     }),
   );
 

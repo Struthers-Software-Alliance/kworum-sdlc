@@ -52,6 +52,7 @@ describe("kw MCP server", () => {
       "kw_create_backlog",
       "kw_create_work_item",
       "kw_dashboard",
+      "kw_forecast",
       "kw_gate_rules",
       "kw_get_work_item",
       "kw_history",
