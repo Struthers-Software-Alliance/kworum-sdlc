@@ -59,6 +59,7 @@ describe("kw MCP server", () => {
       "kw_lint_document",
       "kw_next",
       "kw_open_pull_request",
+      "kw_plan_status",
       "kw_pull_request",
       "kw_query_work_items",
       "kw_queue",

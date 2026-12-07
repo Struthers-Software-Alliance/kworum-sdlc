@@ -336,7 +336,9 @@ friction re-ranks the list.
    - **severity** on bugs and defects (critical, major, minor), beside priority.
 5. **One entry point.** `/kw:next` offers to run the step it recommends, so most people need no
    other skill name; a guided `/kw:plan` runs the planning skills in order. The individual
-   skills stay, for people who know them.
+   skills stay, for people who know them (done: `kw_plan_status` / `kw plan` say where an
+   initiative's planning stands, from the documents on the default branch and on their review
+   branches).
 6. **Notifications and a shared view**:
    - a daily digest per person (what waits for them, what they own that is stale), to Slack or
      Microsoft Teams through an incoming-webhook secret, or as a comment;
