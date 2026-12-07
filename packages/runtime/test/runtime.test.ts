@@ -2,7 +2,10 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createBacklogFromFile, createRuntime, exportDashboard, exportRoadmapFile, preToolUseHook, runDigest } from "@kworum-sdlc/runtime";
+import { createBacklogFromFile, createRuntime, exportDashboard, exportRoadmapFile, preToolUseHook, runDigest, syncProjectBoard } from "@kworum-sdlc/runtime";
+import { parseRepoConfig } from "@kworum-sdlc/core";
+import { MemoryProvider } from "@kworum-sdlc/provider-memory";
+import type { GraphQL } from "@kworum-sdlc/provider-github";
 
 function repoWith(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "sdlc-rt-"));
@@ -246,5 +249,40 @@ describe("the daily digest and the dashboard export", () => {
     expect(d).toMatchObject({ branch: "kworum/dashboard", path: "index.md", days: 14 });
     expect(d.markdown).toMatch(/^## SDLC dashboard: the last 14 days/);
     await expect(exportDashboard(await withReadyItem(""))).rejects.toThrow(/exports\.dashboard/);
+  });
+});
+
+describe("the project board sync", () => {
+  it("sends every SDLC item to the board, adding only open ones, and explains a missing project", async () => {
+    const mem = new MemoryProvider({ currentUser: { login: "local-user" } });
+    const config = parseRepoConfig({
+      tracker: { backend: "github", github: { owner: "acme", repo: "web", project: { number: 3 } } },
+      roles: { "product-owner": ["local-user"], engineer: ["local-user"] },
+    });
+    const rt = createRuntime({ cwd: repoWith({}), config, tracker: mem, repo: mem });
+    const draft = (title: string) => ({ type: "feature" as const, title, summary: `${title}.`, acceptanceCriteria: [{ id: "AC-1", text: "Given a form, when it closes, then its owner is told." }] });
+    const open = (await rt.service.create(draft("Open"))).ref;
+    const gone = (await rt.service.create(draft("Gone"))).ref;
+    await rt.service.transition(gone, "cancel", { comment: "Not needed." });
+
+    const seen: Record<string, unknown>[] = [];
+    const graphql = (async (query: string, v: Record<string, unknown> = {}) => {
+      seen.push({ op: /(?:query|mutation) (\w+)/.exec(query)![1], ...v });
+      if (query.includes("KworumProject")) {
+        const opts = (name: string, values: readonly string[]) => ({ id: name, name, dataType: "SINGLE_SELECT", options: values.map((x) => ({ id: `${name}:${x}`, name: x })) });
+        return { repositoryOwner: { projectV2: { id: "P", title: "Board", url: "u", fields: { nodes: [opts("SDLC state", ["intake", "cancelled"]), opts("SDLC priority", ["normal"])] } } } };
+      }
+      if (query.includes("KworumBoardItems")) return { node: { items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } };
+      if (query.includes("KworumIssueId")) return { repository: { issue: { id: `N${v.number}` } } };
+      if (query.includes("KworumAddItem")) return { addProjectV2ItemById: { item: { id: `I${v.content}` } } };
+      return {};
+    }) as GraphQL;
+
+    const r = await syncProjectBoard(rt, { graphql });
+    expect(r.changes).toEqual([`${open.display} added to the project`, `${open.display} SDLC state set to intake`, `${open.display} SDLC priority set to normal`]);
+    expect(seen[0]).toMatchObject({ op: "KworumProject", owner: "acme", number: 3 });
+
+    const none = createRuntime({ cwd: repoWith({}), config: parseRepoConfig({ tracker: { backend: "memory" }, roles: {} }), tracker: mem, repo: mem });
+    await expect(syncProjectBoard(none, { graphql })).rejects.toThrow(/tracker\.github\.project\.number/);
   });
 });

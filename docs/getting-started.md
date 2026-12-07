@@ -71,7 +71,8 @@ in the [configuration reference](configuration.md).
    - **Branches** (or Rulesets): make the `pr-validate` check required on the default branch,
      so only accepted, validated and independently approved work merges;
    - **Secrets and variables → Actions**: the secret `KWORUM_DIGEST_WEBHOOK`, if you post a
-     daily digest to Slack or Teams (`policy.digest`).
+     daily digest to Slack or Teams (`policy.digest`), and `KWORUM_PROJECT_TOKEN`, if you keep a
+     project board in step (`tracker.github.project`).
 
 ## 4. Start working (5 minutes)
 
@@ -135,7 +136,9 @@ The workflow added in `.github/workflows/kworum.yml`:
 - sweeps daily for anything it missed, and writes the dashboard to the run's summary page. With
   `policy.digest`, it also posts each person's queues and stale work to the team's chat. With
   `exports.dashboard`, it keeps the dashboard on a branch that GitHub Pages can serve
-  ([configuration](configuration.md#policydigest)).
+  ([configuration](configuration.md#policydigest));
+- with `tracker.github.project`, keeps a GitHub project board in step with each item's state
+  and priority ([configuration](configuration.md#trackergithubproject)).
 
 ## Upgrading
 

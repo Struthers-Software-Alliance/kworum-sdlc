@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { GATE_CHECK_MODES, KWORUM_VERSION, REVIEW_VERDICTS, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderPlanStatus, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type ReviewVerdict, type State, type WorkItem } from "@kworum-sdlc/core";
-import { DIGEST_WEBHOOK_ENV, createBacklogFromFile, createRuntime, exportDashboard, exportRoadmapFile, preToolUseHook, projectDir, runDigest } from "@kworum-sdlc/runtime";
+import { DIGEST_WEBHOOK_ENV, createBacklogFromFile, createRuntime, exportDashboard, exportRoadmapFile, preToolUseHook, projectDir, runDigest, syncProjectBoard } from "@kworum-sdlc/runtime";
 
 const USAGE = `kw <command> [options]
 
@@ -91,6 +91,10 @@ Automation (CI and hooks)
                                        committed date (policy.nudges; none if it is not set)
   digest [--dry-run]                   each person's queues and stale work, posted to the team's chat
                                        (policy.digest; the webhook URL in KWORUM_DIGEST_WEBHOOK)
+  project sync [<ref>] [--dry-run] [--if-configured]
+                                       bring the GitHub project board (tracker.github.project) in line
+                                       with the items' state and priority, adding open items; a token
+                                       that can use Projects in KWORUM_PROJECT_TOKEN (or gh's sign-in)
   pr-validate <number>                does the pull request deliver accepted work, with its validation
                                        report (read from the working tree: its checkout), approved by
                                        someone other than its author? (exit 1 if not)
@@ -447,6 +451,19 @@ async function main(argv: string[]): Promise<number> {
           .join(", ");
       const lines = results.map((r) => `${r.ref.display}: ${r.status} (${why(r)}) for ${r.who.map((w) => `@${w}`).join(" ") || "nobody"}: ${r.title}`);
       out(lines.join("\n") || "Nothing needs a nudge.", { enabled, results });
+      return 0;
+    }
+    case "project": {
+      if (args[0] !== "sync") throw new UsageError("Usage: kw project sync [<ref>] [--dry-run] [--if-configured]");
+      if (values["if-configured"] && !(rt.config.tracker.backend === "github" && rt.config.tracker.github?.project)) {
+        out("No project board is configured.", { configured: false });
+        return 0;
+      }
+      const r = await syncProjectBoard(rt, { ...(args[1] ? { ref: args[1] } : {}), dryRun: values["dry-run"] });
+      const lines = [`${r.project.title} (${r.project.url}): ${r.changes.length ? `${r.changes.length} change(s)${values["dry-run"] ? " (dry run)" : ""}` : "up to date"}`];
+      for (const c of r.changes) lines.push(`  ${c}`);
+      for (const w of r.warnings) lines.push(`  warning: ${w}`);
+      out(lines.join("\n"), { configured: true, ...r });
       return 0;
     }
     case "digest": {

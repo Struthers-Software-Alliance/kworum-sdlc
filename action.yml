@@ -36,6 +36,12 @@ inputs:
   dashboard:
     description: On a schedule or a manual run, write the dashboard to the run's summary page and, with exports.dashboard in .kworum/config.yml, push it as a file to a branch of its own for a site such as GitHub Pages (ADR-015).
     default: "true"
+  project:
+    description: Keep the GitHub project board named in .kworum/config.yml (tracker.github.project) in step with the work items' state and priority, adding open items (ADR-016). On an issue event or a comment command, that issue; otherwise every item. Nothing if no project is configured.
+    default: "true"
+  project-token:
+    description: A token that can use GitHub Projects, from a secret (the workflow passes secrets.KWORUM_PROJECT_TOKEN). The workflow's own token cannot reach Projects.
+    default: ""
   deployments:
     description: Act on successful deployments to the test and production environments named in .kworum/config.yml. To the test environment, note on each item in testing or UAT that it includes where to test it; to production, release the items it includes whose UAT has passed. On a deployment_status event, that deployment; on a schedule or a manual run, the latest successful one to each environment.
     default: "true"
@@ -167,3 +173,13 @@ runs:
         GITHUB_TOKEN: ${{ inputs.token }}
         ACTION_PATH: ${{ github.action_path }}
       run: bash "$GITHUB_ACTION_PATH/scripts/dashboard.sh"
+
+    # The token is a secret: passed in the environment, never printed.
+    - name: Sync the project board
+      if: ${{ !cancelled() && inputs.project == 'true' && inputs.deployment-environment == '' && github.event_name != 'pull_request_review' && !(github.event_name == 'pull_request' && github.event.action != 'closed') }}
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        KWORUM_PROJECT_TOKEN: ${{ inputs.project-token }}
+        ISSUE: ${{ (github.event_name == 'issues' || github.event_name == 'issue_comment') && github.event.issue.number || '' }}
+      run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" project sync --if-configured ${ISSUE:+"$ISSUE"}

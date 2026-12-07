@@ -358,7 +358,8 @@ export function renderWorkflow(): string {
 # the issue page: a comment starting "/kw" ("/kw help" lists what they can do) runs as them. An
 # issue opened on the page (or with an intake form) is triaged: recorded in intake, its author
 # asked for what is missing. Each day it can post a digest of what waits for whom to the team's
-# chat (policy.digest), and it publishes the dashboard (exports.dashboard).
+# chat (policy.digest), and it publishes the dashboard (exports.dashboard). It keeps a GitHub
+# project board in step with the items' state and priority (tracker.github.project).
 name: Kworum SDLC
 
 on:
@@ -409,6 +410,8 @@ jobs:
           # The daily digest's chat webhook (policy.digest). Without the secret, the digest is
           # only written to the run's summary page.
           digest-webhook: \${{ secrets.KWORUM_DIGEST_WEBHOOK }}
+          # A token that can use GitHub Projects, for the project board (tracker.github.project).
+          project-token: \${{ secrets.KWORUM_PROJECT_TOKEN }}
 
   # A comment command ("/kw accept", "/kw help") on an issue, run as the person who wrote it,
   # through the same gates. Comments by bots, and on pull requests, are not commands.
@@ -426,6 +429,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ${KWORUM_ACTION}
+        with:
+          project-token: \${{ secrets.KWORUM_PROJECT_TOKEN }}
 
   # A pull request delivers accepted work, with its validation report, approved by someone other
   # than its author. Make this job a required check to enforce it.

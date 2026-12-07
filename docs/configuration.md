@@ -22,7 +22,10 @@ project:
 
 tracker:
   backend: github                      # github | memory
-  github: { owner: my-org, repo: shop }
+  github:
+    owner: my-org
+    repo: shop
+    project: { number: 3 }             # optional: a project board kept in step
 
 repo:
   backend: github
@@ -96,9 +99,44 @@ Where work items live.
 |---|---|---|
 | `backend` | required | `github`: GitHub issues. `memory`: a local file, for trying Kworum out without a hosted repository. (`azure-devops` is planned: Phase 8) |
 | `github.owner`, `github.repo` | required for `github` | The repository whose issues are the work items |
+| `github.project` | none | A GitHub Projects board kept in step with the items; see below ([ADR-016](decisions/ADR-016-project-board.md)) |
 | `memory.stateFile` | `.kworum/memory.json` | Where the `memory` backend keeps its items. Keep it out of git |
 
 On GitHub, `kw` uses `GITHUB_TOKEN` or `GH_TOKEN`, then the token of `gh auth login`.
+
+#### `tracker.github.project`
+
+With `project` set, the workflow keeps a GitHub project (the new Projects, not the classic ones)
+in step with the work items:
+
+- each open SDLC item is added to it. A closed item already on it is kept up to date, but is not
+  added;
+- a single-select field holds each item's state, and another holds its priority. By default
+  these are `SDLC state` and `SDLC priority`, created with an option for every value if the
+  project lacks them. Group a board view by `SDLC state` to get a column per state;
+- the owner is the issue's assignee, which the project shows in its own Assignees field.
+
+The fields are separate from the project's built-in `Status` because the project's own
+workflows set `Status` to Todo or Done, and the two would undo each other. To use `Status` or
+another existing field anyway, name it in `fields`, and turn off the project's workflows that
+set it.
+
+| Setting | Default | |
+|---|---|---|
+| `number` | required | The project's number, from its URL (`…/projects/3`) |
+| `owner` | `github.owner` | The organization or user that owns the project |
+| `fields.state` | `SDLC state` | The single-select field for the state. Created if missing |
+| `fields.priority` | `SDLC priority` | The single-select field for the priority, created if missing; `false` leaves priority off the board |
+| `options` | `{}` | The option to use for a state or priority, when it is not named after it, for example `development: In progress`. Otherwise options are matched to the value's name, ignoring case, spaces and dashes |
+
+The workflow's own token cannot use Projects. Store a token that can in the repository secret
+`KWORUM_PROJECT_TOKEN`, and the workflow passes it to the action: a fine-grained token with
+Projects read and write access on the organization (and read access to the repository's
+issues), or a classic token with the `project` and `repo` scopes. On an issue event or a comment
+command it syncs that issue, and on every other run (merges, releases, the daily sweep) the whole
+board. `kw project sync [<ref>] --dry-run` shows what it would change. From a terminal it uses
+`KWORUM_PROJECT_TOKEN` if set, otherwise your sign-in, which needs the `project` scope
+(`gh auth refresh -s project`).
 
 ### `repo`
 

@@ -8,7 +8,7 @@ import { GATE_CHECK_MODES } from "./integrity.js";
 import { DigestPolicySchema } from "./digest.js";
 import { NudgePolicySchema } from "./nudges.js";
 import { RELEASE_TRIGGERS } from "./release.js";
-import { FLAGS, ROLES, STATES, WORK_ITEM_TYPES } from "./types.js";
+import { FLAGS, PRIORITIES, ROLES, STATES, WORK_ITEM_TYPES } from "./types.js";
 
 /**
  * The product's config/ folder. From packages/core/src or dist it is three levels up; from the
@@ -124,6 +124,28 @@ export function loadDocumentSchemas(path = join(DEFAULT_CONFIG_DIR, "documents.y
 // ---------------------------------------------------------------- .kworum/config.yml
 
 const GitHubTarget = z.object({ owner: z.string().min(1), repo: z.string().min(1) });
+/**
+ * The tracker's GitHub target, with an optional project board kept in step with the items'
+ * state and priority (ADR-016). The sync itself is the GitHub provider's; this only validates it.
+ */
+const GitHubTrackerTarget = GitHubTarget.extend({
+  project: z
+    .object({
+      number: z.number().int().positive(),
+      /** The organization or user that owns the project. Default: the repository's owner. */
+      owner: z.string().min(1).optional(),
+      /** The single-select fields; created when missing. `priority: false` leaves priority off the board. */
+      fields: z
+        .object({
+          state: z.string().min(1).default("SDLC state"),
+          priority: z.union([z.string().min(1), z.literal(false)]).default("SDLC priority"),
+        })
+        .default({ state: "SDLC state", priority: "SDLC priority" }),
+      /** The option for a state or priority whose option is named otherwise, e.g. development: In progress. */
+      options: z.partialRecord(z.enum([...STATES, ...PRIORITIES]), z.string().min(1)).default({}),
+    })
+    .optional(),
+});
 const MemoryTarget = z.object({ stateFile: z.string().optional() });
 /** A backend group reference ("@org/team") or an explicit list of logins. */
 const RoleRef = z.union([z.string().min(1), z.array(z.string().min(1))]);
@@ -138,7 +160,7 @@ export const RepoConfigSchema = z.object({
   version: z.literal(CONFIG_VERSION).default(CONFIG_VERSION),
   tracker: z.object({
     backend: z.enum(["github", "memory", "azure-devops"]),
-    github: GitHubTarget.optional(),
+    github: GitHubTrackerTarget.optional(),
     memory: MemoryTarget.optional(),
   }),
   repo: z

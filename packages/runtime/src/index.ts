@@ -33,7 +33,7 @@ import {
   renderDashboard,
   renderDigest,
 } from "@kworum-sdlc/core";
-import { GitHubHosting, GitHubProvider, createOctokit } from "@kworum-sdlc/provider-github";
+import { GitHubHosting, GitHubProjectBoard, GitHubProvider, createOctokit, type BoardSyncResult, type GraphQL } from "@kworum-sdlc/provider-github";
 import { MemoryProvider } from "@kworum-sdlc/provider-memory";
 
 export interface RuntimeOptions {
@@ -171,7 +171,7 @@ function memoryProvider(config: RepoConfig, root: string): MemoryProvider {
 function makeTracker(config: RepoConfig, root: string): TrackerProvider {
   switch (config.tracker.backend) {
     case "github":
-      return new GitHubProvider({ ...config.tracker.github!, defaultBranch: config.repo?.defaultBranch });
+      return new GitHubProvider({ owner: config.tracker.github!.owner, repo: config.tracker.github!.repo, defaultBranch: config.repo?.defaultBranch });
     case "memory":
       return memoryProvider(config, root);
     case "azure-devops":
@@ -284,6 +284,39 @@ export async function exportDashboard(rt: Runtime): Promise<{ branch: string; pa
   if (!cfg) throw new Error("No dashboard export is configured: add exports.dashboard to .kworum/config.yml (exports.dashboard: {} uses the defaults).");
   const db = await rt.service.dashboard({ days: cfg.days });
   return { ...cfg, markdown: `${renderDashboard(db)}\n` };
+}
+
+/** The environment variable that holds a token that can use GitHub Projects (the workflow's own cannot). */
+export const PROJECT_TOKEN_ENV = "KWORUM_PROJECT_TOKEN";
+
+/**
+ * The project board sync (`kw project sync`, ADR-016): the board's state and priority fields
+ * brought in line with the work items, and open items added. With a ref, only that item;
+ * without, every item, reading the whole board once.
+ */
+export async function syncProjectBoard(
+  rt: Runtime,
+  opts: { ref?: string; dryRun?: boolean; graphql?: GraphQL } = {},
+): Promise<BoardSyncResult> {
+  const github = rt.config.tracker.backend === "github" ? rt.config.tracker.github : undefined;
+  const project = github?.project;
+  if (!github || !project) {
+    throw new Error("No project board is configured: add tracker.github.project.number to .kworum/config.yml (the number in the project's URL).");
+  }
+  const { service } = rt;
+  // SDLC items only: an issue with no state recorded is not one (not yet triaged, or never).
+  const items = (opts.ref ? [await service.tracker.get(service.ref(opts.ref))] : await service.query({})).filter((i) => i.recordedStates?.length !== 0);
+  const graphql = opts.graphql ?? (createOctokit(process.env[PROJECT_TOKEN_ENV] || undefined).graphql as GraphQL);
+  const board = new GitHubProjectBoard({
+    owner: project.owner ?? github.owner,
+    number: project.number,
+    repo: { owner: github.owner, repo: github.repo },
+    fields: project.fields,
+    options: project.options,
+    graphql,
+  });
+  const entries = items.map((i) => ({ number: Number(i.ref.id), state: i.state, priority: i.priority, add: !service.gates.isTerminal(i.state) }));
+  return board.sync(entries, { all: !opts.ref, dryRun: opts.dryRun });
 }
 
 /** Claude Code's shell tools: Bash, and PowerShell on Windows. hooks/hooks.json matches the same. */
