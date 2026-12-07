@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { GATE_CHECK_MODES, KWORUM_VERSION, REVIEW_VERDICTS, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderPlanStatus, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type ReviewVerdict, type State, type WorkItem } from "@kworum-sdlc/core";
+import { GATE_CHECK_MODES, KWORUM_VERSION, REVIEW_VERDICTS, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderForecasts, renderPlanStatus, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type ReviewVerdict, type State, type WorkItem } from "@kworum-sdlc/core";
 import { DIGEST_WEBHOOK_ENV, createBacklogFromFile, createRuntime, exportDashboard, exportRoadmapFile, preToolUseHook, projectDir, runDigest, syncProjectBoard } from "@kworum-sdlc/runtime";
 
 const USAGE = `kw <command> [options]
@@ -36,7 +36,9 @@ Work with items
                                        (standards.<domain> in the config, or the Kworum defaults)
   dashboard [--days n]                 flow and quality over the last n days (default 30): work in
                                        progress, what needs attention, stage times, cycle time,
-                                       test pass rate, escape rate
+                                       test pass rate, escape rate, forecasts
+  forecast [<ref>] [--weeks n]         when each open initiative (or the one given) will be done, from
+                                       the items finished each week over the last n weeks (default 12)
   test-runs <ref>                      the test runs recorded on an item, against its manual test script
   review                               pull requests waiting for your review
   review <number>                      a pull request and pr-validate's checks against its own files
@@ -137,6 +139,7 @@ async function main(argv: string[]): Promise<number> {
       "if-configured": { type: "boolean", default: false },
       mode: { type: "string" },
       days: { type: "string" },
+      weeks: { type: "string" },
       grace: { type: "string" },
       environment: { type: "string" },
       committed: { type: "string" },
@@ -381,6 +384,13 @@ async function main(argv: string[]): Promise<number> {
       out(renderDashboard(db), db);
       return 0;
     }
+    case "forecast": {
+      const weeks = values.weeks !== undefined ? Number(values.weeks) : undefined;
+      if (weeks !== undefined && (!Number.isInteger(weeks) || weeks < 1)) throw new UsageError("--weeks is a whole number of weeks.");
+      const f = await service.forecast({ ...(args[0] ? { ref: args[0] } : {}), ...(weeks ? { weeks } : {}) });
+      out(renderForecasts(f), f);
+      return 0;
+    }
     case "plan": {
       const plans = await service.planStatus(args[0]);
       out(plans.map(renderPlanStatus).join("\n\n") || "No open initiatives.", plans);
@@ -447,7 +457,15 @@ async function main(argv: string[]): Promise<number> {
       }
       const why = (r: (typeof results)[number]) =>
         r.reasons
-          .map((x) => (x.kind === "waiting" ? `${x.days}d in ${x.what}` : x.kind === "flagged" ? `${x.what} ${x.days}d` : `${x.days}d past ${x.what}`))
+          .map((x) =>
+            x.kind === "wip"
+              ? `${x.scope === "state" ? x.what : `@${x.what}`} over its WIP limit (${x.count}/${x.limit})`
+              : x.kind === "waiting"
+                ? `${x.days}d in ${x.what}`
+                : x.kind === "flagged"
+                  ? `${x.what} ${x.days}d`
+                  : `${x.days}d past ${x.what}`,
+          )
           .join(", ");
       const lines = results.map((r) => `${r.ref.display}: ${r.status} (${why(r)}) for ${r.who.map((w) => `@${w}`).join(" ") || "nobody"}: ${r.title}`);
       out(lines.join("\n") || "Nothing needs a nudge.", { enabled, results });

@@ -346,7 +346,7 @@ friction re-ranks the list.
    - the dashboard published by the daily sweep (the workflow run's summary page, and with
      `exports.dashboard` a file on a branch of its own for GitHub Pages) (done);
    - optional sync of state, owner and priority to a GitHub Projects board (ADR-016, done).
-7. **Forecasting and limits**: when an initiative will finish, from the team's past throughput
+7. **Forecasting and limits** (ADR-017, done): when an initiative will finish, from the team's past throughput
    (a Monte Carlo forecast, no estimates); optional work-in-progress limits per state and per
    person, reported through the nudges.
 8. **Several code repositories** (ADR-014): one tracker serving several code repositories, with
@@ -429,4 +429,4 @@ friction re-ranks the list.
 2. The tester's GitHub access to the pilot (open question 3), and the pilot's `.claude/testing.md` saying how to run formful locally for manual testing.
 3. Simon plans Phase 10 with `/kw:plan-initiative` ([pilot-formful.md §4](pilot-formful.md#4-first-initiative-phase-10)), then the architecture addendum and the backlog.
 4. The Phase 3 exit run: one Phase 10 item through accept → build → review → test → UAT.
-5. Phase 7, item 7: forecasting and work-in-progress limits.
+5. Phase 7, item 8: several code repositories (ADR-014).

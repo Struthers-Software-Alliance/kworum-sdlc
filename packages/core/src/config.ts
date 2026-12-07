@@ -7,6 +7,7 @@ import { z } from "zod";
 import { GATE_CHECK_MODES } from "./integrity.js";
 import { DigestPolicySchema } from "./digest.js";
 import { NudgePolicySchema } from "./nudges.js";
+import { WipPolicySchema } from "./wip.js";
 import { RELEASE_TRIGGERS } from "./release.js";
 import { FLAGS, PRIORITIES, ROLES, STATES, WORK_ITEM_TYPES } from "./types.js";
 
@@ -183,6 +184,8 @@ export const RepoConfigSchema = z.object({
       nudges: NudgePolicySchema.optional(),
       /** The daily digest to the team's chat (ADR-015). Absent: none. The webhook URL is a secret. */
       digest: DigestPolicySchema.optional(),
+      /** Work-in-progress limits (ADR-017), per state and per person. Absent: none. */
+      wip: WipPolicySchema.optional(),
       /** Lanes (ADR-013): types whose testing is the automated tests (merged → UAT). */
       testing: z.object({ automated: z.array(LaneType).default([]) }).default({ automated: [] }),
       /** Lanes (ADR-013): types with no UAT sign-off (tested → ready for release). */

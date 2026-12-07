@@ -19,6 +19,8 @@ import {
   type PullRequestValidation,
 } from "./pullrequests.js";
 import { computeDashboard, type Dashboard, type DashboardInput } from "./metrics.js";
+import { DEFAULT_FORECAST_WEEKS, computeForecasts, type ForecastInput, type Forecasts } from "./forecast.js";
+import { wipBreaches } from "./wip.js";
 import { NudgePolicySchema, findNudges, flagsAllow, renderNudge, type NudgeInput, type NudgeReason } from "./nudges.js";
 import type { Digest, DigestItem, DigestPolicy, PersonDigest } from "./digest.js";
 import {
@@ -1258,15 +1260,54 @@ export class SdlcService {
     const now = (opts.now ?? this.now)();
     const days = opts.days ?? 30;
     const since = now - days * 86_400_000;
-    const items = (await this.tracker.query({})).filter(
-      (i) => i.recordedStates?.length !== 0 && (!this.gates.isTerminal(i.state) || !i.updatedAt || Date.parse(i.updatedAt) >= since),
-    );
+    const forecastSince = now - DEFAULT_FORECAST_WEEKS * 7 * 86_400_000;
+    const items = await this.sdlcItems();
     const entries: DashboardInput[] = [];
+    const forecastInputs: ForecastInput[] = [];
     for (const item of items) {
-      const [history, comments] = await Promise.all([this.tracker.history(item.ref), this.tracker.comments(item.ref)]);
-      entries.push({ item, history, testRuns: parseTestRuns(comments), commitments: parseCommitments(comments) });
+      const changed = !this.gates.isTerminal(item.state) || !item.updatedAt ? now : Date.parse(item.updatedAt);
+      if (changed >= since) {
+        const [history, comments] = await Promise.all([this.tracker.history(item.ref), this.tracker.comments(item.ref)]);
+        entries.push({ item, history, testRuns: parseTestRuns(comments), commitments: parseCommitments(comments) });
+        forecastInputs.push({ item, history });
+      } else if (changed >= forecastSince) {
+        // Done before the period, but within the weeks the forecast samples.
+        forecastInputs.push({ item, history: await this.tracker.history(item.ref) });
+      }
     }
-    return computeDashboard(entries, { now, days, terminal: (s) => this.gates.isTerminal(s) });
+    const terminal = (s: State) => this.gates.isTerminal(s);
+    const forecasts = computeForecasts(forecastInputs, { now, weeks: DEFAULT_FORECAST_WEEKS, terminal });
+    return computeDashboard(entries, { now, days, terminal, wip: this.repoConfig?.policy.wip, forecasts });
+  }
+
+  /**
+   * Forecasts (ADR-017): when each open initiative (or the one given) will be done, from how many
+   * items the team finished each week over the last `weeks` weeks (default 12), by Monte Carlo
+   * simulation. Reads every open item and every item changed in those weeks, with its history.
+   */
+  async forecast(opts: { ref?: string | WorkItemRef; weeks?: number; now?: () => number } = {}): Promise<Forecasts> {
+    const now = (opts.now ?? this.now)();
+    const weeks = opts.weeks ?? DEFAULT_FORECAST_WEEKS;
+    const since = now - weeks * 7 * 86_400_000;
+    const inputs: ForecastInput[] = [];
+    for (const item of await this.sdlcItems()) {
+      if (this.gates.isTerminal(item.state) && item.updatedAt && Date.parse(item.updatedAt) < since) continue;
+      inputs.push({ item, history: await this.tracker.history(item.ref) });
+    }
+    const forecasts = computeForecasts(inputs, { now, weeks, terminal: (s) => this.gates.isTerminal(s) });
+    if (opts.ref === undefined) return forecasts;
+    const ref = this.ref(opts.ref);
+    const initiative = await this.tracker.get(ref);
+    if (initiative.type !== "initiative") {
+      throw new SdlcError(`${ref.display} is a ${initiative.type}`, ['Forecasts are for initiatives: `kw_query_work_items` with `types: ["initiative"]` lists them.']);
+    }
+    if (this.gates.isTerminal(initiative.state)) throw new SdlcError(`${ref.display} is ${initiative.state}`, ["Forecasts are for open initiatives."]);
+    return { ...forecasts, initiatives: forecasts.initiatives.filter((i) => i.ref === ref.display) };
+  }
+
+  /** Every SDLC item: those the backend records a state for (an issue nobody triaged is not one). */
+  private async sdlcItems(): Promise<WorkItem[]> {
+    return (await this.tracker.query({})).filter((i) => i.recordedStates?.length !== 0);
   }
 
   // ------------------------------------------------------------------ nudges
@@ -1288,7 +1329,8 @@ export class SdlcService {
       entries.push({ item, history, comments, commitments: parseCommitments(comments) });
     }
     const results: NudgeResult[] = [];
-    for (const n of findNudges(entries, policy, { now, terminal: (s) => this.gates.isTerminal(s) })) {
+    const wip = wipBreaches(entries, this.repoConfig?.policy.wip);
+    for (const n of findNudges(entries, policy, { now, terminal: (s) => this.gates.isTerminal(s), wip })) {
       // The transitions that move it on: its queues, or else those that need no comment (not a
       // rejection or a cancellation).
       const manual = this.gates.candidates(n.item).filter((r) => !r.system);
@@ -1339,15 +1381,17 @@ export class SdlcService {
         return { rule, items };
       });
 
-    // Stale work: the nudge reasons of each owned item (initiatives are never stale).
-    const owned = open.filter((i) => i.owner && i.type !== "initiative");
+    // Stale work: the nudge reasons of each owned item (initiatives are never stale). With
+    // work-in-progress limits, every open item counts towards them, owned or not.
+    const wipPolicy = this.repoConfig?.policy.wip;
+    const counted = open.filter((i) => i.type !== "initiative" && (wipPolicy || i.owner));
     const entries: NudgeInput[] = [];
-    for (const i of owned) {
+    for (const i of counted) {
       const [history, comments] = await Promise.all([this.tracker.history(i.ref), this.tracker.comments(i.ref)]);
       entries.push({ item: i, history, comments, commitments: parseCommitments(comments) });
     }
     const nudgePolicy = this.repoConfig?.policy.nudges ?? NudgePolicySchema.parse({});
-    const stale = findNudges(entries, nudgePolicy, { now, terminal: (s) => this.gates.isTerminal(s) });
+    const stale = findNudges(entries, nudgePolicy, { now, terminal: (s) => this.gates.isTerminal(s), wip: wipBreaches(entries, wipPolicy) });
 
     // Everyone in a role, in the order of the roles.
     const people = new Map<string, { login: string; roles: Role[] }>();

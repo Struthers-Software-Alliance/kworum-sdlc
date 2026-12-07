@@ -45,6 +45,7 @@ policy:
   prValidate: { exempt: ["chore/*"] }
   nudges: { after: { ready: 14, development: 10, review: 2, testing: 5, uat: 7 } }
   digest: { chat: slack, mentions: { alice: U01ALICE } }
+  wip: { states: { development: 6, review: 4 }, person: 3 }
   testing: { automated: [bug] }
   uat: { skip: [bug, defect] }
 
@@ -177,6 +178,7 @@ one member, or left unassigned for the role's queue when it has several.
 | `prValidate.exempt` | `[]` | Branch patterns `kw pr-validate` does not check, besides `kworum/*`, `dependabot/*` and `renovate/*` ([ADR-008](decisions/ADR-008-pr-validate.md)) |
 | `nudges` | none: no reminders | Reminders on items that waited too long; see below ([ADR-010](decisions/ADR-010-nudges.md)) |
 | `digest` | none: no digest | A daily digest of what waits for whom, posted to the team's chat; see below ([ADR-015](decisions/ADR-015-digest-and-dashboard.md)) |
+| `wip` | none: no limits | Work-in-progress limits per state and per person; see below ([ADR-017](decisions/ADR-017-forecasts-and-wip-limits.md)) |
 | `testing.automated` | `[]` | Types (`feature`, `bug`, `defect`) whose testing is the automated tests; see [Lanes](#lanes) |
 | `uat.skip` | `[]` | Types that need no UAT sign-off; see [Lanes](#lanes) |
 
@@ -217,6 +219,24 @@ until they are fixed.
 
 Initiatives are never nudged. `kw nudge --dry-run` lists what the sweep would remind, without
 writing anything.
+
+#### `policy.wip`
+
+Work-in-progress limits: how many items a state may hold, and how many items one person may
+have in progress. A limit is a signal, not a gate: nothing is refused for going over it. Instead:
+
+- the dashboard lists each state and person over a limit under "Needs attention";
+- the item that went over it gets a reminder with the daily nudges (`policy.nudges`): the last
+  item to enter the state, or the person's most recently started item. It says to finish work
+  before starting more;
+- the digest (`policy.digest`) shows that reminder to the item's owner.
+
+Initiatives, and items that passed UAT and wait only for the release, are not counted.
+
+| Setting | Default | |
+|---|---|---|
+| `states` | `{}` | The most items a state may hold at once, by state (`intake` to `uat`) |
+| `person` | none | The most items one person may own in progress, from `design` to `uat` |
 
 #### `policy.digest`
 
