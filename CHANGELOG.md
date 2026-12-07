@@ -7,6 +7,14 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 
 ## Unreleased
 
+- **One place to start**: `/kw:next` ends with the one thing to do next and offers to run its
+  skill (or, for a step that is a transition, to check and make it). It also lists the
+  initiatives whose next planning step is yours.
+- **Guided planning**: `/kw:plan` shows where an initiative's planning stands (Initiative
+  Summary, Architecture Proposal, backlog, foundation tasks, Infrastructure Request, closing
+  it): done, in review on its branch, or to take now, by whom and with which skill. It runs the
+  next step with you and comes back for the one after. `kw plan [<ref>]` and `kw_plan_status`
+  give the same view.
 - **Lanes as settings** ([ADR-013](docs/decisions/ADR-013-lanes.md)):
   `policy.testing.automated: [bug, …]` moves merged work of those types with a complete
   validation report straight to UAT; `policy.uat.skip: [bug, …]` marks those types `uat-passed`

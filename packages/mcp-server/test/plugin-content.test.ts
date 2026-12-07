@@ -78,6 +78,15 @@ describe("plugin skills and subagents", () => {
     }
   });
 
+  it("name only skills that exist, as /name or kw:name", () => {
+    const names = new Set(skills.map((s) => s.name));
+    for (const p of prompts) {
+      for (const m of p.text.matchAll(/`\/([a-z-]+)[` ]|\bkw:([a-z-]+)/g)) {
+        expect(names.has(m[1] ?? m[2]!), `${p.path} names skill ${m[1] ?? m[2]}`).toBe(true);
+      }
+    }
+  });
+
   it("name only subagents that exist, and link only files that exist", () => {
     const names = new Set(agents.map((a) => a.name));
     for (const p of prompts) {

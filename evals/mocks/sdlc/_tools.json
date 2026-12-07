@@ -228,6 +228,25 @@
       }
     },
     {
+      "name": "kw_plan_status",
+      "title": "Planning status",
+      "description": "Where an initiative's planning stands: each step in order (Initiative Summary, Architecture Proposal, backlog, foundation tasks, Infrastructure Request, closing it), whether it is done, being written, in review, or waiting, who takes it and with which skill, and the next step. Without a ref: every open initiative. Returns markdown to show, and the steps.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "The initiative; omit for every open initiative.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "kw_record_test_run",
       "title": "Record a test run",
       "description": "Record a tester's results for a work item's manual test script (the Manual Test Script in its merged validation report), as a comment on the item. test-pass needs the last run since the item entered testing to pass every step. The item must be in testing or uat. Returns the script's steps and what is still missing or failing.",

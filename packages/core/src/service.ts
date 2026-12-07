@@ -35,6 +35,7 @@ import {
 import { attributeHistory } from "./attribution.js";
 import { TRIAGE_MARKER, renderTriage, similarItems, triageFields, triageProblems } from "./triage.js";
 import { checkVersion, releaseMarker, renderReleaseNotes, tagMatches, type ReleaseTrigger } from "./release.js";
+import { planStatus, reviewBranch, type DocumentWhere, type PlanStatus } from "./planning.js";
 import { DATE_ARG, firstWord, parseCommand, renderHelp, renderRefusal, renderUnknown, type CommandResult } from "./commands.js";
 import { GateEngine, lastActorInto, type Actor, type Evaluation } from "./gates.js";
 import type { RepoProvider, TrackerProvider } from "./providers.js";
@@ -721,6 +722,50 @@ export class SdlcService {
       mine.push({ item, next });
     }
     return { person, roles, queues, mine };
+  }
+
+  // ------------------------------------------------------------------ planning
+
+  /**
+   * Where an initiative's planning stands (`/kw:plan`): each step, done or not, who takes it and
+   * with which skill, and the next. Documents are looked for on the default branch, then on the
+   * review branch the planning skill pushes them to. Without a ref: every open initiative.
+   */
+  async planStatus(input?: string | WorkItemRef): Promise<PlanStatus[]> {
+    const initiatives = input
+      ? [await this.tracker.get(this.ref(input))]
+      : (await this.tracker.query({ types: ["initiative"] })).filter((i) => !this.gates.isTerminal(i.state));
+    const { roles } = await this.whoami();
+    const out: PlanStatus[] = [];
+    for (const initiative of initiatives) {
+      if (initiative.type !== "initiative") {
+        throw new SdlcError(`${initiative.ref.display} is a ${initiative.type}`, ['Planning is for initiatives: `kw_query_work_items` with `types: ["initiative"]` lists them.']);
+      }
+      const folder = initiative.references.find((r) => /^docs\/sdlc\/[^/]+\/$/.test(r)) ?? null;
+      const where = async (kind: string, step: Parameters<typeof reviewBranch>[1]): Promise<DocumentWhere> => {
+        if (!folder || !this.repo) return "none";
+        const path = documentPath(initiative.references, kind) ?? `${folder}${kind}.md`;
+        if ((await this.repo.readFile(path)) !== null) return "merged";
+        return (await this.repo.readFile(path, reviewBranch(folder, step)).catch(() => null)) !== null ? "branch" : "none";
+      };
+      out.push(
+        planStatus({
+          initiative,
+          folder,
+          documents: {
+            "initiative-summary": await where("initiative-summary", "summary"),
+            "architecture-proposal": await where("architecture-proposal", "architecture"),
+            "infrastructure-request": await where("infrastructure-request", "infrastructure"),
+            "backlog-plan": await where("backlog-plan", "backlog"),
+            "foundation-plan": await where("foundation-plan", "foundation"),
+          },
+          children: await this.tracker.query({ parent: initiative.ref }),
+          terminal: (s) => this.gates.isTerminal(s),
+          roles,
+        }),
+      );
+    }
+    return out;
   }
 
   // ------------------------------------------------------------------ queues

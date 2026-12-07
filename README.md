@@ -82,6 +82,8 @@ In Claude Code, from the repository:
 
 | Skill | Who | What |
 |---|---|---|
+| `/kw:next` | anyone | Start here: your queues and your own work, the one thing to do next, and it offers to run it |
+| `/kw:plan` | product owner, architect | Where an initiative's planning stands, step by step, and runs the next step's skill with you |
 | `/kw:plan-initiative` | product owner | Interview, blockers, Initiative Summary, review PR; then `summary-complete` |
 | `/kw:propose-architecture` | architect, engineer | Architecture proposal (an addendum in existing code) from the organization's architecture standards, versions checked live; the architect approves |
 | `/kw:request-infrastructure` | engineer, architect | Infrastructure request from the DevOps catalog, unknowns as TBD, Terraform versions checked live; DevOps reviews |
@@ -97,7 +99,6 @@ In Claude Code, from the repository:
 | `/kw:pr-review` | engineer (not the author) | Someone else's pull request: its checks, the change against the criteria, the report's evidence and manual test script; drafts the review for you to approve or request changes. Never merges |
 | `/kw:test-queue` | tester | Items ready to test: run the manual test script (the `functional-tester` can drive the browser), record the run, then pass or file defects |
 | `/kw:uat` | product owner | Work that passed testing: review it against the need, then pass UAT or file defects |
-| `/kw:next` | anyone | Your queues and your own work, and the one thing to do next |
 | `/kw:dashboard` | anyone | Flow and quality: work in progress, what is stuck, stage and cycle times, test pass and escape rates |
 | `/kw:status` | anyone | Where work stands, and what you can do next |
 
@@ -109,6 +110,7 @@ kw get 42                              # gate, owner, and the transitions open t
 kw transition 42 accept
 kw backlog docs/sdlc/<initiative>/backlog-plan.md --dry-run
 kw next                                # what you can do now, by role: your queues, then your own work
+kw plan 7                              # where initiative #7's planning stands, and the next step
 kw queue accept --state ready          # ready work, most urgent first, and what blocks each
 kw dashboard --days 30                 # flow and quality over the last 30 days
 kw transition 42 accept --committed 2026-12-20   # accept, committing to a done-by date

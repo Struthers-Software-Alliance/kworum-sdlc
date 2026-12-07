@@ -20,6 +20,7 @@ import {
   WORK_ITEM_TYPES,
   branchName,
   renderDashboard,
+  renderPlanStatus,
   reviewCriteria,
   type Criterion,
   type PullRequestInfo,
@@ -311,6 +312,22 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
           blocked: m.next.filter((e) => !e.allowed).map((e) => ({ transition: e.transition, reasons: e.reasons })),
         })),
       };
+    }),
+  );
+
+  server.registerTool(
+    "kw_plan_status",
+    {
+      title: "Planning status",
+      description:
+        "Where an initiative's planning stands: each step in order (Initiative Summary, Architecture Proposal, backlog, foundation tasks, " +
+        "Infrastructure Request, closing it), whether it is done, being written, in review, or waiting, who takes it and with which skill, and the next step. " +
+        "Without a ref: every open initiative. Returns markdown to show, and the steps.",
+      inputSchema: { ref: RefArg.optional().describe("The initiative; omit for every open initiative.") },
+    },
+    run(async (rt, a: { ref?: string }) => {
+      const plans = await rt.service.planStatus(a.ref);
+      return { markdown: plans.map(renderPlanStatus).join("\n\n---\n\n") || "No open initiatives.", plans };
     }),
   );
 

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { GATE_CHECK_MODES, KWORUM_VERSION, REVIEW_VERDICTS, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type ReviewVerdict, type State, type WorkItem } from "@kworum-sdlc/core";
+import { GATE_CHECK_MODES, KWORUM_VERSION, REVIEW_VERDICTS, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderPlanStatus, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type ReviewVerdict, type State, type WorkItem } from "@kworum-sdlc/core";
 import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook, projectDir } from "@kworum-sdlc/runtime";
 
 const USAGE = `kw <command> [options]
@@ -28,6 +28,8 @@ Work with items
   list [--state s,..] [--type t,..] [--owner login|me|none]
   history <ref>                        state/owner/flag changes
   next                                 what you can do now: your roles' queues, then your own items
+  plan [<ref>]                         where an initiative's planning stands, step by step, and the next
+                                       step (without a ref: every open initiative)
   queue <transition> [--state s,..]    items waiting for a transition, most urgent first
                                        (accept: the engineers' queue of ready work)
   standards <architecture|devops>      the organization's standards the planning documents follow
@@ -369,6 +371,11 @@ async function main(argv: string[]): Promise<number> {
       if (!Number.isInteger(days) || days < 1) throw new UsageError("--days is a whole number of days.");
       const db = await service.dashboard({ days });
       out(renderDashboard(db), db);
+      return 0;
+    }
+    case "plan": {
+      const plans = await service.planStatus(args[0]);
+      out(plans.map(renderPlanStatus).join("\n\n") || "No open initiatives.", plans);
       return 0;
     }
     case "pr-validate": {

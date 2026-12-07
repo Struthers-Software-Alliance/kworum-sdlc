@@ -77,16 +77,19 @@ Open Claude Code in the repository.
 
 | To | Run |
 |---|---|
-| Plan something new from an idea | `/kw:plan-initiative` (product owner) |
+| See what you can do now, and do it | `/kw:next` |
+| Plan something new from an idea | `/kw:plan` (product owner), which takes you through each planning step |
 | Add one feature, bug or task | `/kw:create-work-item` |
-| See what you can do now | `/kw:next` |
 | Accept ready work and build it | `/kw:review-queue`, then `/kw:dev-work` |
 | Finish it and open the pull request | `/kw:dev-complete` |
 | Review a teammate's pull request | `/kw:pr-review` |
 | Test merged work | `/kw:test-queue` (tester) |
 | Sign off | `/kw:uat` (product owner) |
 
-From a terminal, `kw next` shows the same queue and `kw get 42` shows where an item stands and
+`/kw:next` is the one to remember: it ends with the next thing to do and offers to run it.
+
+From a terminal, `kw next` shows the same queue, `kw plan` shows where each initiative's
+planning stands, and `kw get 42` shows where an item stands and
 what can happen to it next. The [README](../README.md#use-it) lists every skill and command.
 
 **From the issue page**, for people who don't use Claude Code: a comment that starts with `/kw`
