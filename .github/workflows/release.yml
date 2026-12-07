@@ -1,0 +1,62 @@
+name: Release
+
+# Releases Kworum SDLC when a version that has no release yet reaches main: the tag v<version> and
+# a GitHub release with its CHANGELOG.md section. The version changes only in a pull request made
+# with `node scripts/release.mjs <version>` (docs/releasing.md), so merging that pull request is
+# what releases it. Pushes to main that keep the version release nothing.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the tag and the release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Version
+        id: version
+        run: |
+          version=$(node scripts/release.mjs check)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version is already released."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      # The same checks as CI, on the commit being released.
+      - if: steps.version.outputs.new == 'true'
+        run: npm ci && npm run build && npm test
+      - name: Bundles are up to date
+        if: steps.version.outputs.new == 'true'
+        run: |
+          npm run bundle
+          if [ -n "$(git status --porcelain -- bin/)" ]; then
+            echo "::error::bin/ is out of date: v${{ steps.version.outputs.version }} is not released. Run 'npm run bundle' and commit the result."
+            exit 1
+          fi
+      - name: Release
+        if: steps.version.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node scripts/release.mjs notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Kworum SDLC $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "Released [v$VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION)." >> "$GITHUB_STEP_SUMMARY"

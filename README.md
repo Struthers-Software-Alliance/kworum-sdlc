@@ -6,7 +6,7 @@
 >
 > New here? [Getting started](docs/getting-started.md) puts a repository on it in fifteen minutes.
 > Then: [configuration reference](docs/configuration.md) · [example workflows](docs/workflows.md)
-> · [troubleshooting](docs/troubleshooting.md).
+> · [troubleshooting](docs/troubleshooting.md) · [changelog](CHANGELOG.md).
 
 Kworum SDLC gives a team an AI-assisted lifecycle that runs from idea to release inside
 [Claude Code](https://claude.com/claude-code):
@@ -36,11 +36,12 @@ access to it.
 **The `kw` command line** (setup, scripts and CI):
 
 ```sh
-npm install -g github:Struthers-Software-Alliance/kworum-sdlc
+npm install -g github:Struthers-Software-Alliance/kworum-sdlc#v0.2.0
 ```
 
-Both run the bundles in `bin/`, which have no dependencies to install. To update, run
-`/plugin marketplace update kworum-sdlc` and install the npm package again.
+Both run the bundles in `bin/`, which have no dependencies to install. They are released together
+with the GitHub Action, as a version ([changelog](CHANGELOG.md)); to upgrade, see
+[getting started](docs/getting-started.md#upgrading).
 
 ## Set up a repository
 

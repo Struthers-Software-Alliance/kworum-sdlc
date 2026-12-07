@@ -1,0 +1,47 @@
+# Releasing
+
+Kworum SDLC is released as one version: the `kw` CLI, the `sdlc` MCP server, the Claude Code
+plugin and the GitHub Action. A release is the git tag `v<version>` (for example `v0.2.0`) and a
+GitHub release whose notes are the version's section of [CHANGELOG.md](../CHANGELOG.md). Nothing
+is published to npm.
+
+## Why releases
+
+- **The action.** `kw adopt` pins the workflow's action to the release of the `kw` that wrote it
+  (`Struthers-Software-Alliance/kworum-sdlc@v0.2.0`). A repository's checks change only when a pull
+  request moves the pin, never because something merged here. `kw doctor` warns about a workflow
+  on a branch, or on a release other than its own `kw`.
+- **The plugin.** Claude Code keeps the copy of a plugin it installed until the `version` in
+  `.claude-plugin/plugin.json` changes. Releasing a new version is what brings the plugin's
+  changes to people who have it.
+- **The CLI.** It installs from a tag: `npm install -g github:Struthers-Software-Alliance/kworum-sdlc#v<version>`.
+
+## Making a release
+
+1. Through the work, add each change people will notice under `## Unreleased` in
+   `CHANGELOG.md`, in the pull request that makes it.
+2. On a branch, set the version. Pick it by [semantic versioning](https://semver.org): while it
+   is `0.x`, a change that needs adopters to act (a config setting renamed, a workflow change,
+   a gate made stricter) moves the minor version; anything else, the patch.
+
+   ```sh
+   node scripts/release.mjs 0.3.0
+   npm run build && npm run bundle
+   ```
+
+   It sets the version in every `package.json`, `package-lock.json`, the plugin manifest,
+   `packages/core/src/version.ts` and the docs' install commands, and turns `## Unreleased` into
+   `## 0.3.0`. Say in that section what adopters must do, if anything.
+3. Open a pull request. CI runs `node scripts/release.mjs check`: every version agrees and the
+   changelog has the section.
+4. **Merging it releases it.** The Release workflow sees a version on `main` with no tag yet,
+   runs the tests and the bundle check on that commit, then creates the tag and the GitHub
+   release. Pushes that keep the version release nothing; the workflow can also be run by hand
+   to retry a failed release.
+
+A release is never moved or deleted once people may use it. To fix one, release the next
+version.
+
+## Upgrading a repository
+
+See [getting started](getting-started.md#upgrading).

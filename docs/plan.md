@@ -278,7 +278,7 @@ tests** → Simon UATs.
 ### Phase 6: Productization, quality and scale (≈3 weeks, then ongoing)
 - **Packaging:**
   - ✅ bundle the MCP server and CLI into single files, so the plugin works straight from the marketplace with no `npm install`. Done early, on 2026-12-03, for the pilot: `npm run bundle` writes `bin/`, and CI checks it is up to date. The plugin installs with `/plugin marketplace add` and the CLI with `npm install -g github:…`;
-  - publish the CLI and a reusable CI action;
+  - ✅ versioned releases (2026-12-07; [releasing.md](releasing.md)): the CLI, the MCP server, the plugin and the action released together as `v<version>`, with [CHANGELOG.md](../CHANGELOG.md) and a Release workflow that tags and releases a new version when it reaches `main`. `kw adopt` pins the action to its own release and `kw doctor` warns about a workflow on a branch or another release. Not on npm (open question 2): the CLI installs from the tag;
   - ✅ version the config schema, with migration notes (`version: 1`; [configuration.md](configuration.md#versions-and-migrations)), and `kw doctor`, which checks a repository's setup and says how to fix each problem.
 - ✅ **Docs for adopters:**
   - [getting started](getting-started.md) (onboard a repo in 15 minutes);

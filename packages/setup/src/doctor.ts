@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   CONFIG_VERSION,
+  KWORUM_VERSION,
   STANDARDS_DOMAINS,
   findRepoConfig,
   loadDocumentSchemas,
@@ -20,7 +21,7 @@ import {
 } from "@kworum-sdlc/core";
 import { createRuntime, type RuntimeOptions } from "@kworum-sdlc/runtime";
 import { WORKFLOW_PATH } from "./facts.js";
-import { renderWorkflow } from "./render.js";
+import { KWORUM_ACTION_REPO, renderWorkflow } from "./render.js";
 
 export type CheckStatus = "ok" | "warn" | "fail";
 
@@ -167,7 +168,10 @@ function workflowFileCheck(root: string): Check {
     return { status: "warn", name: "automation", detail: `No ${WORKFLOW_PATH}: merges and deployments will not move work items on.`, fix: 'Run "kw adopt --force" to add it in a pull request.' };
   }
   const normalize = (s: string) => s.replace(/\r\n/g, "\n").trimEnd();
-  if (normalize(readFileSync(path, "utf8")) !== normalize(renderWorkflow())) {
+  const text = normalize(readFileSync(path, "utf8"));
+  const pin = actionPinCheck(text);
+  if (pin) return pin;
+  if (text !== normalize(renderWorkflow())) {
     return {
       status: "warn",
       name: "automation",
@@ -176,6 +180,37 @@ function workflowFileCheck(root: string): Check {
     };
   }
   return { status: "ok", name: "automation", detail: `${WORKFLOW_PATH} is current.` };
+}
+
+/**
+ * Which release of the Kworum action the workflow runs. A branch such as main changes the
+ * repository's checks with every change to Kworum, unreviewed; a release other than this kw's
+ * means the two disagree about the rules.
+ */
+function actionPinCheck(workflow: string): Check | undefined {
+  const uses = [...workflow.matchAll(/uses:\s*["']?([\w.-]+\/[\w.-]+)@([^\s"'#]+)/g)];
+  const refs = [...new Set(uses.filter((m) => m[1]!.toLowerCase() === KWORUM_ACTION_REPO.toLowerCase()).map((m) => m[2]!))];
+  const current = `v${KWORUM_VERSION}`;
+  const others = refs.filter((r) => r !== current);
+  if (!others.length) return undefined;
+  const warn = (detail: string, fix: string): Check => ({ status: "warn", name: "automation", detail, fix });
+  const adopt = `Run "kw adopt --force" to propose the workflow pinned to ${current} in a pull request.`;
+
+  const unreleased = others.filter((r) => !/^v\d+\.\d+\.\d+$/.test(r));
+  if (unreleased.length) {
+    return warn(`${WORKFLOW_PATH} runs the Kworum action from ${unreleased.join(", ")}, not a release: every change to Kworum changes this repository's checks, unreviewed.`, adopt);
+  }
+  const newer = others.filter((r) => compareVersions(r.slice(1), KWORUM_VERSION) > 0);
+  if (newer.length) {
+    return warn(`${WORKFLOW_PATH} runs Kworum ${newer.join(", ")}, newer than this kw (${current}).`, "Update kw to that release (docs/getting-started.md), so both check the same rules.");
+  }
+  return warn(`${WORKFLOW_PATH} runs Kworum ${others.join(", ")}, older than this kw (${current}).`, adopt);
+}
+
+function compareVersions(a: string, b: string): number {
+  const [pa, pb] = [a, b].map((v) => v.split(".").map(Number)) as [number[], number[]];
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i]! - pb[i]!;
+  return 0;
 }
 
 function trackerFix(config: RepoConfig): string | undefined {

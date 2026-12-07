@@ -18,6 +18,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # One version in every manifest, with its changelog section (docs/releasing.md).
+      - run: node scripts/release.mjs check
       - run: npm run build
       - run: npm test
       # The plugin runs the committed bundles in bin/, so they must match the sources.

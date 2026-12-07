@@ -19,7 +19,7 @@ In Claude Code:
 In a terminal:
 
 ```sh
-npm install -g github:Struthers-Software-Alliance/kworum-sdlc
+npm install -g github:Struthers-Software-Alliance/kworum-sdlc#v0.2.0
 kw --help
 ```
 
@@ -97,3 +97,20 @@ The workflow added in `.github/workflows/kworum.yml`:
   includes, if environments are configured;
 - reports (or restores) a state changed outside the SDLC tools;
 - sweeps daily for anything it missed.
+
+## Upgrading
+
+Kworum is released as a version of the plugin, the CLI and the action together
+([releases](https://github.com/Struthers-Software-Alliance/kworum-sdlc/releases), with what
+changed in each in the [changelog](../CHANGELOG.md)). The workflow runs the action pinned to the
+release of the `kw` that wrote it, so a new release changes nothing in your repository until you
+choose to upgrade:
+
+1. Read the release's changelog section for anything you must do.
+2. Update the CLI: `npm install -g github:Struthers-Software-Alliance/kworum-sdlc#v<version>`.
+3. Update the plugin: `/plugin marketplace update kworum-sdlc`, then restart Claude Code.
+4. In the repository, from an up-to-date default branch, `kw adopt --force`. It proposes the
+   workflow pinned to the new release in a pull request; merge it.
+
+`kw doctor` warns when the workflow runs a different release from your `kw`, or runs the action
+from a branch.
