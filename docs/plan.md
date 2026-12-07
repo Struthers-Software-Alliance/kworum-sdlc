@@ -285,7 +285,7 @@ tests** → Simon UATs.
   - [configuration reference](configuration.md) (config, gates and documents);
   - [example workflows](workflows.md) (solo developer, small team, team with a separate QA function);
   - [troubleshooting](troubleshooting.md).
-- **Quality:** `evals/` for the validator, test planner, `dev-complete` (seeded bugs) and `test-queue`, run in CI on skill changes.
+- ✅ **Quality:** [`evals/`](../evals/README.md), run with `claude plugin eval`: the quality-validator and test-planner agents, `test-queue` (a failed step becomes a defect) and `dev-complete` (a seeded bug the code-reviewer must catch and the skill fix). The `kw` server is mocked from its real answers. The Evals workflow runs them on pull requests that change skills, agents or evals, once the repository has an `ANTHROPIC_API_KEY` secret.
 - **Second pilot:** a repo with a different stack and team shape, to flush out anything formful-specific.
 - **Also:**
   - ✅ `pr-review` skill: a reviewer checks someone else's pull request (pr-validate on its own files, the change against the criteria with the `code-reviewer`, the report's evidence and manual test script) and leaves a review they decided on. `kw_review_queue`, `kw_pull_request` and `kw_review_pull_request`; `kw review`. Refuses a review of one's own pull request, and approval until pr-validate's other checks pass. Never merges;
