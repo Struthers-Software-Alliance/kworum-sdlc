@@ -15,6 +15,9 @@ inputs:
   pr-validate:
     description: On a pull request being opened, updated or reviewed, check that it delivers accepted work with its validation report and is approved by someone other than its author. Fails the step if not, so it can be a required check.
     default: "true"
+  commands:
+    description: On an issue comment that starts with "/kw", run the command as the person who wrote it, through the SDLC gates, and answer a refusal or "/kw help" on the issue (ADR-011).
+    default: "true"
   nudges:
     description: On a schedule or a manual run, remind people of items that waited too long, stayed blocked, or passed their committed date (policy.nudges in .kworum/config.yml; nothing if it is not set).
     default: "true"
@@ -44,6 +47,17 @@ runs:
       with:
         node-version: 24
 
+    # The comment is passed in the environment, never in the script, so it cannot inject code.
+    - name: Comment command
+      if: inputs.commands == 'true' && github.event_name == 'issue_comment' && github.event.action == 'created' && !github.event.issue.pull_request && github.event.comment.user.type != 'Bot' && startsWith(github.event.comment.body, '/kw')
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        ISSUE: ${{ github.event.issue.number }}
+        AUTHOR: ${{ github.event.comment.user.login }}
+        BODY: ${{ github.event.comment.body }}
+      run: printf '%s' "$BODY" | node "$GITHUB_ACTION_PATH/bin/kw.mjs" command "$ISSUE" --by "$AUTHOR"
+
     - name: Validate the pull request
       if: inputs.pr-validate == 'true' && (github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed'))
       shell: bash
@@ -55,7 +69,7 @@ runs:
         node "$GITHUB_ACTION_PATH/bin/kw.mjs" pr-validate "$PR" | tee -a "$GITHUB_STEP_SUMMARY"
 
     - name: Sync merged pull requests
-      if: ${{ !cancelled() && inputs.sync == 'true' && inputs.deployment-environment == '' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed')) }}
+      if: ${{ !cancelled() && inputs.sync == 'true' && inputs.deployment-environment == '' && github.event_name != 'issue_comment' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed')) }}
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
@@ -93,7 +107,7 @@ runs:
       run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" nudge
 
     - name: Propose roadmap progress
-      if: ${{ !cancelled() && inputs.roadmap == 'true' && inputs.deployment-environment == '' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed')) }}
+      if: ${{ !cancelled() && inputs.roadmap == 'true' && inputs.deployment-environment == '' && github.event_name != 'issue_comment' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed')) }}
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}

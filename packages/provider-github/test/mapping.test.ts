@@ -125,6 +125,14 @@ describe("history", () => {
     expect(h[2]).toMatchObject({ from: "intake", to: "ready", actor: { login: "alice" } });
     expect(h[5]).toMatchObject({ owner: null });
   });
+
+  it("marks an app or the workflow token as an automation account", () => {
+    const h = eventsToHistory(ref(1), [
+      { event: "labeled", label: { name: "state:ready" }, actor: { login: "github-actions[bot]", type: "Bot" } as { login: string }, created_at: "2026-01-02T00:00:00Z" },
+      { event: "labeled", label: { name: "state:development" }, actor: { login: "bob", type: "User" } as { login: string }, created_at: "2026-01-03T00:00:00Z" },
+    ]);
+    expect(h.map((e) => (e.kind === "state-changed" ? e.actor : null))).toEqual([{ login: "github-actions[bot]", bot: true }, { login: "bob" }]);
+  });
 });
 
 describe("closing references", () => {

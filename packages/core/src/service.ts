@@ -32,6 +32,8 @@ import {
   type FlagFindings,
   type GateCheckMode,
 } from "./integrity.js";
+import { attributeHistory } from "./attribution.js";
+import { DATE_ARG, firstWord, parseCommand, renderHelp, renderRefusal, renderUnknown, type CommandResult } from "./commands.js";
 import { GateEngine, lastActorInto, type Actor, type Evaluation } from "./gates.js";
 import type { RepoProvider, TrackerProvider } from "./providers.js";
 import { exportRoadmap, type RoadmapOptions, type RoadmapResult } from "./roadmap.js";
@@ -109,6 +111,11 @@ export interface SdlcServiceOptions {
   repoConfig?: RepoConfig;
   /** Clock override (milliseconds) for deterministic tests; it decides what "today" is. */
   now?: () => number;
+  /**
+   * Act for this person instead of the signed-in account, with their roles: an automation
+   * account running the comment command they wrote (ADR-011). Its audit comments name them.
+   */
+  actingAs?: Person;
 }
 
 export interface QueueEntry {
@@ -301,6 +308,7 @@ export class SdlcService {
     this.documents = opts.documents;
     this.repoConfig = opts.repoConfig;
     this.now = opts.now ?? Date.now;
+    if (opts.actingAs) this.me = Promise.resolve(opts.actingAs);
   }
 
   private today(): string {
@@ -337,10 +345,14 @@ export class SdlcService {
 
   // ------------------------------------------------------------------ reads
 
-  async view(input: string | WorkItemRef): Promise<ItemView> {
+  /**
+   * The item, its gate, and its transitions evaluated for the current user. With `withComment`,
+   * as if they give the comment a transition may require (how to ask is shown, not refused).
+   */
+  async view(input: string | WorkItemRef, opts: { withComment?: boolean } = {}): Promise<ItemView> {
     const item = await this.tracker.get(this.ref(input));
     const actor = await this.actor();
-    const ctx = await this.evalContext(item);
+    const ctx = { ...(await this.evalContext(item)), ...(opts.withComment ? { comment: "(given with the command)" } : {}) };
     const transitions: Evaluation[] = [];
     for (const rule of this.gates.candidates(item)) {
       transitions.push(await this.gates.evaluate(item, rule, actor, ctx));
@@ -353,7 +365,14 @@ export class SdlcService {
   }
 
   history(input: string | WorkItemRef): Promise<SdlcEvent[]> {
-    return this.tracker.history(this.ref(input));
+    return this.historyOf(this.ref(input));
+  }
+
+  /** The item's history, with changes an automation account made for a person credited to them. */
+  private async historyOf(ref: WorkItemRef): Promise<SdlcEvent[]> {
+    const history = await this.tracker.history(ref);
+    if (!history.some((e) => e.kind === "state-changed" && e.actor?.bot)) return history;
+    return attributeHistory(history, await this.tracker.comments(ref));
   }
 
   lint(markdown: string, type: string): LintResult {
@@ -1009,7 +1028,7 @@ export class SdlcService {
     const mode = opts.mode ?? this.repoConfig?.policy.gateCheck ?? "report";
     const item = await this.tracker.get(ref);
     const recorded = recordedStates(item);
-    const history = await this.tracker.history(ref);
+    const history = await this.historyOf(ref);
     const changes = history.filter((e): e is Extract<SdlcEvent, { kind: "state-changed" }> => e.kind === "state-changed");
     const base = { ref, mode, recorded };
     // Never given a state: not an SDLC work item (an issue from before the SDLC, say).
@@ -1232,6 +1251,92 @@ export class SdlcService {
     await this.tracker.comment(ref, `**SDLC** owner → ${to} by ${by}${opts.comment ? `\n\n> ${quote(opts.comment)}` : ""}`);
   }
 
+  /**
+   * Flag an item blocked by hand, saying what blocks it. Recorded, so the gate check expects the
+   * flag; a defect blocks its parent on its own (`blocksParent`).
+   */
+  async block(input: string | WorkItemRef, why: string, opts: ActOptions = {}): Promise<void> {
+    const ref = this.ref(input);
+    const item = await this.tracker.get(ref);
+    const actor = await this.actor(opts);
+    const reasons: string[] = [];
+    if (!actor.system && !actor.roles.length) reasons.push(`Blocking ${ref.display} needs an SDLC role; ${actor.person?.login ?? "you"} holds none. Ask someone who does, or add the login under roles in .kworum/config.yml.`);
+    if (this.gates.isTerminal(item.state)) reasons.push(`${ref.display} is \`${item.state}\`: there is nothing left to block.`);
+    else if (item.flags.includes("blocked")) reasons.push(`${ref.display} is already blocked.`);
+    if (!why.trim()) reasons.push("Say what blocks it, for whoever picks it up: `/kw block waiting for the payments API`, or `kw block <ref> --comment <why>`.");
+    if (reasons.length) throw new SdlcError(`${ref.display} not blocked`, reasons);
+    await this.tracker.setFlags(ref, ["blocked"], []);
+    await this.tracker.comment(ref, `**SDLC** \`blocked\` by ${actor.person ? `@${actor.person.login}` : "automation"}\n\n> ${quote(why)}`);
+  }
+
+  /** Clear a `blocked` flag set by hand. One an open item holds (a defect) clears when it is done. */
+  async unblock(input: string | WorkItemRef, opts: ActOptions = {}): Promise<void> {
+    const ref = this.ref(input);
+    const item = await this.tracker.get(ref);
+    const actor = await this.actor(opts);
+    const reasons: string[] = [];
+    if (!actor.system && !actor.roles.length) reasons.push(`Unblocking ${ref.display} needs an SDLC role; ${actor.person?.login ?? "you"} holds none. Ask someone who does, or add the login under roles in .kworum/config.yml.`);
+    if (!item.flags.includes("blocked")) reasons.push(`${ref.display} is not blocked.`);
+    for (const b of await this.blockers(item)) {
+      reasons.push(`${b.refs.join(", ")} still ${b.refs.length === 1 ? "blocks" : "block"} ${ref.display}: it is unblocked once ${b.refs.length === 1 ? "it reaches" : "they reach"} \`${b.until}\`.`);
+    }
+    if (reasons.length) throw new SdlcError(`${ref.display} not unblocked`, reasons);
+    await this.tracker.setFlags(ref, [], ["blocked"]);
+    const by = actor.person ? `@${actor.person.login}` : "automation";
+    await this.tracker.comment(ref, `**SDLC** \`blocked\` cleared: by ${by}${opts.comment?.trim() ? `\n\n> ${quote(opts.comment)}` : ""}`);
+  }
+
+  /**
+   * Run a comment command (ADR-011) as the current person: the one the service acts for. A change
+   * leaves its audit comment; a refusal, an unknown command and help are answered here.
+   */
+  async command(input: string | WorkItemRef, body: string): Promise<CommandResult> {
+    const cmd = parseCommand(body);
+    if (!cmd) return { status: "ignored" };
+    const ref = this.ref(input);
+    const { login } = await this.currentUser();
+    const rules = this.gates.config.transitions;
+    try {
+      const [word, after] = firstWord(cmd.rest);
+      switch (cmd.verb) {
+        case "help": {
+          const view = await this.view(ref, { withComment: true });
+          await this.tracker.comment(ref, renderHelp(login, view.item, view.transitions, rules));
+          return { status: "help", verb: cmd.verb };
+        }
+        case "assign":
+          if (!word) throw new SdlcError("No one named", ["Say who: `/kw assign @login`, or `/kw assign none` to put it back in its queue."]);
+          await this.assign(ref, word.toLowerCase() === "none" ? null : word, { comment: after || undefined });
+          break;
+        case "commit":
+          if (!DATE_ARG.test(word)) throw new SdlcError("No date", ["Give the date it will be done by: `/kw commit 2026-12-31`, and why when you move one."]);
+          await this.commit(ref, word, { comment: after || undefined });
+          break;
+        case "block":
+          await this.block(ref, cmd.rest);
+          break;
+        case "unblock":
+          await this.unblock(ref, { comment: cmd.rest || undefined });
+          break;
+        default: {
+          const rule = rules.find((r) => r.name === cmd.verb);
+          if (!rule) {
+            await this.tracker.comment(ref, renderUnknown(cmd, login, rules.filter((r) => !r.system).map((r) => r.name)));
+            return { status: "unknown", verb: cmd.verb };
+          }
+          const date = DATE_ARG.test(word) ? word : undefined;
+          const comment = (date ? after : cmd.rest) || undefined;
+          await this.transition(ref, rule.name, { comment, committedDate: date });
+        }
+      }
+      return { status: "done", verb: cmd.verb };
+    } catch (e) {
+      const reasons = e instanceof SdlcError && e.reasons.length ? e.reasons : [(e as Error).message];
+      await this.tracker.comment(ref, renderRefusal(cmd, login, reasons));
+      return { status: "refused", verb: cmd.verb, reasons };
+    }
+  }
+
   async comment(input: string | WorkItemRef, markdown: string): Promise<void> {
     await this.tracker.comment(this.ref(input), markdown);
   }
@@ -1244,7 +1349,7 @@ export class SdlcService {
 
   private async evalContext(item: WorkItem) {
     return {
-      history: await this.tracker.history(item.ref),
+      history: await this.historyOf(item.ref),
       getItem: (r: WorkItemRef) => this.tracker.get(r),
       pullRequestsFor: this.repo ? (r: WorkItemRef) => this.repo!.pullRequestsFor(r) : undefined,
       readFile: this.repo ? (path: string) => this.repo!.readFile(path) : undefined,
@@ -1273,7 +1378,7 @@ export class SdlcService {
       if (m[2]) {
         const parent = ctx.parentOf.find((l) => l.kind === "parent");
         if (!parent) return null;
-        history = await this.tracker.history(parent.ref);
+        history = await this.historyOf(parent.ref);
       }
       return lastActorInto(history, state);
     }

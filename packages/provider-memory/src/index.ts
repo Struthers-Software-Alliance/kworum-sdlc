@@ -30,6 +30,8 @@ import { sameLogin } from "@kworum-sdlc/core";
 
 interface Comment {
   author: string;
+  /** Written by an automation account. */
+  bot?: boolean;
   body: string;
   at: string;
 }
@@ -278,13 +280,14 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
 
   async comment(ref: WorkItemRef, markdown: string): Promise<void> {
     this.find(ref);
-    (this.s.comments[ref.id] ??= []).push({ author: this.s.currentUser.login, body: markdown, at: this.now() });
+    const me = this.s.currentUser;
+    (this.s.comments[ref.id] ??= []).push({ author: me.login, ...(me.bot ? { bot: true } : {}), body: markdown, at: this.now() });
     this.save();
   }
 
   async comments(ref: WorkItemRef, opts: { limit?: number } = {}): Promise<WorkItemComment[]> {
     this.find(ref);
-    const all = (this.s.comments[ref.id] ?? []).map((c) => ({ author: { login: c.author }, body: c.body, at: c.at }));
+    const all = (this.s.comments[ref.id] ?? []).map((c) => ({ author: { login: c.author, ...(c.bot ? { bot: true } : {}) }, body: c.body, at: c.at }));
     return opts.limit ? all.slice(-opts.limit) : all;
   }
 

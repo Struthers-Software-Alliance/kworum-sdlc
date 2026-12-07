@@ -204,7 +204,15 @@ describe("kw adopt", () => {
     // a successful deployment runs the main job; a pending or failed one does not
     expect(workflow.on).toHaveProperty("deployment_status");
     expect(workflow.jobs.kworum.if).toContain("github.event.deployment_status.state == 'success'");
-    for (const job of ["kworum", "pr-validate"]) {
+    // comment commands (ADR-011): their own job, never queued behind the sweep, and not on pull requests or from bots
+    expect(workflow.on.issue_comment).toEqual({ types: ["created"] });
+    expect(workflow.jobs.kworum.if).toContain("github.event_name != 'issue_comment'");
+    expect(workflow.jobs.command.if).toContain("startsWith(github.event.comment.body, '/kw')");
+    expect(workflow.jobs.command.if).toContain("!github.event.issue.pull_request");
+    expect(workflow.jobs.command.if).toContain("github.event.comment.user.type != 'Bot'");
+    expect(workflow.jobs.command.concurrency).toBeUndefined();
+    expect(workflow.jobs.command.permissions).toEqual({ contents: "read", issues: "write", "pull-requests": "read" });
+    for (const job of ["kworum", "command", "pr-validate"]) {
       expect(workflow.jobs[job].steps.map((s: { uses: string }) => s.uses), job).toEqual(["actions/checkout@v7", KWORUM_ACTION]);
     }
     // validation runs per pull request, apart from the tracker writes, which never cancel

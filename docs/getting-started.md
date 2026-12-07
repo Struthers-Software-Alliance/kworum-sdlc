@@ -89,6 +89,20 @@ Open Claude Code in the repository.
 From a terminal, `kw next` shows the same queue and `kw get 42` shows where an item stands and
 what can happen to it next. The [README](../README.md#use-it) lists every skill and command.
 
+**From the issue page**, for people who don't use Claude Code: a comment that starts with `/kw`
+moves the item on, as its writer, through the same gates
+([ADR-011](decisions/ADR-011-comment-commands.md)).
+
+| Comment | Does |
+|---|---|
+| `/kw help` | What you can do with this item now, and how to write it |
+| `/kw mark-ready`, `/kw accept 2026-12-31`, `/kw test-pass`, `/kw uat-pass` … | The step, named after its transition; text after it is the comment, and a date when accepting is the date you commit to |
+| `/kw reject <why>`, `/kw cancel <why>` | Steps that need a reason |
+| `/kw assign @login` (or `none`), `/kw commit 2026-12-31 <why>` | Hand it over, or move the committed date |
+| `/kw block <why>`, `/kw unblock` | Flag it blocked by hand, and clear that flag |
+
+A change leaves the usual **SDLC** audit comment; a refusal is answered with what to do instead.
+
 ## What happens on its own
 
 The workflow added in `.github/workflows/kworum.yml`:

@@ -144,8 +144,12 @@ export function issueToWorkItem(issue: GhIssue, ref: WorkItemRef, refs: RefCodec
   };
 }
 
-export const toPerson = (u: { login: string; name?: string | null }): Person =>
-  u.name ? { login: u.login, name: u.name } : { login: u.login };
+/** A GitHub account. Apps and the workflow token act as accounts of type "Bot". */
+export const toPerson = (u: { login: string; name?: string | null; type?: string | null }): Person => ({
+  login: u.login,
+  ...(u.name ? { name: u.name } : {}),
+  ...(u.type === "Bot" ? { bot: true } : {}),
+});
 
 /** Minimal shape of an issue event (GET /repos/{o}/{r}/issues/{n}/events). */
 export interface GhIssueEvent {

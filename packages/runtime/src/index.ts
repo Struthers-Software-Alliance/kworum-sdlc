@@ -40,6 +40,8 @@ export interface RuntimeOptions {
   /** Override providers (tests). */
   tracker?: TrackerProvider;
   repo?: RepoProvider;
+  /** Act for this login, with their roles: an automation account running their comment command (ADR-011). */
+  actingAs?: string;
 }
 
 export interface Runtime {
@@ -72,7 +74,15 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
   const repo = opts.repo ?? makeRepo(config, root, tracker);
   const gates = new GateEngine(loadGatesConfig(customisation(root, "gates.yml")), config.policy.selfApproval);
   const roles = new RoleDirectory(config.roles, tracker);
-  const service = new SdlcService({ tracker, repo, gates, roles, documents: documentSchemas(root), repoConfig: config });
+  const service = new SdlcService({
+    tracker,
+    repo,
+    gates,
+    roles,
+    documents: documentSchemas(root),
+    repoConfig: config,
+    ...(opts.actingAs ? { actingAs: { login: opts.actingAs.replace(/^@/, "") } } : {}),
+  });
   return { service, config, root, standards: (domain) => readStandards(domain, config, root) };
 }
 

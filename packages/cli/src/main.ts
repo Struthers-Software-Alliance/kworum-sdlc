@@ -44,6 +44,8 @@ Work with items
                                        would the transition be allowed? (exit 1 if not)
   transition <ref> <transition> [--comment text] [--system] [--committed YYYY-MM-DD]
                                        --committed: on accept, the date the work will be done by
+  block <ref> --comment <why>          flag it blocked by hand, saying what blocks it
+  unblock <ref> [--comment text]       clear a blocked flag set by hand (not one an open defect holds)
   commit <ref> <YYYY-MM-DD> [--comment why]
                                        commit to a date an accepted item will be done by, or move
                                        it (moving needs --comment)
@@ -76,6 +78,8 @@ Automation (CI and hooks)
                                        report (read from the working tree: its checkout), approved by
                                        someone other than its author? (exit 1 if not)
   hook pre-tool-use                    Claude Code hook: the gate guard, reading the event on stdin
+  command <ref> --by <login>           run the comment command on stdin ("/kw accept", "/kw help", …) as
+                                       the person who wrote it, answering on the item (ADR-011)
 
 Other
 
@@ -114,6 +118,7 @@ async function main(argv: string[]): Promise<number> {
       sha: { type: "string" },
       url: { type: "string" },
       offline: { type: "boolean", default: false },
+      by: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },
     },
@@ -168,7 +173,10 @@ async function main(argv: string[]): Promise<number> {
     return result.ok ? 0 : 1;
   }
 
-  const rt = createRuntime(values.cwd ? { cwd: values.cwd } : {});
+  // A comment command runs as the person who wrote it (ADR-011), not as the signed-in account.
+  const actingAs = command === "command" ? values.by : undefined;
+  if (command === "command" && !actingAs) throw new UsageError("Usage: kw command <ref> --by <login>   (the comment on stdin)");
+  const rt = createRuntime({ ...(values.cwd ? { cwd: values.cwd } : {}), ...(actingAs ? { actingAs } : {}) });
   const { service } = rt;
   const act = { comment: values.comment, system: values.system, ...(values.committed ? { committedDate: values.committed } : {}) };
 
@@ -413,6 +421,25 @@ async function main(argv: string[]): Promise<number> {
       for (const w of r.evaluation.warnings) lines.push(`  ⚠ ${w}`);
       out(lines.join("\n"), r);
       return 0;
+    }
+    case "block": {
+      need(1, "<ref> --comment <what blocks it>");
+      await service.block(args[0]!, values.comment ?? "");
+      out(`${args[0]}: blocked`, { ref: args[0], blocked: true });
+      return 0;
+    }
+    case "unblock": {
+      need(1, "<ref> [--comment text]");
+      await service.unblock(args[0]!, { comment: values.comment });
+      out(`${args[0]}: unblocked`, { ref: args[0], blocked: false });
+      return 0;
+    }
+    case "command": {
+      need(1, "<ref> --by <login>");
+      const r = await service.command(args[0]!, readFileSync(0, "utf8"));
+      const why = (r.reasons ?? []).map((x) => `\n  ${x}`).join("");
+      out(`${args[0]}: ${r.status}${r.verb ? ` (${r.verb})` : ""}${why}`, r);
+      return 0; // a refusal is answered on the item: the command ran
     }
     case "commit": {
       need(2, "<ref> <YYYY-MM-DD>");
