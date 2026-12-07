@@ -28,11 +28,12 @@ import {
   type WorkItem,
   type WorkItemLink,
   STANDARDS_DOMAINS,
+  KWORUM_VERSION,
 } from "@kworum-sdlc/core";
 import { createBacklogFromFile, type Runtime } from "@kworum-sdlc/runtime";
 
 export const SERVER_NAME = "kw";
-export const SERVER_VERSION = "0.1.0";
+export const SERVER_VERSION = KWORUM_VERSION;
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 

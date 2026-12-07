@@ -6,6 +6,7 @@ Read `docs/plan.md` (decisions D1–D16, phases) and `docs/decisions/` before ch
 ## Commands
 
 - `npm install`, `npm run build` (`tsc -b`), `npm test` (vitest; tests run from `src` via aliases).
+- `npm run bundle` after any code change: the plugin and the action run the committed `bin/`, and CI checks it.
 - Live GitHub conformance (creates issues): `KWORUM_GITHUB_SANDBOX=owner/repo npx vitest run packages/provider-github/test/conformance.live.test.ts`.
 
 ## Rules
@@ -22,3 +23,5 @@ Read `docs/plan.md` (decisions D1–D16, phases) and `docs/decisions/` before ch
 - **Refusals are actionable.** Reasons say what is wrong and what to do; tests assert the text.
 - ESM with NodeNext resolution: relative imports end in `.js`.
 - Work on a branch; never push to `main`.
+- **Changes people notice go in `CHANGELOG.md`** under `## Unreleased`, in the same pull request.
+  Releases are made with `node scripts/release.mjs <version>` ([docs/releasing.md](docs/releasing.md)).

@@ -1,5 +1,5 @@
 /** The files setup writes, rendered from the answers. Pure functions. */
-import { CONFIG_VERSION, ROLES, slugify, type Role } from "@kworum-sdlc/core";
+import { CONFIG_VERSION, KWORUM_VERSION, ROLES, slugify, type Role } from "@kworum-sdlc/core";
 import { isMap, parseDocument, stringify } from "yaml";
 import { POLICY_PRESETS, type SetupAnswers } from "./answers.js";
 import type { RepoFacts } from "./facts.js";
@@ -280,7 +280,13 @@ export function renderPrBody(facts: RepoFacts, a: SetupAnswers, files: { path: s
 }
 
 /** The Kworum SDLC GitHub Action (action.yml at the root of the product's repository). */
-export const KWORUM_ACTION = "Struthers-Software-Alliance/kworum-sdlc@main";
+export const KWORUM_ACTION_REPO = "Struthers-Software-Alliance/kworum-sdlc";
+
+/**
+ * The action as the workflow uses it: pinned to the release of this kw, so a repository's checks
+ * change only when a pull request moves the pin (`kw adopt --force` after updating kw).
+ */
+export const KWORUM_ACTION = `${KWORUM_ACTION_REPO}@v${KWORUM_VERSION}`;
 
 /** The GitHub workflow that runs the action: merge sync, and the roadmap export if configured. */
 export function renderWorkflow(): string {

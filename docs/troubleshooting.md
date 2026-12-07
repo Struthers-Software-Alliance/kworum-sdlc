@@ -112,7 +112,7 @@ See [ADR-009](decisions/ADR-009-deployments.md).
 
 **A `/kw:` skill is missing, or behaves as an older version.**
 Update the plugin (`/plugin marketplace update kworum-sdlc`, then restart Claude Code), and the
-CLI (`npm install -g github:Struthers-Software-Alliance/kworum-sdlc`).
+CLI (`npm install -g github:Struthers-Software-Alliance/kworum-sdlc#v0.2.0`).
 
 **Claude Code refuses a shell command with "Kworum SDLC: …".**
 That is the gate guard. It stops commits to the default branch, code for an item nobody has accepted, merging

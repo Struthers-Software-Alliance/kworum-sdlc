@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { GATE_CHECK_MODES, REVIEW_VERDICTS, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type ReviewVerdict, type State, type WorkItem } from "@kworum-sdlc/core";
+import { GATE_CHECK_MODES, KWORUM_VERSION, REVIEW_VERDICTS, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type ReviewVerdict, type State, type WorkItem } from "@kworum-sdlc/core";
 import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook, projectDir } from "@kworum-sdlc/runtime";
 
 const USAGE = `kw <command> [options]
@@ -80,6 +80,7 @@ Automation (CI and hooks)
 Other
 
   rules                                list transitions
+  version                              the Kworum SDLC version (also --version)
 
   --json                               machine-readable output
   --cwd <dir>                          target repo (default: current directory)`;
@@ -114,9 +115,14 @@ async function main(argv: string[]): Promise<number> {
       url: { type: "string" },
       offline: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
+      version: { type: "boolean", short: "v", default: false },
     },
   });
   const [command, ...args] = positionals;
+  if (values.version || command === "version") {
+    console.log(KWORUM_VERSION);
+    return 0;
+  }
   if (!command || values.help) {
     console.log(USAGE);
     return command ? 0 : 2;

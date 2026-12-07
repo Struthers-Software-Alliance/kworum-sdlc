@@ -19,3 +19,4 @@ export * from "./metrics.js";
 export * from "./commitments.js";
 export * from "./standards.js";
 export * from "./nudges.js";
+export * from "./version.js";

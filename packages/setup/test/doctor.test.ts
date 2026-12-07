@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { doctor, formatChecks, renderWorkflow, type Check } from "@kworum-sdlc/setup";
+import { KWORUM_VERSION } from "@kworum-sdlc/core";
+import { KWORUM_ACTION, KWORUM_ACTION_REPO, doctor, formatChecks, renderWorkflow, type Check } from "@kworum-sdlc/setup";
 
 function repoWith(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "sdlc-doctor-"));
@@ -88,6 +89,30 @@ describe("kw doctor", () => {
     const current = await doctor({ cwd: repoWith({ ".kworum/config.yml": github, ".github/workflows/kworum.yml": renderWorkflow().replace(/\n/g, "\r\n") }), offline: true });
     expect(current.find((c) => c.name === "automation")?.status).toBe("ok");
     expect(by(current, "fail")).toEqual([]);
+  });
+
+  it("names a workflow that runs the action from a branch, or a release other than this kw's", async () => {
+    const github = allRoles.replace("tracker: { backend: memory }\nrepo: { backend: memory }", "tracker: { backend: github, github: { owner: acme, repo: shop } }\nrepo: { backend: github, defaultBranch: main }");
+    const automation = async (ref: string) => {
+      const workflow = renderWorkflow().replaceAll(KWORUM_ACTION, `${KWORUM_ACTION_REPO}@${ref}`);
+      const checks = await doctor({ cwd: repoWith({ ".kworum/config.yml": github, ".github/workflows/kworum.yml": workflow }), offline: true });
+      return checks.find((c) => c.name === "automation")!;
+    };
+    const current = `v${KWORUM_VERSION}`;
+    const adopt = `Run "kw adopt --force" to propose the workflow pinned to ${current} in a pull request.`;
+
+    expect(await automation("main")).toEqual({
+      status: "warn",
+      name: "automation",
+      detail: ".github/workflows/kworum.yml runs the Kworum action from main, not a release: every change to Kworum changes this repository's checks, unreviewed.",
+      fix: adopt,
+    });
+    expect(await automation("v0.0.1")).toMatchObject({ detail: `.github/workflows/kworum.yml runs Kworum v0.0.1, older than this kw (${current}).`, fix: adopt });
+    expect(await automation("v999.0.0")).toMatchObject({
+      detail: `.github/workflows/kworum.yml runs Kworum v999.0.0, newer than this kw (${current}).`,
+      fix: expect.stringMatching(/^Update kw to that release/),
+    });
+    expect((await automation(current)).status).toBe("ok");
   });
 
   it("reports an unreadable standards source", async () => {
