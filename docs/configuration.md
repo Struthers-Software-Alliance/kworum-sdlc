@@ -86,7 +86,7 @@ Where work items live.
 
 | Setting | Default | |
 |---|---|---|
-| `backend` | required | `github`: GitHub issues. `memory`: a local file, for trying Kworum out without a hosted repository. (`azure-devops` is planned: Phase 7) |
+| `backend` | required | `github`: GitHub issues. `memory`: a local file, for trying Kworum out without a hosted repository. (`azure-devops` is planned: Phase 8) |
 | `github.owner`, `github.repo` | required for `github` | The repository whose issues are the work items |
 | `memory.stateFile` | `.kworum/memory.json` | Where the `memory` backend keeps its items. Keep it out of git |
 
