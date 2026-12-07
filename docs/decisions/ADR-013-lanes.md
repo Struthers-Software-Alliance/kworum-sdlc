@@ -43,16 +43,22 @@ and keep its copy up to date. The common lanes should be settings.
    repository's own `gates.yml` gets them too. Each leaves its own audit comment, so the trail
    shows the shortcut, and the gate check counts it as a move like any other.
 
-5. **Expedite** (a second pull request): a bug for a production problem can be created as
-   expedited by an engineer or the product owner. It starts in `development`, owned by its
-   creator, and on merge it skips testing and UAT (`uat-passed`). It is released the way the
-   repository releases. It carries the `expedited` flag, set with an audit comment, so a flag
-   added by hand is reported. The dashboard lists the expedited items of the period, for the
-   team to review afterwards.
+5. **Expedite**, for a bug that is a production problem. It is a gate rule, `expedite`
+   (`intake` or `ready` → `development`), taken by an engineer or the product owner with a
+   reason. It can be taken when the bug is created, on a bug already filed, or by
+   `/kw expedite <why>`. The item is owned by whoever expedited it and flagged `expedited`.
+   - On merge, `merge-expedited` (`review` → `uat`, adding `uat-passed`) applies instead of
+     `merge`: of the merge rules for an item, the first whose requirements pass applies.
+   - It is then released the way the repository releases.
+   - Because the flag is added by a rule, the gate check reports a flag added by hand.
+     `reject` removes it.
+   - The dashboard lists expedited items, open or done in the period, for the team to review
+     afterwards.
 
-6. **Severity** (the same pull request): bugs and defects can have a severity: `critical`,
-   `major` or `minor`. It is stored like priority (a `severity:` label on GitHub), shown beside
-   it, and orders the queues after priority.
+6. **Severity**: bugs and defects can have a severity: `critical`, `major` or `minor`.
+   - It is stored like priority: a `severity:` label on GitHub, one at most.
+   - It is shown beside priority, and orders the queues after priority.
+   - Other types refuse it: priority is how soon, severity is how bad.
 
 ## Consequences
 

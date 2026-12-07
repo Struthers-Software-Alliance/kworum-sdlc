@@ -330,10 +330,10 @@ friction re-ranks the list.
      goes straight to UAT; passing CI is the branch protection's to require (done);
    - `policy.uat.skip` for chosen types; batched sign-off is `kw transition --all uat-pass`
      (`kw_transition_queue`), not a setting (done);
-   - **expedite**: a flag or hotfix type for production problems, created straight into
-     development by an engineer or product owner, released when merged or deployed, and reviewed
-     afterwards; the audit trail records the shortcut;
-   - **severity** on bugs and defects (critical, major, minor), beside priority.
+   - **expedite**: the `expedite` transition and flag on a bug, straight into development by an
+     engineer or product owner with a reason; on merge past testing and UAT, then released the
+     usual way; the dashboard lists them for review afterwards (done);
+   - **severity** on bugs and defects (critical, major, minor), beside priority (done).
 5. **One entry point.** `/kw:next` offers to run the step it recommends, so most people need no
    other skill name; a guided `/kw:plan` runs the planning skills in order. The individual
    skills stay, for people who know them (done: `kw_plan_status` / `kw plan` say where an

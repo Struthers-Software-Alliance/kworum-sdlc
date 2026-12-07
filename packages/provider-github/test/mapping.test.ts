@@ -55,6 +55,14 @@ describe("labels", () => {
     expect(labelsToMeta(["state:bogus", "type:epic"])).toMatchObject({ state: "intake", type: "feature" });
   });
 
+  it("reads a severity label, and sets or removes it, keeping the rest", () => {
+    expect(labelsToMeta(["type:bug", "severity:major"]).severity).toBe("major");
+    expect(labelsToMeta(["type:bug"])).not.toHaveProperty("severity");
+    expect(labelsToMeta(["severity:major", "severity:minor"]).problems).toEqual(["Several severity labels: major, minor"]);
+    expect(applyLabelChange(["type:bug", "severity:minor", "ours"], { severity: "critical" })).toEqual(["type:bug", "ours", "severity:critical"]);
+    expect(applyLabelChange(["type:bug", "severity:minor", "ours"], { severity: null })).toEqual(["type:bug", "ours"]);
+  });
+
   it("replaces a label family, keeps unrelated labels, and adds or removes flags", () => {
     expect(
       applyLabelChange(["enhancement", "state:ready", "needs-clarification"], {
@@ -65,9 +73,9 @@ describe("labels", () => {
     ).toEqual(["enhancement", "state:development", "blocked"]);
   });
 
-  it("defines a label for every state, type, priority and flag, with GitHub-valid names", () => {
+  it("defines a label for every state, type, priority, severity and flag, with GitHub-valid names", () => {
     const labels = sdlcLabels();
-    expect(labels).toHaveLength(9 + 5 + 4 + 3);
+    expect(labels).toHaveLength(9 + 5 + 4 + 3 + 4);
     for (const l of labels) {
       expect(l.name.length).toBeLessThanOrEqual(50);
       expect(l.description.length).toBeLessThanOrEqual(100);

@@ -11,6 +11,7 @@ import {
   FLAGS,
   LINK_KINDS,
   PRIORITIES,
+  SEVERITIES,
   REVIEW_VERDICTS,
   ROLES,
   SdlcError,
@@ -24,6 +25,7 @@ import {
   type Criterion,
   type PullRequestInfo,
   type ReviewVerdict,
+  type Severity,
   type Role,
   type TestStepResult,
   type WorkItem,
@@ -81,6 +83,7 @@ function brief(item: WorkItem) {
     flags: item.flags,
     owner: item.owner?.login ?? null,
     priority: item.priority,
+    ...(item.severity ? { severity: item.severity } : {}),
     url: item.url,
   };
 }
@@ -110,6 +113,7 @@ function present(item: WorkItem, gate?: string) {
     flags: item.flags,
     owner: item.owner?.login ?? null,
     priority: item.priority,
+    ...(item.severity ? { severity: item.severity } : {}),
     summary: item.summary,
     acceptanceCriteria: item.acceptanceCriteria,
     definitionOfDone: item.definitionOfDone,
@@ -373,7 +377,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
     {
       title: "Create work item",
       description:
-        "Create a work item. Its starting state and allowed creators come from the gate rules (e.g. features start in intake; tasks start in development and need a Definition of Done; defects need a parent).",
+        "Create a work item. Its starting state and allowed creators come from the gate rules (e.g. features start in intake; tasks start in development and need a Definition of Done; defects need a parent). A bug for a production problem that cannot wait can be expedited (an engineer or the product owner, with the reason as comment): it goes straight to development, owned by its creator, and on merge skips testing and UAT; the dashboard lists it for review afterwards.",
       inputSchema: {
         type: z.enum(WORK_ITEM_TYPES),
         title: z.string().min(3),
@@ -381,6 +385,9 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
         acceptanceCriteria: CriteriaInput.optional(),
         definitionOfDone: DodInput.optional(),
         priority: z.enum(PRIORITIES).optional(),
+        severity: z.enum(SEVERITIES).optional().describe("Bugs and defects only: how bad it is (critical, major, minor), beside priority (how soon)."),
+        expedite: z.boolean().optional().describe("Bugs only: a production problem that cannot wait. Needs comment."),
+        comment: z.string().optional().describe("With expedite: why it cannot wait."),
         references: z.array(z.string()).optional().describe("Requirement ids, decision ids, document paths."),
         parent: RefArg.optional(),
         blockedBy: z.array(RefArg).optional(),
@@ -390,24 +397,25 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
     run(async (rt, a: {
       type: WorkItem["type"]; title: string; summary: string; acceptanceCriteria?: z.infer<typeof CriteriaInput>;
       definitionOfDone?: z.infer<typeof DodInput>; priority?: WorkItem["priority"]; references?: string[];
-      parent?: string; blockedBy?: string[]; notes?: string;
+      parent?: string; blockedBy?: string[]; notes?: string; severity?: Severity; expedite?: boolean; comment?: string;
     }) => {
       const links: WorkItemLink[] = [];
       if (a.parent) links.push({ kind: "parent", ref: rt.service.ref(a.parent) });
       for (const b of a.blockedBy ?? []) links.push({ kind: "blocked-by", ref: rt.service.ref(b) });
-      const { ref, warnings, flaggedParent } = await rt.service.create({
+      const { ref, warnings, flaggedParent, expedited } = await rt.service.create({
         type: a.type,
         title: a.title,
         summary: a.summary,
         acceptanceCriteria: toCriteria(a.acceptanceCriteria),
         definitionOfDone: toDod(a.definitionOfDone),
         priority: a.priority,
+        ...(a.severity ? { severity: a.severity } : {}),
         references: a.references,
         links,
         notes: a.notes,
-      });
+      }, { ...(a.expedite ? { expedite: true } : {}), comment: a.comment });
       const item = await rt.service.tracker.get(ref);
-      return { created: present(item, rt.service.gates.gateOf(item.state)), warnings, ...(flaggedParent ? { flaggedParent } : {}) };
+      return { created: present(item, rt.service.gates.gateOf(item.state)), warnings, ...(flaggedParent ? { flaggedParent } : {}), ...(expedited ? { expedited } : {}) };
     }),
   );
 
@@ -423,13 +431,14 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
         acceptanceCriteria: CriteriaInput.optional(),
         definitionOfDone: DodInput.optional(),
         priority: z.enum(PRIORITIES).optional(),
+        severity: z.enum(SEVERITIES).nullable().optional().describe("Bugs and defects only; null clears it."),
         references: z.array(z.string()).optional(),
         notes: z.string().optional(),
       },
     },
     run(async (rt, a: {
       ref: string; title?: string; summary?: string; acceptanceCriteria?: z.infer<typeof CriteriaInput>;
-      definitionOfDone?: z.infer<typeof DodInput>; priority?: WorkItem["priority"]; references?: string[]; notes?: string;
+      definitionOfDone?: z.infer<typeof DodInput>; priority?: WorkItem["priority"]; references?: string[]; notes?: string; severity?: Severity | null;
     }) => {
       await rt.service.update(a.ref, {
         title: a.title,
@@ -437,6 +446,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
         acceptanceCriteria: toCriteria(a.acceptanceCriteria),
         definitionOfDone: toDod(a.definitionOfDone),
         priority: a.priority,
+        ...(a.severity !== undefined ? { severity: a.severity } : {}),
         references: a.references,
         notes: a.notes,
       });

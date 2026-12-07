@@ -1,19 +1,22 @@
 /** Pure mapping between GitHub issue data and the SDLC domain model (see ADR-002). */
-import type { Flag, Person, Priority, SdlcEvent, State, WorkItem, WorkItemRef, WorkItemType } from "@kworum-sdlc/core";
-import { BODY_MARKER, FLAGS, PRIORITIES, STATES, WORK_ITEM_TYPES, parseBody, type RefCodec } from "@kworum-sdlc/core";
+import type { Flag, Person, Priority, SdlcEvent, Severity, State, WorkItem, WorkItemRef, WorkItemType } from "@kworum-sdlc/core";
+import { BODY_MARKER, FLAGS, PRIORITIES, SEVERITIES, STATES, WORK_ITEM_TYPES, parseBody, type RefCodec } from "@kworum-sdlc/core";
 
 export const STATE_PREFIX = "state:";
 export const TYPE_PREFIX = "type:";
 export const PRIORITY_PREFIX = "priority:";
+export const SEVERITY_PREFIX = "severity:";
 
 export const stateLabel = (s: State) => `${STATE_PREFIX}${s}`;
 export const typeLabel = (t: WorkItemType) => `${TYPE_PREFIX}${t}`;
 export const priorityLabel = (p: Priority) => `${PRIORITY_PREFIX}${p}`;
+export const severityLabel = (s: Severity) => `${SEVERITY_PREFIX}${s}`;
 
 export interface LabelMeta {
   state: State;
   type: WorkItemType;
   priority: Priority;
+  severity?: Severity;
   flags: Flag[];
   /** Problems such as two state labels at once (the gate-check workflow reports these). */
   problems: string[];
@@ -32,13 +35,16 @@ export function labelsToMeta(labels: string[]): LabelMeta {
   const states = pick(labels, STATE_PREFIX, STATES);
   const types = pick(labels, TYPE_PREFIX, WORK_ITEM_TYPES);
   const priorities = pick(labels, PRIORITY_PREFIX, PRIORITIES);
+  const severities = pick(labels, SEVERITY_PREFIX, SEVERITIES);
   if (states.length > 1) problems.push(`Several state labels: ${states.join(", ")}`);
   if (types.length > 1) problems.push(`Several type labels: ${types.join(", ")}`);
   if (priorities.length > 1) problems.push(`Several priority labels: ${priorities.join(", ")}`);
+  if (severities.length > 1) problems.push(`Several severity labels: ${severities.join(", ")}`);
   return {
     state: states[0] ?? "intake",
     type: types[0] ?? "feature",
     priority: priorities[0] ?? "normal",
+    ...(severities[0] ? { severity: severities[0] } : {}),
     flags: labels.filter((l): l is Flag => (FLAGS as readonly string[]).includes(l)),
     problems,
     ...(states.length === 1 ? {} : { recordedStates: states }),
@@ -49,6 +55,8 @@ export interface LabelChange {
   state?: State;
   type?: WorkItemType;
   priority?: Priority;
+  /** null removes it. */
+  severity?: Severity | null;
   addFlags?: Flag[];
   removeFlags?: Flag[];
 }
@@ -64,6 +72,8 @@ export function applyLabelChange(current: string[], change: LabelChange): string
   replace(STATE_PREFIX, change.state);
   replace(TYPE_PREFIX, change.type);
   replace(PRIORITY_PREFIX, change.priority);
+  if (change.severity === null) out = out.filter((l) => !l.startsWith(SEVERITY_PREFIX));
+  else replace(SEVERITY_PREFIX, change.severity);
   for (const f of change.removeFlags ?? []) out = out.filter((l) => l !== f);
   for (const f of change.addFlags ?? []) if (!out.includes(f)) out.push(f);
   return out;
@@ -75,7 +85,7 @@ export interface LabelSpec {
   description: string;
 }
 
-const COLORS = { state: "0e8a16", type: "1d76db", priority: "d93f0b", flag: "fbca04" };
+const COLORS = { state: "0e8a16", type: "1d76db", priority: "d93f0b", severity: "b60205", flag: "fbca04" };
 const STATE_TEXT: Record<State, string> = {
   intake: "Intake (requirements not ready)",
   ready: "Requirements ready, awaiting engineering acceptance",
@@ -91,6 +101,7 @@ const FLAG_TEXT: Record<Flag, string> = {
   "needs-clarification": "Returned to the product owner",
   blocked: "Blocked",
   "uat-passed": "Passed user acceptance",
+  expedited: "Expedited production fix: testing and UAT skipped, reviewed afterwards",
 };
 
 /** Every label the SDLC uses on GitHub. */
@@ -99,6 +110,7 @@ export function sdlcLabels(): LabelSpec[] {
     ...STATES.map((s) => ({ name: stateLabel(s), color: COLORS.state, description: `SDLC: ${STATE_TEXT[s]}` })),
     ...WORK_ITEM_TYPES.map((t) => ({ name: typeLabel(t), color: COLORS.type, description: `SDLC work item type: ${t}` })),
     ...PRIORITIES.map((p) => ({ name: priorityLabel(p), color: COLORS.priority, description: `SDLC priority: ${p}` })),
+    ...SEVERITIES.map((v) => ({ name: severityLabel(v), color: COLORS.severity, description: `SDLC severity (bugs and defects): ${v}` })),
     ...FLAGS.map((f) => ({ name: f, color: COLORS.flag, description: `SDLC: ${FLAG_TEXT[f]}` })),
   ];
 }
@@ -135,6 +147,7 @@ export function issueToWorkItem(issue: GhIssue, ref: WorkItemRef, refs: RefCodec
     flags: meta.flags,
     owner: assignee ? toPerson(assignee) : null,
     priority: meta.priority,
+    ...(meta.severity ? { severity: meta.severity } : {}),
     links: body.links,
     references: body.references,
     notes: body.notes,

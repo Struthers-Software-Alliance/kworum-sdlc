@@ -27,11 +27,17 @@ export const STATES = [
 ] as const;
 export type State = (typeof STATES)[number];
 
-export const FLAGS = ["needs-clarification", "blocked", "uat-passed"] as const;
+export const FLAGS = ["needs-clarification", "blocked", "uat-passed", "expedited"] as const;
 export type Flag = (typeof FLAGS)[number];
 
 export const PRIORITIES = ["critical", "high", "normal", "low"] as const;
 export type Priority = (typeof PRIORITIES)[number];
+
+/** How bad a bug or defect is (ADR-013), beside how soon it matters (priority). */
+export const SEVERITIES = ["critical", "major", "minor"] as const;
+export type Severity = (typeof SEVERITIES)[number];
+/** The types that carry a severity. */
+export const SEVERITY_TYPES: readonly WorkItemType[] = ["bug", "defect"];
 
 export const ROLES = ["product-owner", "architect", "engineer", "tester", "devops", "designer"] as const;
 export type Role = (typeof ROLES)[number];
@@ -79,6 +85,8 @@ export interface WorkItem {
   /** Exactly one person owns the next step, or nobody (waiting in a queue). */
   owner: Person | null;
   priority: Priority;
+  /** Bugs and defects only; absent when not set. */
+  severity?: Severity;
   links: WorkItemLink[];
   /** References to documents: requirement ids (REG-13), decisions (D148), doc paths. */
   references: string[];
@@ -115,13 +123,18 @@ export interface WorkItemDraft {
   acceptanceCriteria?: Criterion[];
   definitionOfDone?: DodItem[];
   priority?: Priority;
+  /** Bugs and defects only. */
+  severity?: Severity;
   references?: string[];
   links?: WorkItemLink[];
   notes?: string;
 }
 
 /** A change to an item's fields. Its type changes only through SdlcService.retype, which checks it. */
-export type WorkItemPatch = Partial<WorkItemDraft>;
+export type WorkItemPatch = Partial<Omit<WorkItemDraft, "severity">> & {
+  /** null clears it. */
+  severity?: Severity | null;
+};
 
 export interface WorkItemQuery {
   states?: State[];

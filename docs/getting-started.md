@@ -104,6 +104,7 @@ moves the item on, as its writer, through the same gates
 | `/kw assign @login` (or `none`), `/kw commit 2026-12-31 <why>` | Hand it over, or move the committed date |
 | `/kw block <why>`, `/kw unblock` | Flag it blocked by hand, and clear that flag |
 | `/kw type bug`, `/kw type feature` | Correct the type, before work starts |
+| `/kw expedite <why>` | A bug hurting production now: straight to development, then past testing and UAT once merged (engineer or product owner) |
 
 A change leaves the usual **SDLC** audit comment; a refusal is answered with what to do instead.
 

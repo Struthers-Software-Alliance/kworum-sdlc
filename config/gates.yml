@@ -144,6 +144,19 @@ transitions:
     owner: actor
     selfApproval: { against: ready, policy: warn }
 
+  # A production problem that cannot wait (ADR-013): straight to development, and on merge past
+  # testing and UAT. The reason is required, the flag stays on the item, and the dashboard lists
+  # expedited items for the team to review afterwards.
+  - name: expedite
+    from: [intake, ready]
+    to: development
+    roles: [engineer, product-owner]
+    types: [bug]
+    requires: [criteria-or-dod, comment-required]
+    addFlags: [expedited]
+    removeFlags: [needs-clarification]
+    owner: actor
+
   - name: reject
     from: [ready, design, development, testing]
     to: intake
@@ -151,6 +164,7 @@ transitions:
     types: [feature, bug, defect, task]
     requires: [comment-required]
     addFlags: [needs-clarification]
+    removeFlags: [expedited]
     owner: actorOf:ready
 
   - name: submit-for-review
@@ -167,6 +181,17 @@ transitions:
     roles: [engineer]
     types: [feature, bug, defect, task]
     owner: keep
+
+  # Before `merge`: of the merge rules for an item, the first whose requirements pass applies.
+  - name: merge-expedited
+    from: [review]
+    to: uat
+    system: true
+    trigger: pull-request-merged
+    types: [bug]
+    requires: [flag:expedited]
+    addFlags: [uat-passed]
+    owner: none
 
   - name: merge
     from: [review]
