@@ -7,6 +7,15 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 
 ## Unreleased
 
+## 0.3.0
+
+**Upgrading from 0.2:** update the CLI and the plugin
+([getting started](docs/getting-started.md#upgrading)), then in each repository run
+`kw adopt --force` and merge the pull request it opens: the workflow gains the triggers for
+comment commands, triage and releasing by tag, and the issue forms. Then run `kw bootstrap`
+to create the new labels (`severity:*`, `expedited`). Lanes are settings: until you set them,
+work flows through testing and UAT as before.
+
 - **One place to start**: `/kw:next` ends with the one thing to do next and offers to run its
   skill (or, for a step that is a transition, to check and make it). It also lists the
   initiatives whose next planning step is yours.
