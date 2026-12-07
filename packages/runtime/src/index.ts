@@ -46,6 +46,8 @@ export interface RuntimeOptions {
   repo?: RepoProvider;
   /** Act for this login, with their roles: an automation account running their comment command (ADR-011). */
   actingAs?: string;
+  /** Clock override (milliseconds): what "now" is for the service (the demo seeds history with it). */
+  now?: () => number;
 }
 
 export interface Runtime {
@@ -86,6 +88,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     documents: documentSchemas(root),
     repoConfig: config,
     ...(opts.actingAs ? { actingAs: { login: opts.actingAs.replace(/^@/, "") } } : {}),
+    ...(opts.now ? { now: opts.now } : {}),
   });
   return { service, config, root, standards: (domain) => readStandards(domain, config, root) };
 }
@@ -162,7 +165,7 @@ function memoryProvider(config: RepoConfig, root: string): MemoryProvider {
   const path = isAbsolute(file) ? file : join(root, file);
   let p = memoryProviders.get(path);
   if (!p) {
-    p = new MemoryProvider({ stateFile: path, filesRoot: root, currentUser: { login: process.env.KWORUM_USER || "local-user" } });
+    p = new MemoryProvider({ stateFile: path, filesRoot: root, currentUser: { login: process.env.KWORUM_USER || config.tracker.memory?.user || "local-user" } });
     memoryProviders.set(path, p);
   }
   return p;

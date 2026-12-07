@@ -4,7 +4,9 @@
 > release by deployment (Phases 0–5). Productization is under way (Phase 6). See the
 > [plan](docs/plan.md).
 >
-> New here? [Getting started](docs/getting-started.md) puts a repository on it in fifteen minutes.
+> New here? [Getting started](docs/getting-started.md) puts a repository on it in fifteen minutes;
+> joining a team that uses it, [your first ten minutes](docs/first-ten-minutes.md). `kw demo` makes
+> a folder to try the whole lifecycle in, with no repository.
 > Then: [configuration reference](docs/configuration.md) · [example workflows](docs/workflows.md)
 > · [troubleshooting](docs/troubleshooting.md) · [changelog](CHANGELOG.md).
 
@@ -22,23 +24,24 @@ It is inspired by the agentic SDLC described at <https://tech.cmgfi.com/agentic-
 
 ## Install
 
-You need [Claude Code](https://claude.com/claude-code), Node 22 or later, and GitHub access:
-`gh auth login`, or a `GITHUB_TOKEN`. The repository is private for now, so you also need read
-access to it.
+You need [Claude Code](https://claude.com/claude-code), Node 22 or later, git, and the
+[GitHub CLI](https://cli.github.com) signed in (`gh auth login`). The repository is private for
+now, so you also need read access to it.
 
-**The Claude Code plugin** (skills and the `sdlc` MCP server). In Claude Code:
-
-```
-/plugin marketplace add Struthers-Software-Alliance/kworum-sdlc
-/plugin install kw@kworum-sdlc
-```
-
-**The `kw` command line** (setup, scripts and CI), from the latest release's package:
+**The `kw` command line** (setup, scripts and CI) from the latest release's package, then **the
+Claude Code plugin** (skills and the `sdlc` MCP server) with `kw install`:
 
 ```sh
 gh release download -R Struthers-Software-Alliance/kworum-sdlc -p "*.tgz" -O kworum-sdlc.tgz --clobber
 npm install -g ./kworum-sdlc.tgz
+kw install
 ```
+
+`kw install` checks the prerequisites and says how to put right anything missing; run again, it
+brings both up to the latest release (`--check`: only say what it would change). The plugin by
+hand: `/plugin marketplace add Struthers-Software-Alliance/kworum-sdlc`, then `/plugin install
+kw@kworum-sdlc`, in Claude Code (or `claude plugin marketplace add …` and `claude plugin install
+kw@kworum-sdlc` in a terminal, where `/plugin` is not available).
 
 Both run the bundles in `bin/`, which have no dependencies to install. They are released together
 with the GitHub Action, as a version ([changelog](CHANGELOG.md)); to upgrade, see
@@ -105,6 +108,8 @@ In Claude Code, from the repository:
 From a terminal:
 
 ```sh
+kw install --check                     # are the prerequisites, the CLI and the plugin all current?
+kw demo                                # a folder to try the whole lifecycle in (kw demo merge 12: merge there)
 kw whoami                              # your SDLC roles here
 kw get 42                              # gate, owner, and the transitions open to you
 kw transition 42 accept

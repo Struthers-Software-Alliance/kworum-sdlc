@@ -1,30 +1,34 @@
 # Getting started
 
-Put a repository on Kworum SDLC in about fifteen minutes. You need:
+Put a repository on Kworum SDLC in about fifteen minutes. (Joining a team that already uses it?
+See [your first ten minutes](first-ten-minutes.md).) You need:
 
 - [Claude Code](https://claude.com/claude-code) and Node 22 or later;
-- GitHub access: `gh auth login`, or a `GITHUB_TOKEN`;
+- git, and GitHub access: the [GitHub CLI](https://cli.github.com) signed in (`gh auth login`);
 - permission to open pull requests in the repository, and to create labels in it;
 - read access to `Struthers-Software-Alliance/kworum-sdlc` (private for now).
 
 ## 1. Install (2 minutes)
 
-In Claude Code:
-
-```
-/plugin marketplace add Struthers-Software-Alliance/kworum-sdlc
-/plugin install kw@kworum-sdlc
-```
-
-In a terminal, the CLI from the latest release's package (then delete `kworum-sdlc.tgz`):
+In a terminal, the CLI from the latest release's package, then the rest with `kw install`:
 
 ```sh
 gh release download -R Struthers-Software-Alliance/kworum-sdlc -p "*.tgz" -O kworum-sdlc.tgz --clobber
 npm install -g ./kworum-sdlc.tgz
-kw --version
+kw install
 ```
 
-For a particular release, name its tag after `download` (`gh release download v0.2.1 …`).
+`kw install` checks Node, git and the GitHub CLI, says how to put right anything missing, and
+installs the Claude Code plugin. Then delete `kworum-sdlc.tgz` and restart Claude Code. For a
+particular release, name its tag after `download` (`gh release download v0.3.0 …`).
+
+The plugin by hand instead: in Claude Code, `/plugin marketplace add
+Struthers-Software-Alliance/kworum-sdlc` and `/plugin install kw@kworum-sdlc`; where `/plugin`
+is not available (some editor extensions), `claude plugin marketplace add …` and `claude plugin
+install kw@kworum-sdlc` from a terminal.
+
+To see the whole lifecycle before choosing a repository, `kw demo` makes a folder to try it in,
+on a local tracker, with a small team's history in it ([your first ten minutes](first-ten-minutes.md#2-try-it-where-nothing-is-at-stake-3-minutes-optional)).
 
 ## 2. Set up the repository (5 minutes)
 
@@ -149,9 +153,10 @@ release of the `kw` that wrote it, so a new release changes nothing in your repo
 choose to upgrade:
 
 1. Read the release's changelog section for anything you must do.
-2. Update the CLI: the two install commands in [step 1](#1-install-2-minutes) fetch the latest release.
-3. Update the plugin: `/plugin marketplace update kworum-sdlc`, then restart Claude Code.
-4. In the repository, from an up-to-date default branch, `kw adopt --force`. It proposes the
+2. Update the CLI and the plugin: `kw install` brings both to the latest release (`kw install
+   --check` says what it would change). Then restart Claude Code. (From before `kw install`
+   existed: the install commands in [step 1](#1-install-2-minutes).)
+3. In the repository, from an up-to-date default branch, `kw adopt --force`. It proposes the
    workflow pinned to the new release in a pull request; merge it.
 
 `kw doctor` warns when the workflow runs a different release from your `kw`, or runs the action

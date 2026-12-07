@@ -9,6 +9,12 @@ ones that need more than the message.
 
 ## Setting up
 
+**`kw install` fails a check.** Each failure says what to do: install the missing program, or
+sign in with `gh auth login`. "Cannot read the releases" means the GitHub account that `gh`
+uses cannot see the Kworum repository (`gh auth status` names it). When `npm` cannot install
+the package globally, run it from an administrator terminal (or with `sudo`), or set an npm
+prefix you can write to.
+
 **`npm install -g github:…` fails with `EALLOWGIT`, or `kw` then says "Cannot find module …kw.mjs".**
 Install the CLI from the release's package instead
 ([getting started](getting-started.md#1-install-2-minutes)). npm 12 refuses installs from git
@@ -133,8 +139,9 @@ See [ADR-009](decisions/ADR-009-deployments.md).
 ## Claude Code
 
 **A `/kw:` skill is missing, or behaves as an older version.**
-Update the plugin (`/plugin marketplace update kworum-sdlc`, then restart Claude Code), and the
-CLI (the install commands in [getting started](getting-started.md#1-install-2-minutes)).
+Run `kw install`, which brings the plugin and the CLI up to the latest release, then restart
+Claude Code. (By hand: `/plugin marketplace update kworum-sdlc` and the install commands in
+[getting started](getting-started.md#1-install-2-minutes).)
 
 **Claude Code refuses a shell command with "Kworum SDLC: …".**
 That is the gate guard. It stops commits to the default branch, code for an item nobody has accepted, merging

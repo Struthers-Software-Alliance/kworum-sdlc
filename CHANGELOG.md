@@ -30,6 +30,18 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 - **Work-in-progress limits**: `policy.wip: { states: { development: 6 }, person: 3 }`. A state or
   person over a limit is listed on the dashboard, and the item that went over it gets a
   reminder with the daily nudges and in the digest. Nothing is refused.
+- **`kw install`** checks Node, git and the GitHub CLI (signed in, and able to read the Kworum
+  releases), says how to put right anything missing, then installs or updates the `kw` CLI and
+  the Claude Code plugin to the latest release. `--check` only says what it would change.
+- **`kw demo`** makes a folder to try the whole lifecycle in, with no hosted repository: the
+  memory backend, and six weeks of a small team's history made through the real gates. An item
+  waits in every state, and you are in every role. `kw demo merge <number>` merges a pull
+  request there once pr-validate passes. The memory backend's user can now be set in the
+  config (`tracker.memory.user`; `KWORUM_USER` still overrides it).
+- **[Your first ten minutes](docs/first-ten-minutes.md)**: a page for someone joining a team that
+  uses Kworum, with the `claude plugin …` commands for editors where `/plugin` is not available.
+- A recorded test run now carries the service's time, like every other record (it took the
+  computer's clock).
 - **For the digest and the project board, run `kw adopt --force`** once this is released: it
   moves the workflow to the new action and passes the webhook and project secrets to it.
 

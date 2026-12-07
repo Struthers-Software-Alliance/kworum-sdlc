@@ -147,7 +147,11 @@ const GitHubTrackerTarget = GitHubTarget.extend({
     })
     .optional(),
 });
-const MemoryTarget = z.object({ stateFile: z.string().optional() });
+const MemoryTarget = z.object({
+  stateFile: z.string().optional(),
+  /** The login you act as on this backend (the KWORUM_USER environment variable overrides it). */
+  user: z.string().min(1).optional(),
+});
 /** A backend group reference ("@org/team") or an explicit list of logins. */
 const RoleRef = z.union([z.string().min(1), z.array(z.string().min(1))]);
 

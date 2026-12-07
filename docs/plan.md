@@ -352,11 +352,13 @@ friction re-ranks the list.
 8. **Several code repositories** (ADR-014): one tracker serving several code repositories, with
    an initiative's items built across them, pull requests linked from any of them, and
    `pr-validate` in each reading the tracker's configuration.
-9. **Easier start**:
-   - `kw install`: checks the prerequisites and installs the plugin and the CLI;
-   - a demo mode on the in-memory backend, to try the whole lifecycle without a repository;
+9. **Easier start** (done):
+   - `kw install`: checks the prerequisites and installs the plugin and the CLI (done);
+   - a demo mode on the in-memory backend, to try the whole lifecycle without a repository
+     (done: `kw demo`, seeded with a team's history made through the gates, and `kw demo
+     merge` standing in for the hosting service);
    - a first-ten-minutes page for a new teammate; the `claude plugin …` commands for editors
-     where `/plugin` is not available.
+     where `/plugin` is not available (done: docs/first-ten-minutes.md).
 10. **Smaller gaps**:
     - a compliance export: `kw audit --from --to`, every change released in the period traced to
       its requirement, approvals, test runs and validation report;
@@ -425,8 +427,8 @@ friction re-ranks the list.
 
 ## 11. Immediate next steps
 
-1. Everyone updates to the latest release: the plugin (`/plugin marketplace update kworum-sdlc`, or `claude plugin marketplace update kworum-sdlc` in a terminal) and the CLI from the release package ([getting started](getting-started.md#1-install-2-minutes)).
+1. Everyone updates to the latest release: `kw install` brings the CLI and the plugin up to it (from a `kw` older than `kw install`, the release package first: [getting started](getting-started.md#1-install-2-minutes)).
 2. The tester's GitHub access to the pilot (open question 3), and the pilot's `.claude/testing.md` saying how to run formful locally for manual testing.
 3. Simon plans Phase 10 with `/kw:plan-initiative` ([pilot-formful.md §4](pilot-formful.md#4-first-initiative-phase-10)), then the architecture addendum and the backlog.
 4. The Phase 3 exit run: one Phase 10 item through accept → build → review → test → UAT.
-5. Phase 7, item 8: several code repositories (ADR-014).
+5. Phase 7, item 10 (smaller gaps), then item 8: several code repositories (ADR-014).

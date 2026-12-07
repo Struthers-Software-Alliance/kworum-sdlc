@@ -102,6 +102,7 @@ Where work items live.
 | `github.owner`, `github.repo` | required for `github` | The repository whose issues are the work items |
 | `github.project` | none | A GitHub Projects board kept in step with the items; see below ([ADR-016](decisions/ADR-016-project-board.md)) |
 | `memory.stateFile` | `.kworum/memory.json` | Where the `memory` backend keeps its items. Keep it out of git |
+| `memory.user` | `local-user` | The login you act as on the `memory` backend. The `KWORUM_USER` environment variable overrides it, to act as someone else (`kw demo` sets it to `you`) |
 
 On GitHub, `kw` uses `GITHUB_TOKEN` or `GH_TOKEN`, then the token of `gh auth login`.
 
