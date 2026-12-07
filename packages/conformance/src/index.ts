@@ -140,6 +140,18 @@ export function trackerConformance(
       expect(await env.tracker.get(ref)).toMatchObject({ type: "bug", state: item.state, summary: "Changed." });
     });
 
+    it("keeps a bug's severity, changes it, and clears it", { timeout }, async () => {
+      const env = await setup();
+      const ref = await make(env, "severity", { type: "bug", severity: "major" });
+      expect((await env.tracker.get(ref)).severity).toBe("major");
+      await env.tracker.update(ref, { severity: "critical" });
+      expect(await env.tracker.get(ref)).toMatchObject({ severity: "critical", priority: "normal" });
+      await env.tracker.update(ref, { severity: null });
+      expect(await env.tracker.get(ref)).not.toHaveProperty("severity");
+      // an item without one has none
+      expect(await env.tracker.get(await make(env, "no-severity", { type: "bug" }))).not.toHaveProperty("severity");
+    });
+
     it("links blocked-by with its inverse, and parents", { timeout }, async () => {
       const env = await setup();
       const parent = await make(env, "parent", { type: "initiative", acceptanceCriteria: [] });

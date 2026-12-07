@@ -16,6 +16,15 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 - **Batched UAT**: `kw transition --all uat-pass` (and `kw_transition_queue`, offered by
   `/kw:uat`) signs off every item in the queue with one comment, listing any the gates refuse.
   `--all` works for any queue's step.
+- **Expedite** ([ADR-013](docs/decisions/ADR-013-lanes.md)): a bug hurting production now can
+  be expedited by an engineer or the product owner, with a reason: when filing it
+  (`kw_create_work_item` with `expedite`, offered by `/kw:create-work-item`), or later with
+  `/kw expedite <why>`. It goes straight to development, owned by whoever expedited it, and on
+  merge skips testing and UAT, waiting only for the release. It stays flagged `expedited`, and
+  the dashboard lists it for review afterwards.
+- **Severity** on bugs and defects: `critical`, `major` or `minor`, beside priority (a
+  `severity:` label on GitHub). Queues order by priority, then severity. `kw bootstrap` creates
+  the new labels (`severity:*`, `expedited`) with their colours.
 - **Releases without deployments** ([ADR-012](docs/decisions/ADR-012-releases.md)): the new
   `release.trigger` setting says what releases work that passed UAT. `deployment` (the default
   with a production environment, and the behaviour so far), `tag` (a pushed tag matching

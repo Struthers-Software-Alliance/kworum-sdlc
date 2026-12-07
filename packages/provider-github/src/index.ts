@@ -34,6 +34,7 @@ import {
   issueToWorkItem,
   labelNames,
   priorityLabel,
+  severityLabel,
   sdlcLabels,
   stateLabel,
   toPerson,
@@ -204,7 +205,7 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
     await this.gh.issues.setLabels({
       ...this.base,
       issue_number: data.number,
-      labels: [stateLabel(init.state), typeLabel(draft.type), priorityLabel(draft.priority ?? "normal")],
+      labels: [stateLabel(init.state), typeLabel(draft.type), priorityLabel(draft.priority ?? "normal"), ...(draft.severity ? [severityLabel(draft.severity)] : [])],
     });
     if (init.owner) await this.assign(ref, init.owner);
     for (const l of draft.links ?? []) await this.link(ref, l.kind, l.ref);
@@ -227,8 +228,14 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
       issue_number: Number(ref.id),
       ...(patch.title ? { title: patch.title } : {}),
       body: renderBody(next, this.refs),
-      ...(patch.priority || patch.type
-        ? { labels: applyLabelChange(labelNames(issue.labels), { ...(patch.priority ? { priority: patch.priority } : {}), ...(patch.type ? { type: patch.type } : {}) }) }
+      ...(patch.priority || patch.type || patch.severity !== undefined
+        ? {
+            labels: applyLabelChange(labelNames(issue.labels), {
+              ...(patch.priority ? { priority: patch.priority } : {}),
+              ...(patch.type ? { type: patch.type } : {}),
+              ...(patch.severity !== undefined ? { severity: patch.severity } : {}),
+            }),
+          }
         : {}),
     });
   }
