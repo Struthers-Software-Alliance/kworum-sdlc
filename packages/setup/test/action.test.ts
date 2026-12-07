@@ -14,7 +14,7 @@ describe("action.yml", () => {
     expect(action.runs.using).toBe("composite");
     const runs: string[] = action.runs.steps.flatMap((s: { run?: string }) => (s.run ? [s.run] : []));
     const files = runs.flatMap((r) => [...r.matchAll(/\$GITHUB_ACTION_PATH\/([\w./-]+)/g)].map((m) => m[1]!));
-    expect(files).toEqual(["bin/kw.mjs", "bin/kw.mjs", "bin/kw.mjs", "bin/kw.mjs", "bin/kw.mjs", "bin/kw.mjs", "scripts/roadmap-pr.sh"]);
+    expect(files).toEqual(["bin/kw.mjs", "bin/kw.mjs", "bin/kw.mjs", "bin/kw.mjs", "bin/kw.mjs", "bin/kw.mjs", "bin/kw.mjs", "scripts/roadmap-pr.sh"]);
     for (const f of files) expect(existsSync(join(root, f)), f).toBe(true);
   });
 
@@ -22,7 +22,20 @@ describe("action.yml", () => {
     const cli = readFileSync(join(root, "packages/cli/src/main.ts"), "utf8");
     const script = readFileSync(join(root, "scripts/roadmap-pr.sh"), "utf8");
     expect(script).toContain("kw export roadmap --if-configured --json");
-    for (const command of ["pr-validate", "sync", "deployed", "gate-check", "nudge"]) expect(cli).toContain(`case "${command}": {`);
-    for (const option of ["if-configured", "json", "pr", "environment", "sha", "url"]) expect(cli).toContain(`${option.includes("-") ? `"${option}"` : option}: { type:`);
+    for (const command of ["command", "pr-validate", "sync", "deployed", "gate-check", "nudge"]) expect(cli).toContain(`case "${command}": {`);
+    for (const option of ["if-configured", "json", "pr", "environment", "sha", "url", "by"]) expect(cli).toContain(`${option.includes("-") ? `"${option}"` : option}: { type:`);
+  });
+
+  it("runs a comment command as its author, with the comment kept out of the script", () => {
+    const step = action.runs.steps.find((s: { name?: string }) => s.name === "Comment command");
+    expect(step.if).toContain("github.event_name == 'issue_comment'");
+    expect(step.if).toContain("github.event.comment.user.type != 'Bot'");
+    expect(step.env).toMatchObject({ AUTHOR: "${{ github.event.comment.user.login }}", BODY: "${{ github.event.comment.body }}" });
+    expect(step.run).not.toContain("github.event");
+    expect(step.run).toContain('command "$ISSUE" --by "$AUTHOR"');
+    // the sweep's steps never run for a comment
+    for (const name of ["Sync merged pull requests", "Propose roadmap progress"]) {
+      expect(action.runs.steps.find((s: { name?: string }) => s.name === name).if, name).toContain("github.event_name != 'issue_comment'");
+    }
   });
 });

@@ -308,8 +308,16 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
   async resolveGroup(group: string): Promise<Person[]> {
     const m = /^@([\w.-]+)\/([\w.-]+)$/.exec(group.trim());
     if (!m) throw new Error(`GitHub groups are written "@org/team-slug"; got "${group}"`);
-    const members = await this.gh.paginate(this.gh.teams.listMembersInOrg, { org: m[1]!, team_slug: m[2]!, per_page: 100 });
-    return members.map((u) => toPerson(u));
+    try {
+      const members = await this.gh.paginate(this.gh.teams.listMembersInOrg, { org: m[1]!, team_slug: m[2]!, per_page: 100 });
+      return members.map((u) => toPerson(u));
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (status !== 403 && status !== 404) throw e;
+      throw new Error(
+        `Cannot read the members of ${group}: the token cannot see the team. A workflow token never can; use a GitHub App or a token with read:org, or name logins in roles instead of the team.`,
+      );
+    }
   }
 
   async bootstrap(opts: { dryRun?: boolean } = {}): Promise<string[]> {

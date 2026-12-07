@@ -7,6 +7,16 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 
 ## Unreleased
 
+- **Comment commands** ([ADR-011](docs/decisions/ADR-011-comment-commands.md)): a comment on an
+  issue that starts with `/kw` moves it on as the person who wrote it, through the same gates.
+  `/kw help` lists what they can do; `/kw <transition>`, `/kw assign`, `/kw commit`, `/kw block`
+  and `/kw unblock` do it. A refusal is answered on the issue. **To use it, run `kw adopt
+  --force`**: it adds the `issue_comment` trigger and the `command` job to the workflow.
+- `kw block <ref> --comment <why>` and `kw unblock <ref>`: the `blocked` flag set by hand, recorded
+  so the gate check expects it. Unblocking is refused while an open defect holds the flag.
+- Changes an automation account makes for a person are credited to that person, so owner rules
+  and separation of duties see who acted.
+
 ## 0.2.1
 
 - **The CLI installs from the release's package**, `kworum-sdlc-<version>.tgz`, with

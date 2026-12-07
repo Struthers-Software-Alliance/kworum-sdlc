@@ -122,7 +122,7 @@ describe("stale-item nudges", () => {
     const again = await as("ci").nudge();
     expect(again.results[0]!.reasons.map((r) => r.kind)).toEqual(["waiting", "flagged"]);
     expect(nudges(ref).at(-1)!.body).toContain(
-      "- It has been blocked for 7 days. No open item is recorded as blocking it: once what holds it back is resolved, remove the `blocked` flag.",
+      "- It has been blocked for 7 days. No open item is recorded as blocking it: once what holds it back is resolved, unblock it (`/kw unblock`).",
     ); // flagged by hand, not by a defect
   });
 

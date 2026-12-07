@@ -51,6 +51,17 @@ testing work they built. Someone else holding the role does it; or, for a team t
 that, the configuration's `policy.selfApproval` sets that transition to `warn` (allowed, and
 recorded) or `off`. See [configuration.md](configuration.md#policy).
 
+**A `/kw` comment does nothing.**
+The workflow runs commands from `.github/workflows/kworum.yml`'s `command` job. A repository
+adopted before comment commands lacks it: `kw adopt --force` adds it in a pull request, and
+`kw doctor` reports the workflow as out of date until then. Only a comment whose first line
+starts with `/kw` is a command; comments on pull requests and by bots are not. The workflow
+run for the comment shows what happened.
+
+**A `/kw` command says it "Cannot read the members of @org/team".**
+The workflow's own token cannot see an organization's teams. Use a GitHub App or a token with
+`read:org` for the action's `token` input, or name logins under `roles` instead of the team.
+
 **Nobody can make a transition.**
 `kw doctor` lists roles that nobody holds and the transitions that are stuck because of it.
 

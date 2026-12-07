@@ -141,7 +141,7 @@ export function renderNudge(n: Nudge, ctx: NudgeContext): string {
       ? `- It has been in \`${r.what}\` for ${plural(r.days)} (the team's limit is ${r.limit}).${r.what === "review" ? " Its pull request needs a review (`/kw:pr-review`) and a merge." : ""}`
       : r.kind === "flagged"
         ? r.what === "blocked"
-          ? `- It has been blocked for ${plural(r.days)}.${unblock || " No open item is recorded as blocking it: once what holds it back is resolved, remove the `blocked` flag."}`
+          ? `- It has been blocked for ${plural(r.days)}.${unblock || " No open item is recorded as blocking it: once what holds it back is resolved, unblock it (`/kw unblock`)."}`
           : `- It has been waiting for clarification for ${plural(r.days)}. Answer the question raised on it first.`
         : `- It is ${plural(r.days)} past the date committed to, ${r.what}.`,
   );

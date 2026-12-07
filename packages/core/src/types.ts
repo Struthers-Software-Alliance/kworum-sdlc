@@ -43,6 +43,11 @@ export interface Person {
   /** Backend login / unique name. Comparisons use this, case-insensitively. */
   login: string;
   name?: string;
+  /**
+   * An automation account (CI, an app), not a person. It may act for a person (a comment
+   * command, ADR-011): its audit comment then names who the change is for.
+   */
+  bot?: boolean;
 }
 
 export interface Criterion {

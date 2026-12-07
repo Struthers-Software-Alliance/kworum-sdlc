@@ -210,6 +210,11 @@ export function renderTeamReadme(a: SetupAnswers): string {
     "| Tester | `/kw:test-queue`, `/kw:create-work-item` (bugs and defects) |",
     "| Anyone | `/kw:next` (what to do now), `/kw:status` (where an item stands) |",
     "",
+    "**From the issue page**, without Claude Code: a comment that starts with `/kw` moves the item on, as",
+    "you, through the same gates. `/kw help` lists what you can do with that item; `/kw mark-ready`,",
+    "`/kw accept 2026-12-31`, `/kw reject <why>`, `/kw block <why>` and the rest do it. A refusal is",
+    "answered with what to do instead.",
+    "",
     "## Documents",
     "",
     "Stage documents for each initiative live in `docs/sdlc/<initiative>/`. Skills read these existing documents for context:",
@@ -294,7 +299,8 @@ export function renderWorkflow(): string {
 # their changes are deployed (environments in .kworum/config.yml: the test environment says where
 # to test; production releases), checks that every state change went through the SDLC gates
 # (policy.gateCheck), and keeps the roadmap file's progress up to date (exports.roadmap), proposed
-# in a pull request. Nothing is pushed to the default branch.
+# in a pull request. Nothing is pushed to the default branch. People can also move work on from
+# the issue page: a comment starting "/kw" ("/kw help" lists what they can do) runs as them.
 name: Kworum SDLC
 
 on:
@@ -304,6 +310,8 @@ on:
     types: [submitted, dismissed]
   issues:
     types: [labeled, unlabeled, edited, closed, reopened]
+  issue_comment:
+    types: [created]
   # Deployments made with a personal or app token. One made with a workflow's own GITHUB_TOKEN
   # may start no workflow: report it from the deploy workflow too (input deployment-environment);
   # the daily sweep also picks up the latest successful deployment to each environment.
@@ -323,11 +331,29 @@ jobs:
   kworum:
     if: >-
       github.event_name != 'pull_request_review'
+      && github.event_name != 'issue_comment'
       && (github.event_name != 'pull_request' || github.event.pull_request.merged)
       && (github.event_name != 'deployment_status' || github.event.deployment_status.state == 'success')
     concurrency:
       group: kworum-sdlc
       cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ${KWORUM_ACTION}
+
+  # A comment command ("/kw accept", "/kw help") on an issue, run as the person who wrote it,
+  # through the same gates. Comments by bots, and on pull requests, are not commands.
+  command:
+    if: >-
+      github.event_name == 'issue_comment'
+      && !github.event.issue.pull_request
+      && github.event.comment.user.type != 'Bot'
+      && startsWith(github.event.comment.body, '/kw')
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
