@@ -7,12 +7,14 @@ import type { SetupAnswers } from "./answers.js";
 import { WORKFLOW_PATH, type RepoFacts } from "./facts.js";
 import {
   CLAUDE_SECTION_HEADING,
+  ISSUE_FORM_PATHS,
   initiativeSlug,
   inputDestinations,
   renderClaudeMd,
   renderClaudeSection,
   renderConfig,
   renderInitiativeReadme,
+  renderIssueForm,
   renderPrBody,
   renderTeamReadme,
   renderWorkflow,
@@ -170,6 +172,12 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
     // Generated in full: a re-run brings it up to date with the current version's jobs.
     else if (opts.force) files.push({ path: WORKFLOW_PATH, action: "replace", content: renderWorkflow(), note: `${note} (current version; any edits to it show in the pull request's diff)` });
     else warnings.push(`Kept the existing ${WORKFLOW_PATH}.`);
+    for (const type of ["feature", "bug"] as const) {
+      const path = ISSUE_FORM_PATHS[type];
+      const formNote = `the ${type} form people outside the team file issues with; triage turns its answers into a work item`;
+      if (!existsSync(join(root, path))) files.push({ path, action: "create", content: renderIssueForm(type), note: formNote });
+      else if (opts.force) files.push({ path, action: "replace", content: renderIssueForm(type), note: `${formNote} (current version)` });
+    }
   }
   for (const i of inputDestinations(a)) {
     files.push({ path: i.dest, action: "copy", content: readFileSync(i.source, "utf8"), source: i.source, note: `${i.kind} input` });
@@ -233,6 +241,9 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
     nextSteps.push("Review and merge the pull request with the team (check roles in .kworum/config.yml and commands in .claude/testing.md).");
     const noPrCi = facts.ci.system === "github-actions" && facts.ci.workflows.every((w) => !w.onPullRequest);
     if (noPrCi) nextSteps.push("Add a `pull_request` trigger to CI so validation reports can link to CI runs before merge.");
+    if (a.backend === "github" && !rerun) {
+      nextSteps.push("Open issues from before the SDLC: `kw triage --all --dry-run` lists them; `kw triage --all` brings them into intake, or leave them out.");
+    }
   }
   if (a.initiative) {
     nextSteps.push(`Product owner: run \`/kw:plan-initiative\` in Claude Code for "${a.initiative.title}" (documents go in docs/sdlc/${slug}/).`);

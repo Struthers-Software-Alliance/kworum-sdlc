@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { parseRepoConfig, type HostingProvider, type RepositoryInfo } from "@kworum-sdlc/core";
+import { INTAKE_FORM, parseRepoConfig, type HostingProvider, type RepositoryInfo } from "@kworum-sdlc/core";
 import { MemoryProvider } from "@kworum-sdlc/provider-memory";
 import { createRuntime } from "@kworum-sdlc/runtime";
 import { ADOPT_BRANCH, KWORUM_ACTION, SetupError, WORKFLOW_PATH, applyPlan, buildPlan, freeBranch, gatherFacts, preflight, suggestAnswers } from "@kworum-sdlc/setup";
@@ -89,7 +89,7 @@ describe("kw init", () => {
     expect(result).toMatchObject({ repoUrl: "https://github.com/acme/new-app", initiative: "#1", warnings: [] });
     expect(git(remote, "log", "--format=%s", "main")).toBe("Set up the SDLC");
     expect(git(dir, "ls-files").split("\n").sort()).toEqual([
-      ".claude/testing.md", ".github/workflows/kworum.yml", ".gitignore", ".kworum/config.yml", "CLAUDE.md", "docs/sdlc/README.md", "docs/sdlc/inputs/vision.md", "docs/sdlc/mvp/README.md",
+      ".claude/testing.md", ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/feature.yml", ".github/workflows/kworum.yml", ".gitignore", ".kworum/config.yml", "CLAUDE.md", "docs/sdlc/README.md", "docs/sdlc/inputs/vision.md", "docs/sdlc/mvp/README.md",
     ]);
     expect(readFileSync(join(dir, ".gitignore"), "utf8")).toContain(".kworum/memory.json\n");
     const configText = readFileSync(join(dir, ".kworum/config.yml"), "utf8");
@@ -197,8 +197,18 @@ describe("kw adopt", () => {
       ["CLAUDE.md", "append"],
       ["docs/sdlc/README.md", "create"],
       [".github/workflows/kworum.yml", "create"],
+      [".github/ISSUE_TEMPLATE/feature.yml", "create"],
+      [".github/ISSUE_TEMPLATE/bug.yml", "create"],
     ]);
+    // the intake forms ask the questions triage reads, and label the issue with its type
+    for (const type of ["feature", "bug"] as const) {
+      const form = parseYaml(plan.files.find((f) => f.path === `.github/ISSUE_TEMPLATE/${type}.yml`)!.content);
+      expect(form.labels).toEqual([`type:${type}`]);
+      expect(form.body.map((b: { attributes: { label: string } }) => b.attributes.label)).toEqual(Object.values(INTAKE_FORM[type]));
+    }
     const workflow = parseYaml(plan.files.find((f) => f.path === WORKFLOW_PATH)!.content);
+    // an issue opened on the page is triaged
+    expect(workflow.on.issues.types).toContain("opened");
     expect(workflow.on.pull_request.types).toEqual(["opened", "synchronize", "reopened", "edited", "ready_for_review", "closed"]);
     expect(workflow.on.pull_request_review).toEqual({ types: ["submitted", "dismissed"] });
     // a successful deployment runs the main job; a pending or failed one does not
@@ -348,19 +358,22 @@ describe("kw adopt", () => {
     expect(preflight(gatherFacts(dir), "adopt")).toEqual([]);
   });
 
-  it("keeps an existing testing.md and workflow, and does not append the SDLC section or ignore entries twice", () => {
+  it("keeps an existing testing.md, workflow and issue form, and does not append the SDLC section or ignore entries twice", () => {
     const { dir } = existingRepo();
     mkdirSync(join(dir, ".claude"));
     writeFileSync(join(dir, ".claude/testing.md"), "# Ours\n");
     mkdirSync(join(dir, ".github/workflows"), { recursive: true });
     writeFileSync(join(dir, WORKFLOW_PATH), "name: ours\n");
+    mkdirSync(join(dir, ".github/ISSUE_TEMPLATE"));
+    writeFileSync(join(dir, ".github/ISSUE_TEMPLATE/bug.yml"), "name: Our bug form\n");
     writeFileSync(join(dir, "CLAUDE.md"), "# Acme\n\n## SDLC\n\nAlready here.\n");
     writeFileSync(join(dir, ".gitignore"), "node_modules\r\n.kworum/plans/\r\n.kworum/memory.json\r\n");
     git(dir, "add", ".");
     git(dir, "commit", "-m", "x");
     const facts = gatherFacts(dir);
     const plan = buildPlan(facts, suggestAnswers(facts, "adopt", { me: { login: "alice" } }));
-    expect(plan.files.map((f) => f.path)).toEqual([".kworum/config.yml", "docs/sdlc/README.md"]);
+    // only the form the repository lacks is added
+    expect(plan.files.map((f) => f.path)).toEqual([".kworum/config.yml", "docs/sdlc/README.md", ".github/ISSUE_TEMPLATE/feature.yml"]);
     expect(plan.warnings).toContain(`Kept the existing ${WORKFLOW_PATH}.`);
     expect(existsSync(join(dir, ".kworum"))).toBe(false); // planning changed nothing
   });

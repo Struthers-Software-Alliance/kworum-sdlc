@@ -52,6 +52,7 @@ const OTHER_COMMANDS = [
   "`/kw assign @login [why]` (or `none`, to put it back in its queue)",
   "`/kw commit YYYY-MM-DD [why]` (the date it will be done by)",
   "`/kw block <why>` and `/kw unblock [comment]`",
+  "`/kw type bug` or `/kw type feature` (before work starts)",
 ];
 
 /** The answer to `/kw help`: what this person can do with the item now, and how. */

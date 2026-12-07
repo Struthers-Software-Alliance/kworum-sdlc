@@ -197,6 +197,14 @@ describe("GitHubProvider specifics", () => {
     expect(issues[1]).toMatchObject({ state: "closed", state_reason: "not_planned" });
   });
 
+  it("changes the type label on update, keeping the others", async () => {
+    const { gh } = make();
+    const ref = await gh.create(draft, { state: "intake", owner: null });
+    await gh.update(ref, { type: "bug" });
+    const item = await gh.get(ref);
+    expect([item.type, item.state, item.priority]).toEqual(["bug", "intake", "normal"]);
+  });
+
   it("leaves a closed issue closed while it is in testing or UAT", async () => {
     const { gh, issues } = make();
     const ref = await gh.create(draft, { state: "review", owner: null });

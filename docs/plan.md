@@ -307,15 +307,18 @@ friction re-ranks the list.
      the person who wrote it, through the same gates (roles, separation of duties, required
      comments), with the outcome or the refusal as a reply. Also `/kw help` (what that person
      can do with this item), `/kw assign`, `/kw block`, `/kw unblock`;
-   - **issue forms** written by `kw adopt`: feature, bug and task forms whose fields become the
-     summary and the acceptance criteria (or Definition of Done) and set the type.
-2. **Triage of incoming work**:
+   - **issue forms** written by `kw adopt`: feature and bug forms whose fields become the summary
+     and the acceptance criteria and set the type (done with item 2). Tasks and defects start in
+     development and come from the team, so they have no form.
+2. **Triage of incoming work** (done):
    - an issue opened outside the SDLC tools gets its type from its form or labels and an
      acknowledgement. If its criteria are missing or untestable, it gets a question for the
      author and `needs-clarification`. Likely duplicates are named. All of this works without a
-     model, and a model-backed triage agent improves it when CI has an API key;
-   - adopting a repository with open issues: `kw adopt` asks whether to bring them in as intake,
-     or leave them out (`intake.since` in the config: issues opened before it are not SDLC items).
+     model; a model-backed triage agent can improve it once CI has an API key (item 11);
+     `/kw type bug` (or `kw retype`) corrects the type before work starts;
+   - adopting a repository with open issues needs no setting: an issue without SDLC labels is not
+     an SDLC item until it is triaged. The workflow triages issues as they are opened and sweeps
+     the last 7 days daily; `kw triage --all` brings in the older ones, if the team wants them.
 3. **Release without deployments** (ADR-012). Release triggers beyond a production deployment: a
    tag, a GitHub release, or `kw release <version>` by a release role, which releases every item
    that passed UAT. **Release notes**: generated from the released items, grouped by type, for

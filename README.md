@@ -116,11 +116,14 @@ kw commit 42 2026-12-27 --comment "…"  # move the date, saying why
 kw test-runs 42                        # the test runs recorded on an item, against its manual test script
 kw review                              # pull requests waiting for your review; kw review 12: one, with its checks
 kw bootstrap                           # (re)create the SDLC labels
+kw triage --all --dry-run              # issues filed outside the tools that triage would bring into intake
 ```
 
 From the issue page, without Claude Code: a comment starting with `/kw` (`/kw help`,
 `/kw mark-ready`, `/kw accept 2026-12-31`, `/kw reject <why>`, `/kw block <why>`) runs as its
-writer through the same gates ([ADR-011](docs/decisions/ADR-011-comment-commands.md)).
+writer through the same gates ([ADR-011](docs/decisions/ADR-011-comment-commands.md)). An issue
+opened there, with the feature or bug form or without, is triaged into `intake`: its author is
+asked for what is missing, and likely duplicates are named.
 
 In CI: `kw pr-validate` checks each pull request (accepted work, its validation report, an
 approval by someone other than its author: [ADR-008](docs/decisions/ADR-008-pr-validate.md)),

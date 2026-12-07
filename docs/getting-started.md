@@ -100,8 +100,16 @@ moves the item on, as its writer, through the same gates
 | `/kw reject <why>`, `/kw cancel <why>` | Steps that need a reason |
 | `/kw assign @login` (or `none`), `/kw commit 2026-12-31 <why>` | Hand it over, or move the committed date |
 | `/kw block <why>`, `/kw unblock` | Flag it blocked by hand, and clear that flag |
+| `/kw type bug`, `/kw type feature` | Correct the type, before work starts |
 
 A change leaves the usual **SDLC** audit comment; a refusal is answered with what to do instead.
+
+**Asking for something**, from inside the team or outside it: open an issue with the feature or
+bug form that `kw adopt` adds (a blank issue works too). The workflow records it in `intake` for
+the product owner and replies: thanks, what it still needs before it can be worked on (it is
+flagged `needs-clarification` until the product owner marks it ready), and any open items it
+may duplicate. Issues opened before the SDLC was adopted are left alone;
+`kw triage --all --dry-run` lists them and `kw triage --all` brings them in.
 
 ## What happens on its own
 

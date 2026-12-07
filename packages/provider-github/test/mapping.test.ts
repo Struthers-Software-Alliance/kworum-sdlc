@@ -42,6 +42,15 @@ describe("labels", () => {
     expect(issueToWorkItem({ number: 5, title: "t", labels: ["state:uat"] }, ref(5), refs)).not.toHaveProperty("recordedStates");
   });
 
+  it("marks closed issues, and issues whose body the tools wrote, for triage", () => {
+    expect(issueToWorkItem({ number: 6, title: "t", labels: [], state: "closed" }, ref(6), refs)).toMatchObject({ closed: true });
+    const tooled = issueToWorkItem({ number: 7, title: "t", labels: [], body: renderBody({ summary: "s", acceptanceCriteria: [], definitionOfDone: [], references: [], links: [], notes: "" }, refs) }, ref(7), refs);
+    expect(tooled).toMatchObject({ recordedStates: [], writtenByTools: true });
+    const filed = issueToWorkItem({ number: 8, title: "t", labels: [], body: "### What happened?\n\nIt broke." }, ref(8), refs);
+    expect(filed).not.toHaveProperty("writtenByTools");
+    expect(filed).not.toHaveProperty("closed");
+  });
+
   it("ignores unknown values in a family", () => {
     expect(labelsToMeta(["state:bogus", "type:epic"])).toMatchObject({ state: "intake", type: "feature" });
   });

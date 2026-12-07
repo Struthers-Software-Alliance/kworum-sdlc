@@ -93,6 +93,13 @@ export interface WorkItem {
    * repairs it.
    */
   recordedStates?: State[];
+  /** Closed in the tracker itself (an issue closed by hand, say), whatever its state. */
+  closed?: boolean;
+  /**
+   * Its body is in the work item format the SDLC tools write: created by them, even when its
+   * state is not recorded yet (a backend that sets labels after creating the issue).
+   */
+  writtenByTools?: boolean;
 }
 
 export interface WorkItemComment {
@@ -113,7 +120,8 @@ export interface WorkItemDraft {
   notes?: string;
 }
 
-export type WorkItemPatch = Partial<Omit<WorkItemDraft, "type">>;
+/** A change to an item's fields. Its type changes only through SdlcService.retype, which checks it. */
+export type WorkItemPatch = Partial<WorkItemDraft>;
 
 export interface WorkItemQuery {
   states?: State[];

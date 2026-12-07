@@ -33,6 +33,7 @@ import {
   type GateCheckMode,
 } from "./integrity.js";
 import { attributeHistory } from "./attribution.js";
+import { TRIAGE_MARKER, renderTriage, similarItems, triageFields, triageProblems } from "./triage.js";
 import { DATE_ARG, firstWord, parseCommand, renderHelp, renderRefusal, renderUnknown, type CommandResult } from "./commands.js";
 import { GateEngine, lastActorInto, type Actor, type Evaluation } from "./gates.js";
 import type { RepoProvider, TrackerProvider } from "./providers.js";
@@ -116,6 +117,19 @@ export interface SdlcServiceOptions {
    * account running the comment command they wrote (ADR-011). Its audit comments name them.
    */
   actingAs?: Person;
+}
+
+/** What triage did with an incoming issue (or would, in a dry run). */
+export interface TriageResult {
+  ref: WorkItemRef;
+  status: "triaged" | "would-triage" | "skipped";
+  /** Why it was skipped. */
+  reason?: string;
+  type: WorkItemType;
+  /** What it lacks for the product owner (it is flagged needs-clarification). */
+  problems: string[];
+  /** Open items it may duplicate. */
+  duplicates: string[];
 }
 
 export interface QueueEntry {
@@ -450,8 +464,10 @@ export class SdlcService {
     return parent.ref.display;
   }
 
-  async update(input: string | WorkItemRef, patch: WorkItemPatch): Promise<void> {
-    await this.tracker.update(this.ref(input), patch);
+  /** Change an item's fields. Its type changes only through retype, which checks who may. */
+  async update(input: string | WorkItemRef, patch: Omit<WorkItemPatch, "type">): Promise<void> {
+    const { type: _type, ...rest } = patch as WorkItemPatch;
+    await this.tracker.update(this.ref(input), rest);
   }
 
   // ------------------------------------------------------------------ transitions
@@ -1252,6 +1268,85 @@ export class SdlcService {
   }
 
   /**
+   * Change a feature into a bug, or a bug into a feature: both start in intake, so the item keeps
+   * its place. Before work starts, by someone who may create the new type.
+   */
+  async retype(input: string | WorkItemRef, type: WorkItemType, opts: ActOptions = {}): Promise<void> {
+    const ref = this.ref(input);
+    const item = await this.tracker.get(ref);
+    const actor = await this.actor(opts);
+    const reasons: string[] = [];
+    const swappable: WorkItemType[] = ["feature", "bug"];
+    if (!swappable.includes(type) || !swappable.includes(item.type)) {
+      reasons.push(`Only a feature and a bug can be swapped (${ref.display} is a ${item.type}). For other types, create a new item and cancel this one.`);
+    } else if (item.type === type) {
+      reasons.push(`${ref.display} is already a ${type}.`);
+    }
+    if (!["intake", "ready"].includes(item.state)) reasons.push(`${ref.display} is in \`${item.state}\`: its type is fixed once work has started.`);
+    const may = this.gates.config.creation[type]?.roles ?? [];
+    if (!actor.system && !actor.roles.some((r) => may.includes(r))) {
+      reasons.push(`Making it a ${type} needs role ${may.join(" or ")}; ${actor.person?.login ?? "you"} ${actor.roles.length ? `has ${actor.roles.join(", ")}` : "has no SDLC role"}.`);
+    }
+    if (reasons.length) throw new SdlcError(`${ref.display} not changed to a ${type}`, reasons);
+    await this.tracker.update(ref, { type });
+    const by = actor.person ? `@${actor.person.login}` : "automation";
+    await this.tracker.comment(ref, `**SDLC** type → ${type} (was ${item.type}) by ${by}${opts.comment?.trim() ? `\n\n> ${quote(opts.comment)}` : ""}`);
+  }
+
+  /**
+   * Triage an issue filed outside the SDLC tools (plan Phase 7, item 2): record it in intake,
+   * turn its form answers into the summary and acceptance criteria, ask its author for what the
+   * product owner will need (and flag it `needs-clarification`), and name likely duplicates.
+   * Items the tools created, initiatives, closed issues and items triaged before are skipped.
+   */
+  async triage(input: string | WorkItemRef, opts: { dryRun?: boolean } = {}): Promise<TriageResult> {
+    const ref = this.ref(input);
+    const item = await this.tracker.get(ref);
+    const skip = (reason: string): TriageResult => ({ ref, status: "skipped", reason, type: item.type, problems: [], duplicates: [] });
+    if (item.recordedStates?.length !== 0) return skip("an SDLC work item already");
+    if (item.writtenByTools) return skip("written by the SDLC tools: its state labels are on their way, or the gate check restores them");
+    if (item.type === "initiative") return skip("an initiative: planned with /kw:plan-initiative");
+    if (item.closed) return skip("closed");
+    const comments = await this.tracker.comments(ref);
+    if (comments.some((c) => c.body.includes(TRIAGE_MARKER))) return skip("triaged already");
+
+    const fields = triageFields(item);
+    // The form used says the type: an issue form's label can arrive after the issue.
+    const type = fields.type;
+    const problems = triageProblems(type, fields.acceptanceCriteria, reviewCriteria(fields.acceptanceCriteria));
+    const open = (await this.tracker.query({ states: STATES.filter((s) => !this.gates.isTerminal(s)) })).filter((o) => o.ref.id !== ref.id && !o.closed);
+    const duplicates = similarItems(item.title, open);
+    const result: TriageResult = { ref, status: opts.dryRun ? "would-triage" : "triaged", type, problems, duplicates: duplicates.map((d) => d.ref.display) };
+    if (opts.dryRun) return result;
+
+    if (fields.fromForm) {
+      const retyped = type !== item.type ? { type } : {};
+      await this.tracker.update(ref, { summary: fields.summary, acceptanceCriteria: fields.acceptanceCriteria, notes: fields.notes, ...retyped });
+    }
+    await this.tracker.setState(ref, "intake");
+    if (problems.length && !item.flags.includes("needs-clarification")) await this.tracker.setFlags(ref, ["needs-clarification"], []);
+    const created = (await this.tracker.history(ref)).find((e) => e.kind === "created")?.actor;
+    const author = created && !created.bot ? created.login : null;
+    await this.tracker.comment(ref, renderTriage({ author, type, problems, duplicates }));
+    return result;
+  }
+
+  /**
+   * Triage the issues filed outside the tools in the last `days` days (default 7), or with `all`,
+   * every open one: the daily sweep's catch-up for an event it missed, or bringing in the issues
+   * a repository had before it adopted the SDLC.
+   */
+  async triageRecent(opts: { days?: number; all?: boolean; dryRun?: boolean } = {}): Promise<TriageResult[]> {
+    const since = this.now() - (opts.days ?? 7) * 86_400_000;
+    const incoming = (await this.tracker.query({})).filter(
+      (i) => i.recordedStates?.length === 0 && !i.closed && !i.writtenByTools && i.type !== "initiative" && (opts.all || (i.createdAt ? Date.parse(i.createdAt) >= since : false)),
+    );
+    const out: TriageResult[] = [];
+    for (const i of incoming) out.push(await this.triage(i.ref, { dryRun: opts.dryRun }));
+    return out;
+  }
+
+  /**
    * Flag an item blocked by hand, saying what blocks it. Recorded, so the gate check expects the
    * flag; a defect blocks its parent on its own (`blocksParent`).
    */
@@ -1317,6 +1412,10 @@ export class SdlcService {
           break;
         case "unblock":
           await this.unblock(ref, { comment: cmd.rest || undefined });
+          break;
+        case "type":
+          if (word !== "bug" && word !== "feature") throw new SdlcError("No type", ["Say which: `/kw type bug` or `/kw type feature`."]);
+          await this.retype(ref, word, { comment: after || undefined });
           break;
         default: {
           const rule = rules.find((r) => r.name === cmd.verb);

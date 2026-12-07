@@ -227,7 +227,9 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
       issue_number: Number(ref.id),
       ...(patch.title ? { title: patch.title } : {}),
       body: renderBody(next, this.refs),
-      ...(patch.priority ? { labels: applyLabelChange(labelNames(issue.labels), { priority: patch.priority }) } : {}),
+      ...(patch.priority || patch.type
+        ? { labels: applyLabelChange(labelNames(issue.labels), { ...(patch.priority ? { priority: patch.priority } : {}), ...(patch.type ? { type: patch.type } : {}) }) }
+        : {}),
     });
   }
 
