@@ -18,11 +18,11 @@ backend, and the gate rules would live in prose that agents can ignore.
 4. **Two front doors, one service.** The `kw` MCP server (for agents) and the `kw` CLI (for people, hooks and CI) both call `SdlcService`. Choosing a different door cannot skip a gate.
 5. **Skills use only `kw_*` MCP tools.** They never use the vendor CLIs or the vendor MCP servers.
 6. **One conformance suite** (`@kworum-sdlc/conformance`) that every provider must pass.
-7. **An in-memory provider from day one.** It is a second implementation that keeps the interface honest while Azure DevOps waits (plan Phase 7). It also lets people develop skills without touching a real tracker.
+7. **An in-memory provider from day one.** It is a second implementation that keeps the interface honest while Azure DevOps waits (plan Phase 8). It also lets people develop skills without touching a real tracker.
 
 ## Consequences
 
 - Adding a backend means implementing two interfaces and passing the conformance suite. No skill changes.
 - Behavior that only one backend offers (e.g. GitHub sub-issues) is used only as a *mirror* of domain data, never as the source of truth.
 - Rules have one implementation, so the server-side CI checks (plan Phase 4) and the agents cannot disagree.
-- The interface is shaped by two implementations, not one. Some Azure DevOps details (HTML fields, WIQL, custom states) may still force small interface changes in Phase 7. The mapping is already designed ([backend-abstraction.md §4](../backend-abstraction.md#4-mapping)) to keep this small.
+- The interface is shaped by two implementations, not one. Some Azure DevOps details (HTML fields, WIQL, custom states) may still force small interface changes in Phase 8. The mapping is already designed ([backend-abstraction.md §4](../backend-abstraction.md#4-mapping)) to keep this small.

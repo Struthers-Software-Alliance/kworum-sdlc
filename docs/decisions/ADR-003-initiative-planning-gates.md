@@ -60,4 +60,4 @@ configure differently. Recording approval only as a work-item transition would l
   `document:architecture-proposal` from `approve-architecture`, or `parent-started` from `accept`,
   in its `.kworum/gates.yml`.
 - `RepoProvider` gained `readFile`, and `TrackerProvider` gained `comments` (so skills can read
-  the question behind `revise-summary` or `reject`). Azure DevOps will need both (plan Phase 7).
+  the question behind `revise-summary` or `reject`). Azure DevOps will need both (plan Phase 8).

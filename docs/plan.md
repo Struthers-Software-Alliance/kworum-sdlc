@@ -290,10 +290,82 @@ tests** → Simon UATs.
 - **Also:**
   - ✅ `pr-review` skill: a reviewer checks someone else's pull request (pr-validate on its own files, the change against the criteria with the `code-reviewer`, the report's evidence and manual test script) and leaves a review they decided on. `kw_review_queue`, `kw_pull_request` and `kw_review_pull_request`; `kw review`. Refuses a review of one's own pull request, and approval until pr-validate's other checks pass. Never merges;
   - ✅ stale-item nudges ([ADR-010](decisions/ADR-010-nudges.md)): with `policy.nudges` set, the daily sweep reminds the owner, or the people who work the item's queue, of items that waited too long in a state, stayed blocked or needing clarification, or passed their committed date. It reminds each item at most once every `every` days. `kw nudge [--dry-run]`. Opt-in, with no model needed;
-  - headless agents: triage (needs a model, and an API key in CI);
+  - headless agents: triage (needs a model, and an API key in CI). Now part of Phase 7, item 2;
   - optional per-PR preview environments, so testing can happen before merge.
 
-### Phase 7: Azure DevOps (≈3–4 weeks, after everything above works on GitHub)
+### Phase 7: General use (planned 2026-12-07)
+
+A review of the product on 2026-12-07 found it strong for an engineer in Claude Code and weak
+for everyone else and for teams whose routine differs from the default. This phase closes those
+gaps, in this order. Each item is one or more pull requests, and those that change the workflow
+get an ADR first. The formful Phase 3 exit run (§11) is still the best test of the order: real
+friction re-ranks the list.
+
+1. **Act from the issue page** (ADR-011). Everyone who works in a browser, not only people with
+   Claude Code:
+   - **comment commands**: `/kw <transition> [text]` in an issue comment, run by the action as
+     the person who wrote it, through the same gates (roles, separation of duties, required
+     comments), with the outcome or the refusal as a reply. Also `/kw help` (what that person
+     can do with this item), `/kw assign`, `/kw block`, `/kw unblock`;
+   - **issue forms** written by `kw adopt`: feature, bug and task forms whose fields become the
+     summary and the acceptance criteria (or Definition of Done) and set the type.
+2. **Triage of incoming work**:
+   - an issue opened outside the SDLC tools gets its type from its form or labels and an
+     acknowledgement. If its criteria are missing or untestable, it gets a question for the
+     author and `needs-clarification`. Likely duplicates are named. All of this works without a
+     model, and a model-backed triage agent improves it when CI has an API key;
+   - adopting a repository with open issues: `kw adopt` asks whether to bring them in as intake,
+     or leave them out (`intake.since` in the config: issues opened before it are not SDLC items).
+3. **Release without deployments** (ADR-012). Release triggers beyond a production deployment: a
+   tag, a GitHub release, or `kw release <version>` by a release role, which releases every item
+   that passed UAT. **Release notes**: generated from the released items, grouped by type, for
+   the GitHub release or a changelog.
+4. **Lanes as settings** (ADR-013), not edits to `gates.yml`:
+   - `policy.testing`: `manual` (today), or `automated` for chosen types (merged work with
+     passing CI and a complete validation report goes straight to UAT);
+   - `policy.uat`: per item (today), batched, or off for chosen types;
+   - **expedite**: a flag or hotfix type for production problems, created straight into
+     development by an engineer or product owner, released when merged or deployed, and reviewed
+     afterwards; the audit trail records the shortcut;
+   - **severity** on bugs and defects (critical, major, minor), beside priority.
+5. **One entry point.** `/kw:next` offers to run the step it recommends, so most people need no
+   other skill name; a guided `/kw:plan` runs the planning skills in order. The individual
+   skills stay, for people who know them.
+6. **Notifications and a shared view**:
+   - a daily digest per person (what waits for them, what they own that is stale), to Slack or
+     Microsoft Teams through an incoming-webhook secret, or as a comment;
+   - the dashboard published by the daily sweep (the workflow run's summary page, and optionally
+     a file on a branch for GitHub Pages);
+   - optional sync of state, owner and priority to a GitHub Projects board.
+7. **Forecasting and limits**: when an initiative will finish, from the team's past throughput
+   (a Monte Carlo forecast, no estimates); optional work-in-progress limits per state and per
+   person, reported through the nudges.
+8. **Several code repositories** (ADR-014): one tracker serving several code repositories, with
+   an initiative's items built across them, pull requests linked from any of them, and
+   `pr-validate` in each reading the tracker's configuration.
+9. **Easier start**:
+   - `kw install`: checks the prerequisites and installs the plugin and the CLI;
+   - a demo mode on the in-memory backend, to try the whole lifecycle without a repository;
+   - a first-ten-minutes page for a new teammate; the `claude plugin …` commands for editors
+     where `/plugin` is not available.
+10. **Smaller gaps**:
+    - a compliance export: `kw audit --from --to`, every change released in the period traced to
+      its requirement, approvals, test runs and validation report;
+    - a `regression-of` link from a new bug to the released item it regresses;
+    - design work: a `design` skill for the design state, and a place for design files that the
+      skills read;
+    - the docs say plainly that each item has one owner and pairing is not modelled.
+11. **Evals in CI**, once the repository has an `ANTHROPIC_API_KEY` secret (the user's decision):
+    the first real score for `dev-complete`.
+
+### Phase 8: More trackers (after everything above works on GitHub)
+
+- **Jira**, the most common tracker and often paired with GitHub code: Kworum already sets the
+  tracker and the code host separately. Needs a Jira Cloud sandbox for the live conformance run.
+- **GitLab**, issues and merge requests.
+- **Azure DevOps**, as designed below.
+
+#### Azure DevOps (≈3–4 weeks)
 - `provider-azure-devops` passing the full conformance suite, in both state modes (custom process states and tags). WIQL queries, HTML ↔ markdown, group-based roles, Azure Repos PRs, the `AB#` hybrid with GitHub code, and Epics for initiatives.
 - Azure Pipelines PR validation, plus a service hook → Azure Function running `kw check`. Environment deployments drive `testing` and `released`.
 - **Validation target:** a sandbox Azure DevOps project with an **ASP.NET Core + Postgres** sample app (xUnit + Playwright), running the whole lifecycle.
@@ -344,7 +416,8 @@ tests** → Simon UATs.
 
 ## 11. Immediate next steps
 
-1. Everyone with the plugin installs it under its new name: `/plugin uninstall kworum@kworum-sdlc`, `/plugin marketplace update kworum-sdlc`, `/plugin install kw@kworum-sdlc`; and reinstalls the CLI to get `kw`.
+1. Everyone updates to the latest release: the plugin (`/plugin marketplace update kworum-sdlc`, or `claude plugin marketplace update kworum-sdlc` in a terminal) and the CLI from the release package ([getting started](getting-started.md#1-install-2-minutes)).
 2. The tester's GitHub access to the pilot (open question 3), and the pilot's `.claude/testing.md` saying how to run formful locally for manual testing.
 3. Simon plans Phase 10 with `/kw:plan-initiative` ([pilot-formful.md §4](pilot-formful.md#4-first-initiative-phase-10)), then the architecture addendum and the backlog.
 4. The Phase 3 exit run: one Phase 10 item through accept → build → review → test → UAT.
+5. Phase 7, item 1: act from the issue page.
