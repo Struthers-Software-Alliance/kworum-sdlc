@@ -47,8 +47,8 @@ jobs:
         if: steps.version.outputs.new == 'true'
         run: |
           npm run bundle
-          if [ -n "$(git status --porcelain -- bin/)" ]; then
-            echo "::error::bin/ is out of date: v${{ steps.version.outputs.version }} is not released. Run 'npm run bundle' and commit the result."
+          if [ -n "$(git status --porcelain -- bin/ .claude-plugin/)" ]; then
+            echo "::error::bin/ or the plugin manifest is out of date: v${{ steps.version.outputs.version }} is not released. Run 'npm run bundle' and commit the result."
             exit 1
           fi
       - name: Release
