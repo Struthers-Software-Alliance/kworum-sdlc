@@ -58,5 +58,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           node scripts/release.mjs notes "$VERSION" > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Kworum SDLC $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          # The CLI as an npm package file: people install it from the release, not from git.
+          npm pack --pack-destination "$RUNNER_TEMP"
+          gh release create "v$VERSION" "$RUNNER_TEMP/kworum-sdlc-$VERSION.tgz" --target "$GITHUB_SHA" --title "Kworum SDLC $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           echo "Released [v$VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION)." >> "$GITHUB_STEP_SUMMARY"

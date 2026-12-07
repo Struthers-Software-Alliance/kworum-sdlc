@@ -33,10 +33,11 @@ access to it.
 /plugin install kw@kworum-sdlc
 ```
 
-**The `kw` command line** (setup, scripts and CI):
+**The `kw` command line** (setup, scripts and CI), from the latest release's package:
 
 ```sh
-npm install -g github:Struthers-Software-Alliance/kworum-sdlc#v0.2.0
+gh release download -R Struthers-Software-Alliance/kworum-sdlc -p "*.tgz" -O kworum-sdlc.tgz --clobber
+npm install -g ./kworum-sdlc.tgz
 ```
 
 Both run the bundles in `bin/`, which have no dependencies to install. They are released together

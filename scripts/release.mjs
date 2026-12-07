@@ -3,9 +3,8 @@
  * The Kworum SDLC version, kept in one place per manifest. The CLI, the MCP server, the plugin and
  * the GitHub Action are released together as the tag v<version> (docs/releasing.md).
  *
- *   node scripts/release.mjs check          every manifest, and the docs' install commands, carry
- *                                           the same version, and CHANGELOG.md has a section for
- *                                           it (CI runs this)
+ *   node scripts/release.mjs check          every manifest carries the same version, and
+ *                                           CHANGELOG.md has a section for it (CI runs this)
  *   node scripts/release.mjs <x.y.z>        set the version everywhere, and turn the changelog's
  *                                           Unreleased section into the section for it
  *   node scripts/release.mjs notes [x.y.z]  print a version's changelog section (the release notes)
@@ -24,9 +23,6 @@ const VERSION_TS = "packages/core/src/version.ts";
 const VERSION_RE = /export const KWORUM_VERSION = "([^"]+)";/;
 const SEMVER = /^\d+\.\d+\.\d+$/;
 const workspaces = readdirSync(path("packages")).map((d) => `packages/${d}/package.json`);
-/** Docs whose install commands name the release: `kworum-sdlc#v<version>`. */
-const DOCS = ["README.md", "docs/getting-started.md", "docs/troubleshooting.md"];
-const DOC_PIN = /kworum-sdlc#v(\d+\.\d+\.\d+)/g;
 
 /** Every place the version is written, and what each says. */
 function versions() {
@@ -38,7 +34,6 @@ function versions() {
     ...["", ...workspaces.map((p) => dirname(p))].map((k) => [`package-lock.json (${k || "root"})`, lock.packages[k]?.version]),
     [".claude-plugin/plugin.json", json(".claude-plugin/plugin.json").version],
     [VERSION_TS, read(VERSION_TS).match(VERSION_RE)?.[1]],
-    ...DOCS.flatMap((p) => [...read(p).matchAll(DOC_PIN)].map((m) => [`${p} (install command)`, m[1]])),
   ];
   return out;
 }
@@ -96,7 +91,6 @@ function set(v) {
   for (const k of ["", ...workspaces.map((p) => dirname(p))]) if (lock.packages[k]) lock.packages[k].version = v;
   writeJson("package-lock.json", lock);
   writeFileSync(path(VERSION_TS), read(VERSION_TS).replace(VERSION_RE, `export const KWORUM_VERSION = "${v}";`));
-  for (const p of DOCS) writeFileSync(path(p), read(p).replace(DOC_PIN, `kworum-sdlc#v${v}`));
   console.log(`Version ${v}. Check the changelog section, run "npm run build && npm run bundle", and open a pull request (docs/releasing.md).`);
   return 0;
 }
