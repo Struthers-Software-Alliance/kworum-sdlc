@@ -12,6 +12,15 @@ import { DIGEST_WEBHOOK_ENV, createBacklogFromFile, createRuntime, exportDashboa
 
 const USAGE = `kw <command> [options]
 
+Get started
+  install [--check] [--from owner/repo] check Node, git and the GitHub CLI, then install or update the
+                                       kw CLI and the Claude Code plugin to the latest release
+                                       (--check: only say what would change; exit 1 on a problem)
+  demo [dir]                           a folder (default kworum-demo) to try the whole lifecycle in,
+                                       on the memory backend, seeded with six weeks of a team's work
+  demo merge <number>                  in a demo: merge a pull request once pr-validate passes, as
+                                       the hosting service would (review → testing)
+
 Set up a repository
   init [dir]                           new repository: prompts, files, hosted repo, labels
   adopt [dir]                          existing repository: detects, writes files on a branch, opens a PR
@@ -147,6 +156,7 @@ async function main(argv: string[]): Promise<number> {
       tag: { type: "string" },
       url: { type: "string" },
       offline: { type: "boolean", default: false },
+      from: { type: "string" },
       by: { type: "string" },
       all: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
@@ -179,6 +189,27 @@ async function main(argv: string[]): Promise<number> {
     if (args[0] !== "pre-tool-use") throw new UsageError("Usage: kw hook pre-tool-use");
     const result = await preToolUseHook(JSON.parse((await readStdin()) || "{}"));
     if (result) console.log(JSON.stringify(result));
+    return 0;
+  }
+
+  // install and demo run before a repository has an SDLC configuration (demo merge, in a demo)
+  if (command === "install") {
+    const { install, formatChecks } = await import("@kworum-sdlc/setup");
+    const checks = await install({ check: values.check, ...(values.from ? { source: values.from } : {}) });
+    out(formatChecks(checks), checks);
+    return checks.some((c) => c.status === "fail") ? 1 : 0;
+  }
+  if (command === "demo") {
+    const { createDemo, mergeDemoPullRequest } = await import("@kworum-sdlc/setup");
+    if (args[0] === "merge") {
+      need(2, "merge <pull request number>");
+      const r = await mergeDemoPullRequest(createRuntime(values.cwd ? { cwd: values.cwd } : {}), args[1]!);
+      const rows = r.results.map((x) => `  ${x.ref.display}: ${x.action}${x.transition ? ` ${x.transition}` : ""}${x.state ? ` → ${x.state}` : ""}${x.owner !== undefined ? `, owner ${x.owner ?? "unassigned"}` : ""}${x.reason ? `: ${x.reason}` : ""}`);
+      out([`${r.pullRequest} merged${r.branch ? ` (${r.branch} into the default branch)` : ""}.`, ...rows].join("\n"), r);
+      return 0;
+    }
+    const r = await createDemo({ dir: args[0] ?? "kworum-demo" });
+    out([r.guide, ...(r.git ? [] : ["", "git was not found, so the folder is not a git repository: install git to build items in it."])].join("\n"), r);
     return 0;
   }
 

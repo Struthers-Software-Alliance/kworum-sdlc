@@ -668,7 +668,7 @@ export class SdlcService {
 
     const recorded: TestRun = {
       by: actor.person?.login ?? null,
-      at: new Date().toISOString(),
+      at: new Date(this.now()).toISOString(),
       environment: run.environment.trim(),
       ...(run.version?.trim() ? { version: run.version.trim() } : {}),
       steps: run.steps.map((s) => ({ ...s, observed: s.observed.trim(), ...(s.evidence?.length ? { evidence: s.evidence } : {}) })),
