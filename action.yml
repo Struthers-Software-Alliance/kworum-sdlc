@@ -18,6 +18,9 @@ inputs:
   commands:
     description: On an issue comment that starts with "/kw", run the command as the person who wrote it, through the SDLC gates, and answer a refusal or "/kw help" on the issue (ADR-011).
     default: "true"
+  releases:
+    description: On a pushed tag, when the repository releases by tag (release.trigger in .kworum/config.yml), release the work items the tagged commit includes and write the release notes into the tag's GitHub release (ADR-012).
+    default: "true"
   triage:
     description: When an issue is opened outside the SDLC tools (the issue page or an intake form), record it in intake, turn its form answers into criteria, ask its author for what is missing, and name likely duplicates. On a schedule or a manual run, the issues of the last 7 days that were missed.
     default: "true"
@@ -101,6 +104,15 @@ runs:
         GITHUB_TOKEN: ${{ inputs.token }}
         ISSUE: ${{ github.event_name == 'issues' && github.event.issue.number || '' }}
       run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" gate-check ${ISSUE:+"$ISSUE"}
+
+    - name: Release by tag
+      if: ${{ !cancelled() && inputs.releases == 'true' && inputs.deployment-environment == '' && (github.event_name == 'push' || github.event_name == 'release') && startsWith(github.ref, 'refs/tags/') }}
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        TAG: ${{ github.ref_name }}
+        SHA: ${{ github.sha }}
+      run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" tagged --tag "$TAG" --sha "$SHA"
 
     - name: Triage incoming issues
       if: ${{ !cancelled() && inputs.triage == 'true' && inputs.deployment-environment == '' && ((github.event_name == 'issues' && github.event.action == 'opened') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}

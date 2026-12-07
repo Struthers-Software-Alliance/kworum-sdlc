@@ -46,6 +46,10 @@ environments:
   test: staging
   production: production
 
+release:
+  trigger: deployment
+  roles: [product-owner]
+
 stack:
   languages: [TypeScript]
   frameworks: [Next.js, React]
@@ -168,11 +172,36 @@ environment a deployment names).
 | Setting | |
 |---|---|
 | `test` | Where testers test merged work. A successful deployment here notes on each item it includes where to test it |
-| `production` | A successful deployment here releases the items it includes that passed UAT |
+| `production` | A successful deployment here releases the items it includes that passed UAT, when `release.trigger` is `deployment` (its default with a production environment) |
 
 Without them, deployments move nothing: testers test from the default branch, and work that
-passed UAT waits there. See
+passed UAT waits for a release (see `release`). See
 [ADR-009](decisions/ADR-009-deployments.md).
+
+### `release`
+
+What moves work that passed UAT to `released`, and records the version it went out in
+([ADR-012](decisions/ADR-012-releases.md)). One trigger per repository, so `released` means one
+thing.
+
+| Setting | Default | |
+|---|---|---|
+| `trigger` | `deployment` with `environments.production`, otherwise `manual` | `deployment`: a successful deployment to the production environment. `tag`: a pushed tag matching `tags` releases the items the tagged commit includes. `manual`: `kw release <version>` releases every item whose UAT passed |
+| `tags` | `v*` | With `trigger: tag`, which tags are releases. `*` matches anything |
+| `roles` | `[product-owner]` | With `trigger: manual`, who may run `kw release` |
+| `notes` | `true` | With `trigger: tag`, write the release notes into the tag's GitHub release (created if there is none). Text already in the release is kept |
+
+```yaml
+release:
+  trigger: tag
+  tags: "v*"
+```
+
+Release notes list a version's features, bug fixes and other changes (tasks), each linked to its
+item; defects are fixes to work in the same release, so they are left out. `kw release` prints
+them, and `kw release-notes <version>` gives them again later. A tag pushed with a workflow's
+own `GITHUB_TOKEN` (a release tool running in Actions, say) starts no other workflow: push it
+with a personal or app token, or run `kw tagged --tag <tag> --sha <commit>` from that workflow.
 
 ### `stack`
 

@@ -117,6 +117,8 @@ kw test-runs 42                        # the test runs recorded on an item, agai
 kw review                              # pull requests waiting for your review; kw review 12: one, with its checks
 kw bootstrap                           # (re)create the SDLC labels
 kw triage --all --dry-run              # issues filed outside the tools that triage would bring into intake
+kw release 1.4.0 --dry-run             # what releasing 1.4.0 by hand would release, and its notes
+kw release-notes v1.4.0                # the notes of a released version
 ```
 
 From the issue page, without Claude Code: a comment starting with `/kw` (`/kw help`,
@@ -129,7 +131,8 @@ In CI: `kw pr-validate` checks each pull request (accepted work, its validation 
 approval by someone other than its author: [ADR-008](docs/decisions/ADR-008-pr-validate.md)),
 `kw sync` moves items on when their pull requests merge, `kw deployed` notes where to test
 what a test deployment includes and releases what production includes
-([ADR-009](docs/decisions/ADR-009-deployments.md)), `kw gate-check` reports or
+([ADR-009](docs/decisions/ADR-009-deployments.md)), `kw tagged` releases what a release tag
+includes and writes its notes ([ADR-012](docs/decisions/ADR-012-releases.md)), `kw gate-check` reports or
 restores a state changed without the SDLC tools ([ADR-007](docs/decisions/ADR-007-gate-check.md)),
 `kw nudge` reminds people of items that waited too long, if `policy.nudges` is set
 ([ADR-010](docs/decisions/ADR-010-nudges.md)), and

@@ -22,4 +22,5 @@ export * from "./nudges.js";
 export * from "./attribution.js";
 export * from "./commands.js";
 export * from "./triage.js";
+export * from "./release.js";
 export * from "./version.js";

@@ -27,7 +27,7 @@ import type {
   WorkItemRef,
   WorkItemType,
 } from "@kworum-sdlc/core";
-import { sameLogin } from "@kworum-sdlc/core";
+import { sameLogin, withNotes } from "@kworum-sdlc/core";
 
 interface Comment {
   author: string;
@@ -58,6 +58,8 @@ interface Snapshot {
   branchFiles?: Record<string, Record<string, string>>;
   /** Pull request id -> the reviews left on it, oldest first. */
   reviews?: Record<string, MemoryReview[]>;
+  /** Tag -> the text of its hosted release. */
+  releases?: Record<string, string>;
 }
 
 export interface MemoryReview {
@@ -390,6 +392,21 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
   async deployments(q: { environment: string; limit?: number }): Promise<Deployment[]> {
     const list = this.s.deployments.filter((d) => d.environment === q.environment).reverse();
     return structuredClone(q.limit ? list.slice(0, q.limit) : list);
+  }
+
+  async publishReleaseNotes(tag: string, notes: string): Promise<string | null> {
+    (this.s.releases ??= {})[tag] = withNotes(this.s.releases[tag], notes);
+    this.save();
+    return `memory:releases/${tag}`;
+  }
+
+  /** A hosted release's text (for tests), or put one there as a team would. */
+  releaseText(tag: string, text?: string): string | undefined {
+    if (text !== undefined) {
+      (this.s.releases ??= {})[tag] = text;
+      this.save();
+    }
+    return this.s.releases?.[tag];
   }
 
   async mergeCommit(pr: PullRequestRef): Promise<string | null> {

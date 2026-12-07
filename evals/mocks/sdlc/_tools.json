@@ -655,6 +655,55 @@
       }
     },
     {
+      "name": "kw_release",
+      "title": "Release a version",
+      "description": "Release every work item whose UAT has passed, in a version (ADR-012), and return the release notes. Only where the repository releases by hand (release.trigger: manual), by a role in release.roles (the product owner by default); a repository that releases by deployment or tag refuses, saying so. Use dryRun first to show what would be released.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version, e.g. \"1.4.0\" or \"v1.4.0\"."
+          },
+          "dryRun": {
+            "description": "List what would be released, and the notes, changing nothing.",
+            "type": "boolean"
+          },
+          "comment": {
+            "description": "Added to each item's release comment.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "kw_release_notes",
+      "title": "Release notes",
+      "description": "The release notes of a released version (markdown): its features, bug fixes and other changes, each linked to its work item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "kw_assign",
       "title": "Reassign work item",
       "description": "Hand a work item to someone (login) or back to the queue (null). Recorded with an audit comment.",

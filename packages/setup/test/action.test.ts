@@ -14,7 +14,7 @@ describe("action.yml", () => {
     expect(action.runs.using).toBe("composite");
     const runs: string[] = action.runs.steps.flatMap((s: { run?: string }) => (s.run ? [s.run] : []));
     const files = runs.flatMap((r) => [...r.matchAll(/\$GITHUB_ACTION_PATH\/([\w./-]+)/g)].map((m) => m[1]!));
-    expect(files).toEqual([...Array(8).fill("bin/kw.mjs"), "scripts/roadmap-pr.sh"]);
+    expect(files).toEqual([...Array(9).fill("bin/kw.mjs"), "scripts/roadmap-pr.sh"]);
     for (const f of files) expect(existsSync(join(root, f)), f).toBe(true);
   });
 
@@ -22,8 +22,8 @@ describe("action.yml", () => {
     const cli = readFileSync(join(root, "packages/cli/src/main.ts"), "utf8");
     const script = readFileSync(join(root, "scripts/roadmap-pr.sh"), "utf8");
     expect(script).toContain("kw export roadmap --if-configured --json");
-    for (const command of ["command", "pr-validate", "sync", "deployed", "gate-check", "triage", "nudge"]) expect(cli).toContain(`case "${command}": {`);
-    for (const option of ["if-configured", "json", "pr", "environment", "sha", "url", "by", "all"]) expect(cli).toContain(`${option.includes("-") ? `"${option}"` : option}: { type:`);
+    for (const command of ["command", "pr-validate", "sync", "deployed", "gate-check", "triage", "tagged", "nudge"]) expect(cli).toContain(`case "${command}": {`);
+    for (const option of ["if-configured", "json", "pr", "environment", "sha", "url", "by", "all", "tag"]) expect(cli).toContain(`${option.includes("-") ? `"${option}"` : option}: { type:`);
   });
 
   it("runs a comment command as its author, with the comment kept out of the script", () => {
@@ -37,6 +37,14 @@ describe("action.yml", () => {
     for (const name of ["Sync merged pull requests", "Propose roadmap progress"]) {
       expect(action.runs.steps.find((s: { name?: string }) => s.name === name).if, name).toContain("github.event_name != 'issue_comment'");
     }
+  });
+
+  it("releases by a pushed tag, with the tag kept out of the script", () => {
+    const step = action.runs.steps.find((s: { name?: string }) => s.name === "Release by tag");
+    expect(step.if).toContain("(github.event_name == 'push' || github.event_name == 'release') && startsWith(github.ref, 'refs/tags/')");
+    expect(step.env).toMatchObject({ TAG: "${{ github.ref_name }}", SHA: "${{ github.sha }}" });
+    expect(step.run).toBe('node "$GITHUB_ACTION_PATH/bin/kw.mjs" tagged --tag "$TAG" --sha "$SHA"');
+    expect(action.inputs.releases.default).toBe("true");
   });
 
   it("triages an issue when it is opened, and sweeps for missed ones on a schedule", () => {

@@ -7,8 +7,9 @@ description: Product owner. User acceptance testing of work that passed testing 
 
 Testing proved the work does what its criteria say. UAT is the product owner's judgement that
 it does what people **need**: the right behaviour, wording and flow, in context. Passing UAT
-marks the item `uat-passed`; it is released when it reaches production (or counts as done
-now, if the team tracks no production deploys).
+marks the item `uat-passed`. It is released the way the repository releases (`release.trigger`
+in `.kworum/config.yml`): when a production deployment or a release tag includes it, or when the
+product owner releases a version with `kw_release`. Until then it counts as done.
 
 Use only the `kw_*` tools for work items. Obey the repository's `CLAUDE.md`.
 
@@ -70,3 +71,9 @@ asked and is harmless, and file a new feature for the change (`/create-work-item
 
 Offer the next item. At the end, summarise: items passed, defects filed (with owners), items
 still blocked.
+
+**Releasing by hand.** If the product owner wants to release what has passed, ask for the
+version, then `kw_release` with `dryRun: true` and show what it would release and the notes.
+After they confirm, `kw_release`, then show the notes for the changelog or the release page. A
+repository that releases by deployment or tag refuses, and the refusal says how it releases:
+relay it. `kw_release_notes` gives the notes of a version released earlier.

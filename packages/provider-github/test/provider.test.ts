@@ -339,3 +339,38 @@ describe("GitHubProvider: deployments", () => {
     await expect(gh.deployments({ environment: "staging" })).rejects.toThrow(/Cannot read o\/r's deployments.*`deployments: read` under `permissions:`.*kw adopt --force/);
   });
 });
+
+describe("GitHubProvider: release notes", () => {
+  const fake = (existing: { id: number; body: string | null } | null) => {
+    const calls: { kind: string; p: Record<string, unknown> }[] = [];
+    const octokit = {
+      repos: {
+        getReleaseByTag: async (p: { tag: string }) => {
+          calls.push({ kind: "get", p });
+          if (!existing) throw Object.assign(new Error("Not Found"), { status: 404 });
+          return { data: { ...existing, html_url: `https://github.com/o/r/releases/tag/${p.tag}` } };
+        },
+        updateRelease: async (p: Record<string, unknown>) => (calls.push({ kind: "update", p }), { data: {} }),
+        createRelease: async (p: Record<string, unknown>) => (calls.push({ kind: "create", p }), { data: { html_url: `https://github.com/o/r/releases/tag/${String(p.tag_name)}` } }),
+      },
+    };
+    return { calls, gh: new GitHubProvider({ owner: "o", repo: "r", octokit: octokit as unknown as Octokit }) };
+  };
+
+  it("creates the tag's release when there is none", async () => {
+    const { gh, calls } = fake(null);
+    expect(await gh.publishReleaseNotes("v1.0.0", "## v1.0.0")).toBe("https://github.com/o/r/releases/tag/v1.0.0");
+    expect(calls.at(-1)).toMatchObject({ kind: "create", p: { tag_name: "v1.0.0", name: "v1.0.0", body: expect.stringContaining("## v1.0.0") } });
+  });
+
+  it("adds the notes to an existing release, keeping its text, and leaves it alone when unchanged", async () => {
+    const { gh, calls } = fake({ id: 7, body: "Highlights." });
+    await gh.publishReleaseNotes("v1.0.0", "## v1.0.0");
+    const update = calls.find((c) => c.kind === "update")!;
+    expect(update.p).toMatchObject({ release_id: 7, body: expect.stringMatching(/^Highlights\.\n\n<!-- kworum:release-notes -->\n## v1\.0\.0/) });
+
+    const same = fake({ id: 7, body: update.p.body as string });
+    await same.gh.publishReleaseNotes("v1.0.0", "## v1.0.0");
+    expect(same.calls.map((c) => c.kind)).toEqual(["get"]);
+  });
+});

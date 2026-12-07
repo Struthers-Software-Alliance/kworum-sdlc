@@ -118,8 +118,11 @@ The workflow added in `.github/workflows/kworum.yml`:
 - moves an item to testing when its pull request merges, assigned to the tester (or, with
   several, waiting in the testers' queue);
 - checks every pull request (`pr-validate`);
-- notes where to test when the test environment is deployed, and releases what production
-  includes, if environments are configured;
+- notes where to test when the test environment is deployed, if environments are configured;
+- releases work that passed UAT the way the repository releases (`release.trigger`): when a
+  production deployment or a release tag includes it, writing the release notes into the tag's
+  GitHub release. A team that releases by hand runs `kw release 1.4.0` (or asks `/kw:uat`), which
+  prints the notes;
 - reports (or restores) a state changed outside the SDLC tools;
 - sweeps daily for anything it missed.
 

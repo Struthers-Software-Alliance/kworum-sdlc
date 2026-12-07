@@ -26,7 +26,7 @@ import type {
   WorkItemQuery,
   WorkItemRef,
 } from "@kworum-sdlc/core";
-import { parseBody, renderBody } from "@kworum-sdlc/core";
+import { parseBody, renderBody, withNotes } from "@kworum-sdlc/core";
 import {
   applyLabelChange,
   closingRefs,
@@ -505,6 +505,22 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
       if ((e as { status?: number }).status === 404) return false;
       throw e;
     }
+  }
+
+  async publishReleaseNotes(tag: string, notes: string): Promise<string | null> {
+    let existing: { id: number; body?: string | null; html_url: string } | null = null;
+    try {
+      ({ data: existing } = await this.gh.repos.getReleaseByTag({ ...this.base, tag }));
+    } catch (e) {
+      if ((e as { status?: number }).status !== 404) throw e;
+    }
+    if (existing) {
+      const body = withNotes(existing.body, notes);
+      if (body !== existing.body) await this.gh.repos.updateRelease({ ...this.base, release_id: existing.id, body });
+      return existing.html_url;
+    }
+    const { data } = await this.gh.repos.createRelease({ ...this.base, tag_name: tag, name: tag, body: withNotes(null, notes) });
+    return data.html_url;
   }
 
   // ------------------------------------------------------------ internals

@@ -34,6 +34,7 @@ import {
 } from "./integrity.js";
 import { attributeHistory } from "./attribution.js";
 import { TRIAGE_MARKER, renderTriage, similarItems, triageFields, triageProblems } from "./triage.js";
+import { checkVersion, releaseMarker, renderReleaseNotes, tagMatches, type ReleaseTrigger } from "./release.js";
 import { DATE_ARG, firstWord, parseCommand, renderHelp, renderRefusal, renderUnknown, type CommandResult } from "./commands.js";
 import { GateEngine, lastActorInto, type Actor, type Evaluation } from "./gates.js";
 import type { RepoProvider, TrackerProvider } from "./providers.js";
@@ -167,6 +168,36 @@ export interface DeploymentSync {
   kind: "test" | "production" | null;
   sha: string;
   results: DeploymentResult[];
+  /** Why a deployment to a known environment did nothing (another release trigger, say). */
+  note?: string;
+}
+
+/** What a release did to one work item (ADR-012). */
+export interface ReleasedItem {
+  ref: WorkItemRef;
+  /** The merged pull request the tagged commit includes (a tag release). */
+  pullRequest?: PullRequestRef;
+  /** released; would-release (a dry run); warned: tagged before it was done, or refused. */
+  action: "released" | "would-release" | "warned";
+  reason?: string;
+}
+
+/** A release by tag or by `kw release` (ADR-012). */
+export interface ReleaseRun {
+  version: string;
+  trigger: ReleaseTrigger;
+  /** Why nothing was done: the repository releases another way, or the tag is not a release. */
+  skipped?: string;
+  results: ReleasedItem[];
+  /** The version's release notes (markdown), empty when skipped. */
+  notes: string;
+  /** The hosted release the notes were written into. */
+  notesUrl?: string | null;
+}
+
+/** How a repository releases, in a sentence: "by deployment to production". */
+export function describeTrigger(trigger: ReleaseTrigger): string {
+  return trigger === "deployment" ? "by deployment to production" : trigger === "tag" ? "by pushing a release tag" : "with `kw release <version>`";
 }
 
 /** Marks the one note a deployment to an environment leaves on an item. */
@@ -701,8 +732,11 @@ export class SdlcService {
     const kind = d.environment === envs.production ? "production" : d.environment === envs.test ? "test" : null;
     const out: DeploymentSync = { environment: d.environment, kind, sha: d.sha, results: [] };
     if (!kind) return out;
+    if (kind === "production" && this.releaseTrigger() !== "deployment") {
+      return { ...out, note: `nothing to do: this repository releases ${describeTrigger(this.releaseTrigger())} (release.trigger in .kworum/config.yml)` };
+    }
     const marker = deployedMarker(d.environment);
-    const rules = this.deployRules();
+    const rules = this.releaseRules();
     const where = "`" + d.environment + "` at " + d.sha.slice(0, 7) + (d.url ? ` (${d.url})` : "");
     const states = [...new Set<State>(["testing", "uat", ...rules.flatMap((r) => r.from)])];
     for (const item of await this.tracker.query({ states })) {
@@ -719,18 +753,12 @@ export class SdlcService {
         continue;
       }
 
-      let reason = "It is in `" + item.state + "`, not ready for release.";
-      const rule = rules.find((r) => r.from.includes(item.state) && (!r.types || r.types.includes(item.type)));
-      if (rule) {
-        try {
-          const result = await this.transition(item.ref, rule.name, { system: true, comment: `Deployed to ${where}.` });
-          out.results.push({ ...base, action: "transitioned", transition: rule.name, state: result.item.state });
-          continue;
-        } catch (e) {
-          if (!(e instanceof SdlcError)) throw e;
-          reason = e.reasons.join(" ") || e.message;
-        }
+      const released = await this.releaseItem(item, `Deployed to ${where}.`, `${d.environment}@${d.sha.slice(0, 7)}`);
+      if (released.done) {
+        out.results.push({ ...base, action: "transitioned", transition: released.transition, state: released.state });
+        continue;
       }
+      const reason = released.reason;
       if (await noted()) continue;
       await this.tracker.comment(
         item.ref,
@@ -764,8 +792,121 @@ export class SdlcService {
     return last && commit && (await repo.includesCommit(commit, sha)) ? last : null;
   }
 
-  private deployRules(): TransitionRule[] {
-    return this.gates.config.transitions.filter((r) => r.system && r.trigger === "deployed-to-production");
+  private releaseRules(): TransitionRule[] {
+    return this.gates.config.transitions.filter((r) => r.system && r.trigger === "released");
+  }
+
+  /** What releases work here (ADR-012): the setting, or by default a production deployment if there is one. */
+  releaseTrigger(): ReleaseTrigger {
+    return this.repoConfig?.release.trigger ?? (this.repoConfig?.environments.production ? "deployment" : "manual");
+  }
+
+  /**
+   * Release one item by the `released` rules, recording the version; or say why not (it is not
+   * done, or no rule moves it from its state).
+   */
+  private async releaseItem(
+    item: WorkItem,
+    comment: string,
+    version: string,
+  ): Promise<{ done: true; transition: string; state: State } | { done: false; reason: string }> {
+    const rule = this.releaseRules().find((r) => r.from.includes(item.state) && (!r.types || r.types.includes(item.type)));
+    if (!rule) return { done: false, reason: "It is in `" + item.state + "`, not ready for release." };
+    try {
+      const result = await this.transition(item.ref, rule.name, { system: true, comment: `${comment}\n\n${releaseMarker(version)}` });
+      return { done: true, transition: rule.name, state: result.item.state };
+    } catch (e) {
+      if (!(e instanceof SdlcError)) throw e;
+      return { done: false, reason: e.reasons.join(" ") || e.message };
+    }
+  }
+
+  /**
+   * A pushed tag (ADR-012, `release.trigger: tag`): each item whose merged change the tagged
+   * commit includes is released in that version; one that is not done yet gets one warning, and
+   * a later tag releases it. The notes go into the tag's hosted release. Safe to repeat.
+   */
+  async releaseTag(t: { tag: string; sha: string }): Promise<ReleaseRun> {
+    const trigger = this.releaseTrigger();
+    const run: ReleaseRun = { version: t.tag, trigger, results: [], notes: "" };
+    if (trigger !== "tag") return { ...run, skipped: `This repository releases ${describeTrigger(trigger)}, not by tag (release.trigger in .kworum/config.yml).` };
+    const pattern = this.repoConfig?.release.tags ?? "v*";
+    if (!tagMatches(pattern, t.tag)) return { ...run, skipped: `${t.tag} is not a release tag (release.tags: "${pattern}").` };
+    const repo = this.requireRepo();
+    const at = `\`${t.tag}\` (${t.sha.slice(0, 7)})`;
+    const early = `<!-- kworum:tagged-early ${t.tag} -->`;
+    const states = [...new Set<State>(["testing", "uat", ...this.releaseRules().flatMap((r) => r.from)])];
+    for (const item of await this.tracker.query({ states })) {
+      const pr = await this.deployedChange(repo, item, t.sha);
+      if (!pr) continue;
+      const released = await this.releaseItem(item, `Released in ${at}.`, t.tag);
+      if (released.done) {
+        run.results.push({ ref: item.ref, pullRequest: pr.ref, action: "released" });
+        continue;
+      }
+      if ((await this.tracker.comments(item.ref)).some((c) => c.body.includes(early))) continue;
+      await this.tracker.comment(
+        item.ref,
+        `**SDLC** tagged before it was done: ${at} includes this item's change (${pr.ref.display}). ${released.reason} The next release tag that includes it releases it once it is ready.\n\n${early}`,
+      );
+      run.results.push({ ref: item.ref, pullRequest: pr.ref, action: "warned", reason: released.reason });
+    }
+    const notes = await this.releaseNotes(t.tag, { updatedSince: this.now() - 30 * 86_400_000 });
+    run.notes = notes.notes;
+    if (notes.items.length && this.repoConfig?.release.notes !== false && repo.publishReleaseNotes) {
+      run.notesUrl = await repo.publishReleaseNotes(t.tag, notes.notes);
+    }
+    return run;
+  }
+
+  /**
+   * `kw release <version>` (ADR-012, `release.trigger: manual`): release every item whose UAT has
+   * passed, in that version, by someone holding a role in `release.roles`.
+   */
+  async release(version: string, opts: { dryRun?: boolean; comment?: string } = {}): Promise<ReleaseRun> {
+    const v = version.trim();
+    const trigger = this.releaseTrigger();
+    const actor = await this.actor();
+    const may = this.repoConfig?.release.roles ?? ["product-owner"];
+    const reasons: string[] = [];
+    const bad = checkVersion(v);
+    if (bad) reasons.push(bad);
+    if (trigger !== "manual") {
+      reasons.push(
+        `This repository releases ${describeTrigger(trigger)} (release.trigger in .kworum/config.yml), so \`kw release\` would give \`released\` a second meaning. ${trigger === "tag" ? "Push the tag instead" : "Deploy to production instead"}, or set \`release.trigger: manual\`.`,
+      );
+    }
+    if (!actor.roles.some((r) => may.includes(r))) {
+      reasons.push(`Releasing needs role ${may.join(" or ")} (release.roles); ${actor.person?.login ?? "you"} ${actor.roles.length ? `has ${actor.roles.join(", ")}` : "has no SDLC role"}.`);
+    }
+    if (reasons.length) throw new SdlcError(`Nothing released`, reasons);
+
+    const rules = this.releaseRules();
+    const ready = (await this.tracker.query({ states: [...new Set(rules.flatMap((r) => r.from))] })).filter(
+      (i) => i.flags.includes("uat-passed") && rules.some((r) => r.from.includes(i.state) && (!r.types || r.types.includes(i.type))),
+    );
+    const run: ReleaseRun = { version: v, trigger, results: [], notes: "" };
+    if (opts.dryRun) {
+      return { ...run, results: ready.map((i) => ({ ref: i.ref, action: "would-release" })), notes: renderReleaseNotes(v, ready) };
+    }
+    const by = actor.person ? ` by @${actor.person.login}` : "";
+    for (const item of ready) {
+      const released = await this.releaseItem(item, `Released in \`${v}\`${by}.${opts.comment?.trim() ? `\n\n${opts.comment.trim()}` : ""}`, v);
+      run.results.push(released.done ? { ref: item.ref, action: "released" } : { ref: item.ref, action: "warned", reason: released.reason });
+    }
+    run.notes = (await this.releaseNotes(v)).notes;
+    return run;
+  }
+
+  /** The notes of a version: the released items whose release recorded it (ADR-012). */
+  async releaseNotes(version: string, opts: { updatedSince?: number } = {}): Promise<{ version: string; items: WorkItem[]; notes: string }> {
+    const marker = releaseMarker(version.trim());
+    const items: WorkItem[] = [];
+    for (const item of await this.tracker.query({ states: ["released"] })) {
+      if (opts.updatedSince && item.updatedAt && Date.parse(item.updatedAt) < opts.updatedSince) continue;
+      if ((await this.tracker.comments(item.ref)).some((c) => c.body.includes(marker))) items.push(item);
+    }
+    return { version: version.trim(), items, notes: renderReleaseNotes(version.trim(), items) };
   }
 
   /** Bring a roadmap file's progress up to date from the work items that reference it. */

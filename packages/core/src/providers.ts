@@ -119,4 +119,11 @@ export interface RepoProvider {
   readFile(path: string, branch?: string): Promise<string | null>;
   /** Leave a review on an open pull request as the current user. */
   submitReview(pr: PullRequestRef, review: { verdict: ReviewVerdict; body: string }): Promise<void>;
+  /**
+   * Put release notes into the hosted release of a tag, creating the release if there is none
+   * (ADR-012). The notes go between markers (`withNotes`), so other text in it is kept. Returns
+   * the release's URL. Optional: a backend without releases leaves it out, and the notes are
+   * only printed.
+   */
+  publishReleaseNotes?(tag: string, notes: string): Promise<string | null>;
 }

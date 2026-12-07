@@ -7,6 +7,19 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 
 ## Unreleased
 
+- **Releases without deployments** ([ADR-012](docs/decisions/ADR-012-releases.md)): the new
+  `release.trigger` setting says what releases work that passed UAT. `deployment` (the default
+  with a production environment, and the behaviour so far), `tag` (a pushed tag matching
+  `release.tags`, default `v*`, releases what the tagged commit includes), or `manual`
+  (`kw release <version>` by a role in `release.roles`, default the product owner; the default
+  without a production environment). Each release records its version on the item.
+- **Release notes**: a version's features, bug fixes and other changes, each linked to its item.
+  `kw release` prints them and `kw release-notes <version>` gives them again; with
+  `release.trigger: tag` they are written into the tag's GitHub release, keeping any text
+  already there. `kw_release` and `kw_release_notes` in Claude Code, and `/kw:uat` offers to
+  release by hand.
+- **To release by tag, run `kw adopt --force`**: it adds the tag `push` trigger to the workflow.
+  The `release` rule's trigger is now `released`; `deployed-to-production` is still read.
 - **Triage of incoming work**: an issue opened on the issue page, not with the SDLC tools, is
   recorded in `intake` for the product owner. The workflow thanks its author, asks for what is
   missing (acceptance criteria, or criteria that cannot be tested) and flags it
