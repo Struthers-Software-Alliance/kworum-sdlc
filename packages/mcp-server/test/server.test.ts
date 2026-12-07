@@ -63,6 +63,8 @@ describe("kw MCP server", () => {
       "kw_query_work_items",
       "kw_queue",
       "kw_record_test_run",
+      "kw_release",
+      "kw_release_notes",
       "kw_review_criteria",
       "kw_review_pull_request",
       "kw_review_queue",

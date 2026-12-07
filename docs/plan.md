@@ -319,10 +319,12 @@ friction re-ranks the list.
    - adopting a repository with open issues needs no setting: an issue without SDLC labels is not
      an SDLC item until it is triaged. The workflow triages issues as they are opened and sweeps
      the last 7 days daily; `kw triage --all` brings in the older ones, if the team wants them.
-3. **Release without deployments** (ADR-012). Release triggers beyond a production deployment: a
-   tag, a GitHub release, or `kw release <version>` by a release role, which releases every item
-   that passed UAT. **Release notes**: generated from the released items, grouped by type, for
-   the GitHub release or a changelog.
+3. **Release without deployments** (ADR-012, done). `release.trigger` picks one way to release:
+   a production deployment (as before), a pushed tag matching `release.tags`, or
+   `kw release <version>` by a role in `release.roles`, which releases every item that passed
+   UAT. Each release records its version. **Release notes** are generated from a version's
+   items, grouped by type: printed by `kw release` and `kw release-notes`, and written into the
+   GitHub release of a tag. A tag pushed, or a GitHub release published, both trigger it.
 4. **Lanes as settings** (ADR-013), not edits to `gates.yml`:
    - `policy.testing`: `manual` (today), or `automated` for chosen types (merged work with
      passing CI and a complete validation report goes straight to UAT);

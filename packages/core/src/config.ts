@@ -6,6 +6,7 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { GATE_CHECK_MODES } from "./integrity.js";
 import { NudgePolicySchema } from "./nudges.js";
+import { RELEASE_TRIGGERS } from "./release.js";
 import { FLAGS, ROLES, STATES, WORK_ITEM_TYPES } from "./types.js";
 
 /**
@@ -41,10 +42,14 @@ export const TransitionRuleSchema = z.object({
   roles: z.array(Role).default([]),
   system: z.boolean().default(false),
   /**
-   * The backend event that performs a system transition: a merged pull request (`kw sync`), or a
-   * successful deployment of the change to the production environment (`kw deployed`).
+   * The event that performs a system transition: a merged pull request (`kw sync`), or a release
+   * by the repository's `release.trigger` (ADR-012: a production deployment, a tag, or
+   * `kw release`). `deployed-to-production`, the earlier name, is read as `released`.
    */
-  trigger: z.enum(["pull-request-merged", "deployed-to-production"]).optional(),
+  trigger: z
+    .enum(["pull-request-merged", "released", "deployed-to-production"])
+    .optional()
+    .transform((t) => (t === "deployed-to-production" ? "released" : t)),
   types: z.array(WorkItemType).optional(),
   requires: z.array(z.string()).default([]),
   addFlags: z.array(Flag).default([]),
@@ -150,6 +155,19 @@ export const RepoConfigSchema = z.object({
   environments: z
     .object({ test: z.string().optional(), production: z.string().optional() })
     .default({}),
+  /**
+   * What releases work (ADR-012): a deployment to `environments.production` (the default when
+   * it is set), a pushed tag matching `tags`, or `kw release <version>` by `roles` (the default
+   * otherwise). `notes`: write release notes into the GitHub release of a tag.
+   */
+  release: z
+    .object({
+      trigger: z.enum(RELEASE_TRIGGERS).optional(),
+      tags: z.string().min(1).default("v*"),
+      roles: z.array(Role).min(1).default(["product-owner"]),
+      notes: z.boolean().default(true),
+    })
+    .default({ tags: "v*", roles: ["product-owner"], notes: true }),
   project: z.object({ name: z.string().min(1), description: z.string().optional() }).optional(),
   /** What the repository is built with; guides architecture and test skills. */
   stack: z

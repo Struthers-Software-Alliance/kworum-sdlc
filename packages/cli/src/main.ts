@@ -64,6 +64,13 @@ Automation (CI and hooks)
                                        to test on each item it includes; to production, release them
                                        (uat → released once UAT passed); without options, apply the
                                        latest successful deployment to each environment (a sweep)
+  release <version> [--dry-run] [--comment text]
+                                       release every item whose UAT passed, in that version, and print
+                                       the release notes (release.trigger: manual; release.roles)
+  release-notes <version>              the notes of a released version: its features, bug fixes and
+                                       other changes
+  tagged --tag <tag> --sha <commit>    a pushed tag (release.trigger: tag): release the items the
+                                       tagged commit includes, and write the notes into its release
   export roadmap [--check] [--if-configured]
                                        update the roadmap file (exports.roadmap in the config);
                                        --check: exit 1 if it is out of date, change nothing;
@@ -121,6 +128,7 @@ async function main(argv: string[]): Promise<number> {
       environment: { type: "string" },
       committed: { type: "string" },
       sha: { type: "string" },
+      tag: { type: "string" },
       url: { type: "string" },
       offline: { type: "boolean", default: false },
       by: { type: "string" },
@@ -309,9 +317,38 @@ async function main(argv: string[]): Promise<number> {
       const lines = syncs.flatMap((s) => {
         const head = `${s.environment} at ${s.sha.slice(0, 7)}: ${s.kind ? `the ${s.kind} environment` : "not the test or production environment in .kworum/config.yml; nothing to do"}`;
         const rows = s.results.map((r) => `  ${r.ref.display} (${r.pullRequest.display}): ${r.action}${r.transition ? ` ${r.transition}` : ""}${r.state ? ` → ${r.state}` : ""}${r.reason ? `: ${r.reason}` : ""}`);
+        if (s.note) return [`${head}; ${s.note}`];
         return [head, ...(rows.length || !s.kind ? rows : ["  no item waiting on this deployment"])];
       });
       out(lines.join("\n") || "No successful deployment to the test or production environment.", syncs);
+      return 0;
+    }
+    case "release":
+    case "tagged": {
+      let run;
+      if (command === "tagged") {
+        if (!values.tag || !values.sha) throw new UsageError("Usage: kw tagged --tag <tag> --sha <commit>");
+        run = await service.releaseTag({ tag: values.tag, sha: values.sha });
+      } else {
+        need(1, "<version>");
+        run = await service.release(args[0]!, { dryRun: values["dry-run"], comment: values.comment });
+      }
+      if (run.skipped) {
+        out(`${run.version}: nothing released. ${run.skipped}`, run);
+        return 0;
+      }
+      const rows = run.results.map(
+        (r) => `  ${r.ref.display}${r.pullRequest ? ` (${r.pullRequest.display})` : ""}: ${r.action}${r.reason ? `: ${r.reason}` : ""}`,
+      );
+      const head = rows.length ? `${run.version}:` : `${run.version}: no item ${values["dry-run"] ? "to release" : "released"}.`;
+      const published = run.notesUrl ? [`Release notes written to ${run.notesUrl}`] : [];
+      out([head, ...rows, ...(run.notes ? ["", run.notes] : []), ...published].join("\n"), run);
+      return 0;
+    }
+    case "release-notes": {
+      need(1, "<version>");
+      const r = await service.releaseNotes(args[0]!);
+      out(r.notes, r);
       return 0;
     }
     case "standards": {

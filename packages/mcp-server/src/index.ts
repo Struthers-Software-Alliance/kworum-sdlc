@@ -485,6 +485,31 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
   );
 
   server.registerTool(
+    "kw_release",
+    {
+      title: "Release a version",
+      description:
+        "Release every work item whose UAT has passed, in a version (ADR-012), and return the release notes. Only where the repository releases by hand (release.trigger: manual), by a role in release.roles (the product owner by default); a repository that releases by deployment or tag refuses, saying so. Use dryRun first to show what would be released.",
+      inputSchema: {
+        version: z.string().describe('The version, e.g. "1.4.0" or "v1.4.0".'),
+        dryRun: z.boolean().optional().describe("List what would be released, and the notes, changing nothing."),
+        comment: z.string().optional().describe("Added to each item's release comment."),
+      },
+    },
+    run(async (rt, a: { version: string; dryRun?: boolean; comment?: string }) => rt.service.release(a.version, { dryRun: a.dryRun, comment: a.comment })),
+  );
+
+  server.registerTool(
+    "kw_release_notes",
+    {
+      title: "Release notes",
+      description: "The release notes of a released version (markdown): its features, bug fixes and other changes, each linked to its work item.",
+      inputSchema: { version: z.string() },
+    },
+    run(async (rt, a: { version: string }) => rt.service.releaseNotes(a.version)),
+  );
+
+  server.registerTool(
     "kw_assign",
     {
       title: "Reassign work item",

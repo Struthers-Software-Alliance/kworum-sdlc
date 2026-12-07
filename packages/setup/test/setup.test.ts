@@ -209,6 +209,9 @@ describe("kw adopt", () => {
     const workflow = parseYaml(plan.files.find((f) => f.path === WORKFLOW_PATH)!.content);
     // an issue opened on the page is triaged
     expect(workflow.on.issues.types).toContain("opened");
+    // a pushed tag can release (ADR-012), and only a tag: a push to a branch starts nothing
+    expect(workflow.on.push).toEqual({ tags: ["**"] });
+    expect(workflow.on.release).toEqual({ types: ["published"] });
     expect(workflow.on.pull_request.types).toEqual(["opened", "synchronize", "reopened", "edited", "ready_for_review", "closed"]);
     expect(workflow.on.pull_request_review).toEqual({ types: ["submitted", "dismissed"] });
     // a successful deployment runs the main job; a pending or failed one does not

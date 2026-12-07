@@ -350,11 +350,11 @@ export function renderIssueForm(type: "feature" | "bug"): string {
 }
 
 export function renderWorkflow(): string {
-  return `# Kworum SDLC: moves work items on when their pull requests merge (review → testing) and when
+  return `# Kworum SDLC: moves work items on when their pull requests merge (review → testing), when
 # their changes are deployed (environments in .kworum/config.yml: the test environment says where
-# to test; production releases), checks that every state change went through the SDLC gates
-# (policy.gateCheck), and keeps the roadmap file's progress up to date (exports.roadmap), proposed
-# in a pull request. Nothing is pushed to the default branch. People can also move work on from
+# to test) and when they are released (release.trigger: a production deployment or a tag),
+# checks that every state change went through the SDLC gates (policy.gateCheck), and keeps the
+# roadmap file's progress up to date (exports.roadmap), proposed in a pull request. Nothing is pushed to the default branch. People can also move work on from
 # the issue page: a comment starting "/kw" ("/kw help" lists what they can do) runs as them. An
 # issue opened on the page (or with an intake form) is triaged: recorded in intake, its author
 # asked for what is missing.
@@ -373,6 +373,12 @@ on:
   # may start no workflow: report it from the deploy workflow too (input deployment-environment);
   # the daily sweep also picks up the latest successful deployment to each environment.
   deployment_status:
+  # A pushed tag releases what it includes when release.trigger is "tag" (ADR-012). A tag pushed
+  # with a workflow's own GITHUB_TOKEN starts no workflow: push it with a personal or app token.
+  push:
+    tags: ["**"]
+  release:
+    types: [published] # a release published on the page, with a new tag
   schedule:
     - cron: "23 5 * * *" # daily sweep for missed events
   workflow_dispatch:
