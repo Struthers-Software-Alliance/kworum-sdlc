@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { GATE_CHECK_MODES } from "./integrity.js";
+import { DigestPolicySchema } from "./digest.js";
 import { NudgePolicySchema } from "./nudges.js";
 import { RELEASE_TRIGGERS } from "./release.js";
 import { FLAGS, ROLES, STATES, WORK_ITEM_TYPES } from "./types.js";
@@ -158,6 +159,8 @@ export const RepoConfigSchema = z.object({
       prValidate: z.object({ exempt: z.array(z.string()).default([]) }).default({ exempt: [] }),
       /** Reminders on items that waited too long (ADR-010). Absent: none. `nudges: {}` uses the defaults. */
       nudges: NudgePolicySchema.optional(),
+      /** The daily digest to the team's chat (ADR-015). Absent: none. The webhook URL is a secret. */
+      digest: DigestPolicySchema.optional(),
       /** Lanes (ADR-013): types whose testing is the automated tests (merged → UAT). */
       testing: z.object({ automated: z.array(LaneType).default([]) }).default({ automated: [] }),
       /** Lanes (ADR-013): types with no UAT sign-off (tested → ready for release). */
@@ -200,6 +203,17 @@ export const RepoConfigSchema = z.object({
           path: z.string().min(1),
           /** When a work item counts as done: once released (default), or once its UAT has passed. */
           doneWhen: z.enum(["released", "uat-passed"]).default("released"),
+        })
+        .optional(),
+      /**
+       * The dashboard, kept as a markdown file on a branch of its own by the daily sweep
+       * (ADR-015), for a static site to serve. Nothing is pushed to the default branch.
+       */
+      dashboard: z
+        .object({
+          branch: z.string().min(1).default("kworum/dashboard"),
+          path: z.string().min(1).default("index.md"),
+          days: z.number().int().positive().default(30),
         })
         .optional(),
     })

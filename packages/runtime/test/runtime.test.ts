@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook } from "@kworum-sdlc/runtime";
+import { createBacklogFromFile, createRuntime, exportDashboard, exportRoadmapFile, preToolUseHook, runDigest } from "@kworum-sdlc/runtime";
 
 function repoWith(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "sdlc-rt-"));
@@ -194,5 +194,57 @@ describe("standards", () => {
     await expect(rt.standards("devops")).rejects.toThrow(
       "No devops standards at empty-standards: it has none of .claude/options.md, .claude/instructions.md, .claude/template.md. Check standards.devops in .kworum/config.yml, or remove it to use the Kworum defaults.",
     );
+  });
+});
+
+describe("the daily digest and the dashboard export", () => {
+  async function withReadyItem(extra: string) {
+    const rt = createRuntime({ cwd: repoWith({ ".kworum/config.yml": memoryConfig + extra }) });
+    const { ref } = await rt.service.create({
+      type: "feature",
+      title: "Reminders",
+      summary: "Reminders.",
+      acceptanceCriteria: [{ id: "AC-1", text: "Given a form, when it closes, then its owner is told." }],
+    });
+    await rt.service.transition(ref, "mark-ready");
+    return rt;
+  }
+  const digestPolicy = "policy:\n  digest: { chat: slack }\n";
+
+  it("posts to the webhook as JSON, and does not post without one or on a dry run", async () => {
+    const rt = await withReadyItem(digestPolicy);
+    const sent: { url: string; body: unknown }[] = [];
+    const fetch = (async (url: string, init: RequestInit) => {
+      sent.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response("ok");
+    }) as typeof globalThis.fetch;
+
+    expect((await runDigest(rt, { dryRun: true, webhook: "https://hooks.example/x", fetch })).status).toBe("dry-run");
+    expect((await runDigest(rt, { webhook: "", fetch })).status).toBe("no-webhook");
+    expect(sent).toEqual([]);
+
+    const r = await runDigest(rt, { webhook: "https://hooks.example/x", fetch });
+    expect(r).toMatchObject({ enabled: true, status: "posted", people: ["local-user"] });
+    expect(r.markdown).toContain("Ready to accept: 1 item");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("https://hooks.example/x");
+    expect((sent[0]!.body as { text: string }).text).toContain("*local-user* (product-owner, engineer)");
+  });
+
+  it("says what to check when the webhook refuses it, and is off without policy.digest", async () => {
+    const rt = await withReadyItem(digestPolicy);
+    const fetch = (async () => new Response("invalid_token", { status: 403 })) as unknown as typeof globalThis.fetch;
+    await expect(runDigest(rt, { webhook: "https://hooks.example/x", fetch })).rejects.toThrow(
+      "The slack webhook refused the digest (HTTP 403: invalid_token). Check that KWORUM_DIGEST_WEBHOOK holds a current incoming-webhook URL for slack, and that policy.digest.chat names the chat it belongs to.",
+    );
+    expect((await runDigest(await withReadyItem(""))).status).toBe("off");
+  });
+
+  it("gives the dashboard with where exports.dashboard keeps it, and explains a missing export", async () => {
+    const rt = await withReadyItem("exports:\n  dashboard: { days: 14 }\n");
+    const d = await exportDashboard(rt);
+    expect(d).toMatchObject({ branch: "kworum/dashboard", path: "index.md", days: 14 });
+    expect(d.markdown).toMatch(/^## SDLC dashboard: the last 14 days/);
+    await expect(exportDashboard(await withReadyItem(""))).rejects.toThrow(/exports\.dashboard/);
   });
 });

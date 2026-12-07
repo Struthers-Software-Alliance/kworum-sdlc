@@ -29,6 +29,9 @@ import {
   type StandardsFile,
   type RepoProvider,
   type TrackerProvider,
+  digestPayload,
+  renderDashboard,
+  renderDigest,
 } from "@kworum-sdlc/core";
 import { GitHubHosting, GitHubProvider, createOctokit } from "@kworum-sdlc/provider-github";
 import { MemoryProvider } from "@kworum-sdlc/provider-memory";
@@ -229,6 +232,58 @@ export async function exportRoadmapFile(
   });
   if (result.changed && !opts.check) writeFileSync(file, result.text);
   return { ...result, path: cfg.path };
+}
+
+/** The environment variable that holds the digest's incoming-webhook URL: a secret, never in the config. */
+export const DIGEST_WEBHOOK_ENV = "KWORUM_DIGEST_WEBHOOK";
+
+export interface DigestRun {
+  enabled: boolean;
+  /** The digest as markdown (the run summary); empty when the digest is off. */
+  markdown: string;
+  /** Who it lists. */
+  people: string[];
+  /** posted: sent to the webhook; dry-run: not sent; no-webhook: no URL set; nothing: nobody had anything waiting. */
+  status: "posted" | "dry-run" | "no-webhook" | "nothing" | "off";
+}
+
+/**
+ * The daily digest (`kw digest`, ADR-015): gather it, and post it to the chat's incoming webhook
+ * (`KWORUM_DIGEST_WEBHOOK`). A digest with nobody in it is not posted. A webhook that refuses it
+ * is an error saying what to check.
+ */
+export async function runDigest(
+  rt: Runtime,
+  opts: { dryRun?: boolean; webhook?: string; fetch?: typeof fetch } = {},
+): Promise<DigestRun> {
+  const r = await rt.service.digest();
+  if (!r.enabled) return { enabled: false, markdown: "", people: [], status: "off" };
+  const markdown = renderDigest(r.digest, r.policy);
+  const base = { enabled: true, markdown, people: r.digest.people.map((p) => p.login) };
+  if (!r.digest.people.length) return { ...base, status: "nothing" };
+  if (opts.dryRun) return { ...base, status: "dry-run" };
+  const url = opts.webhook ?? process.env[DIGEST_WEBHOOK_ENV];
+  if (!url) return { ...base, status: "no-webhook" };
+  const res = await (opts.fetch ?? fetch)(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(digestPayload(r.digest, r.policy)),
+  });
+  if (!res.ok) {
+    const text = (await res.text().catch(() => "")).slice(0, 200);
+    throw new Error(
+      `The ${r.policy.chat} webhook refused the digest (HTTP ${res.status}${text ? `: ${text}` : ""}). Check that ${DIGEST_WEBHOOK_ENV} holds a current incoming-webhook URL for ${r.policy.chat}, and that policy.digest.chat names the chat it belongs to.`,
+    );
+  }
+  return { ...base, status: "posted" };
+}
+
+/** The dashboard export (`kw export dashboard`): where the daily sweep keeps it, and its markdown. */
+export async function exportDashboard(rt: Runtime): Promise<{ branch: string; path: string; days: number; markdown: string }> {
+  const cfg = rt.config.exports?.dashboard;
+  if (!cfg) throw new Error("No dashboard export is configured: add exports.dashboard to .kworum/config.yml (exports.dashboard: {} uses the defaults).");
+  const db = await rt.service.dashboard({ days: cfg.days });
+  return { ...cfg, markdown: `${renderDashboard(db)}\n` };
 }
 
 /** Claude Code's shell tools: Bash, and PowerShell on Windows. hooks/hooks.json matches the same. */

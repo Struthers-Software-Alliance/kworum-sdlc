@@ -19,7 +19,8 @@ import {
   type PullRequestValidation,
 } from "./pullrequests.js";
 import { computeDashboard, type Dashboard, type DashboardInput } from "./metrics.js";
-import { findNudges, flagsAllow, renderNudge, type NudgeInput, type NudgeReason } from "./nudges.js";
+import { NudgePolicySchema, findNudges, flagsAllow, renderNudge, type NudgeInput, type NudgeReason } from "./nudges.js";
+import type { Digest, DigestItem, DigestPolicy, PersonDigest } from "./digest.js";
 import {
   GATE_CHECK,
   expectedFlags,
@@ -43,7 +44,7 @@ import { exportRoadmap, type RoadmapOptions, type RoadmapResult } from "./roadma
 import { RoleDirectory, sameLogin } from "./roles.js";
 import { documentPath } from "./documents.js";
 import { manualTestSteps, parseTestRuns, renderTestRun, runShortfalls, validateTestRun, type TestRun, type TestStepResult } from "./testing.js";
-import { PRIORITIES, REVIEW_VERDICTS, SEVERITIES, SEVERITY_TYPES, STATES } from "./types.js";
+import { PRIORITIES, REVIEW_VERDICTS, ROLES, SEVERITIES, SEVERITY_TYPES, STATES } from "./types.js";
 import type {
   Flag,
   LinkKind,
@@ -94,6 +95,9 @@ export interface NudgeResults {
   enabled: boolean;
   results: NudgeResult[];
 }
+
+/** The daily digest (ADR-015). Off (null) when `policy.digest` is not set. */
+export type DigestResult = { enabled: false; digest: null } | { enabled: true; policy: DigestPolicy; digest: Digest };
 
 export class SdlcError extends Error {
   constructor(
@@ -1309,6 +1313,65 @@ export class SdlcService {
       results.push({ ...base, status: opts.dryRun ? "would-nudge" : "nudged" });
     }
     return { enabled: true, results };
+  }
+
+  // ------------------------------------------------------------------ digest
+
+  /**
+   * The daily digest (ADR-015), as `policy.digest` says: for each person in an SDLC role, the
+   * items waiting in the queues their roles work (nobody's, or theirs), and the open items they
+   * own that passed a nudge limit (`policy.nudges`, or its defaults when reminders are off).
+   * People with nothing waiting or stale are left out. Writes nothing: the caller posts it.
+   */
+  async digest(opts: { now?: () => number } = {}): Promise<DigestResult> {
+    const policy = this.repoConfig?.policy.digest;
+    if (!policy) return { enabled: false, digest: null };
+    const now = (opts.now ?? this.now)();
+    const open = (await this.tracker.query({ states: [...STATES] })).filter((i) => !this.gates.isTerminal(i.state)).sort(byUrgency);
+    const item = (i: WorkItem): DigestItem => ({ ref: i.ref.display, title: i.title, state: i.state, ...(i.url ? { url: i.url } : {}) });
+
+    // Each queue's items, as `queue` finds them: those that still have its step to take.
+    const queues = this.gates.config.transitions
+      .filter((r) => r.queue && !r.system)
+      .map((rule) => {
+        const done = (i: WorkItem) => rule.to === i.state && rule.addFlags.length > 0 && rule.addFlags.every((f) => i.flags.includes(f));
+        const items = open.filter((i) => rule.from.includes(i.state) && (!rule.types || rule.types.includes(i.type)) && !done(i));
+        return { rule, items };
+      });
+
+    // Stale work: the nudge reasons of each owned item (initiatives are never stale).
+    const owned = open.filter((i) => i.owner && i.type !== "initiative");
+    const entries: NudgeInput[] = [];
+    for (const i of owned) {
+      const [history, comments] = await Promise.all([this.tracker.history(i.ref), this.tracker.comments(i.ref)]);
+      entries.push({ item: i, history, comments, commitments: parseCommitments(comments) });
+    }
+    const nudgePolicy = this.repoConfig?.policy.nudges ?? NudgePolicySchema.parse({});
+    const stale = findNudges(entries, nudgePolicy, { now, terminal: (s) => this.gates.isTerminal(s) });
+
+    // Everyone in a role, in the order of the roles.
+    const people = new Map<string, { login: string; roles: Role[] }>();
+    for (const role of ROLES) {
+      for (const p of await this.roles.membersOf(role)) {
+        const key = p.login.toLowerCase();
+        const entry = people.get(key) ?? { login: p.login, roles: [] };
+        entry.roles.push(role);
+        people.set(key, entry);
+      }
+    }
+
+    const out: PersonDigest[] = [];
+    for (const p of people.values()) {
+      const mine = (i: WorkItem) => !!i.owner && sameLogin(i.owner.login, p.login);
+      const theirQueues = queues
+        .filter((q) => q.rule.roles.some((r) => p.roles.includes(r)))
+        .map((q) => ({ transition: q.rule.name, label: q.rule.queue!, items: q.items.filter((i) => !i.owner || mine(i)).map(item) }))
+        .filter((q) => q.items.length);
+      const theirStale = stale.filter((n) => mine(n.item)).map((n) => ({ ...item(n.item), reasons: n.reasons }));
+      if (!theirQueues.length && !theirStale.length) continue;
+      out.push({ login: p.login, roles: p.roles, queues: theirQueues, stale: theirStale, owned: open.filter(mine).length });
+    }
+    return { enabled: true, policy, digest: { date: new Date(now).toISOString().slice(0, 10), people: out } };
   }
 
   /** The open items holding a flag on this one (`blocksParent`: its defects, by default). */
