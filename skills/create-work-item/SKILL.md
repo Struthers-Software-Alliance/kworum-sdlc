@@ -40,8 +40,18 @@ it, use `kw_update_work_item` or `kw_comment`.
 - **Parent:** for a feature, offer the initiatives in progress (`kw_query_work_items` with
   `types: ["initiative"]`). A defect's parent is the item it was found in, and is required.
 - **References:** requirement ids and document paths the user mentions.
+- **Severity** (bug, defect): `critical` (data loss, security, or nobody can work), `major` (a
+  main flow is broken, with a workaround or not), `minor` (cosmetic, or an edge case). Ask if it
+  is not clear. Priority is how soon; severity is how bad.
 
 Show the draft to the user.
+
+**A production problem that cannot wait.** If a bug is hurting people in production now, ask
+whether to **expedite** it. Only an engineer or the product owner can, and they must give a
+reason. An expedited bug skips intake, testing and UAT: it goes straight to development, owned
+by its creator, and once merged it waits only for the release. It stays flagged `expedited`,
+and the dashboard lists it so the team can review it afterwards. Say this before they choose.
+Do not suggest expediting for anything that can wait a day.
 
 ## 4. Check the criteria
 
@@ -52,9 +62,10 @@ Show the draft to the user.
 
 ## 5. Create
 
-`kw_create_work_item` with the agreed fields. Report its reference, state and owner, which
-come from the gate rules: features start in `intake`; defects start in `development` with the
-parent's engineer.
+`kw_create_work_item` with the agreed fields (to expedite: `expedite: true` and the reason as
+`comment`). Report its reference, state and owner, which come from the gate rules: features
+start in `intake`; defects start in `development` with the parent's engineer; an expedited bug
+starts in `development` with its creator, who can start on it now with `/kw:dev-work`.
 
 A defect also flags its parent `blocked` until the fix reaches testing (the result's
 `flaggedParent` says so). Tell the user: the parent cannot pass testing or UAT until then, and

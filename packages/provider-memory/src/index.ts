@@ -256,6 +256,7 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
       flags: [],
       owner: init.owner,
       priority: draft.priority ?? "normal",
+      ...(draft.severity ? { severity: draft.severity } : {}),
       links: [],
       references: draft.references ?? [],
       notes: draft.notes ?? "",
@@ -273,8 +274,10 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
 
   async update(ref: WorkItemRef, patch: WorkItemPatch): Promise<void> {
     const item = this.find(ref);
-    const { links, ...fields } = patch;
+    const { links, severity, ...fields } = patch;
     Object.assign(item, Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)));
+    if (severity === null) delete item.severity;
+    else if (severity) item.severity = severity;
     if (links) {
       item.links = [];
       for (const l of links) this.addLink(ref, l.kind, l.ref);

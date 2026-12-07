@@ -42,7 +42,7 @@ import { exportRoadmap, type RoadmapOptions, type RoadmapResult } from "./roadma
 import { RoleDirectory, sameLogin } from "./roles.js";
 import { documentPath } from "./documents.js";
 import { manualTestSteps, parseTestRuns, renderTestRun, runShortfalls, validateTestRun, type TestRun, type TestStepResult } from "./testing.js";
-import { PRIORITIES, REVIEW_VERDICTS, STATES } from "./types.js";
+import { PRIORITIES, REVIEW_VERDICTS, SEVERITIES, SEVERITY_TYPES, STATES } from "./types.js";
 import type {
   Flag,
   LinkKind,
@@ -205,11 +205,13 @@ export const deployedMarker = (environment: string) => `<!-- kworum:deployed ${e
 
 const TYPE_URGENCY = ["defect", "bug", "feature", "task", "initiative"];
 
-/** Most urgent first: priority, then defects, bugs, features, tasks, then oldest. */
+/** Most urgent first: priority, then severity, then defects, bugs, features, tasks, then oldest. */
 export function byUrgency(a: WorkItem, b: WorkItem): number {
   const order: readonly string[] = PRIORITIES;
+  const severity = (i: WorkItem) => (i.severity ? SEVERITIES.indexOf(i.severity) : SEVERITIES.length);
   return (
     order.indexOf(a.priority) - order.indexOf(b.priority) ||
+    severity(a) - severity(b) ||
     TYPE_URGENCY.indexOf(a.type) - TYPE_URGENCY.indexOf(b.type) ||
     (a.createdAt ?? "").localeCompare(b.createdAt ?? "") ||
     Number(a.ref.id) - Number(b.ref.id)
@@ -255,6 +257,8 @@ export interface CreateResult {
   warnings: string[];
   /** The parent this item flagged (e.g. a defect blocks the feature it was found in). */
   flaggedParent?: { ref: string; flag: Flag };
+  /** Created and expedited to development (ADR-013). */
+  expedited?: boolean;
 }
 
 export interface TestRunInput {
@@ -430,15 +434,31 @@ export class SdlcService {
 
   // ------------------------------------------------------------------ creation
 
-  async create(draft: WorkItemDraft, opts: ActOptions = {}): Promise<CreateResult> {
+  /**
+   * Create a work item in its type's initial state. With `expedite` (a bug for a production
+   * problem, ADR-013), it then takes the `expedite` transition straight to development, with
+   * `comment` as the reason.
+   */
+  async create(draft: WorkItemDraft, opts: ActOptions & { expedite?: boolean } = {}): Promise<CreateResult> {
     const rule = this.gates.creationRule(draft.type);
     const actor = await this.actor(opts);
     const reasons: string[] = [];
-
     if (!actor.system && !rule.roles.some((r) => actor.roles.includes(r))) {
       reasons.push(
         `Creating a ${draft.type} needs role ${rule.roles.join(" or ")}; ${actor.person?.login ?? "you"} has ${actor.roles.join(", ") || "no SDLC roles"}.`,
       );
+    }
+    if (draft.severity && !SEVERITY_TYPES.includes(draft.type)) {
+      reasons.push(`Severity is for bugs and defects; a ${draft.type} has a priority only.`);
+    }
+    if (opts.expedite) {
+      const ex = this.gates.config.transitions.find((t) => t.name === "expedite");
+      if (!ex || (ex.types && !ex.types.includes(draft.type))) {
+        reasons.push(`Only ${ex?.types?.join(" or ") ?? "nothing"} can be expedited; a ${draft.type} goes through the usual steps.`);
+      } else if (!actor.system && !ex.roles.some((r) => actor.roles.includes(r))) {
+        reasons.push(`Expediting needs role ${ex.roles.join(" or ")}; ${actor.person?.login ?? "you"} has ${actor.roles.join(", ") || "no SDLC roles"}. Create it without expediting, and ask one of them.`);
+      }
+      if (!opts.comment?.trim()) reasons.push("Say why it cannot wait (the comment): it is recorded as the reason for the shortcut.");
     }
     const like: DraftLike = {
       type: draft.type,
@@ -456,6 +476,10 @@ export class SdlcService {
     const owner = await this.resolveOwner(rule.owner, { actor, history: [], parentOf: draft.links ?? [] });
     const ref = await this.tracker.create(draft, { state: rule.initial, owner: owner === "keep" ? null : owner });
     const flaggedParent = await this.flagParent(draft, ref);
+    if (opts.expedite) {
+      const t = await this.transition(ref, "expedite", { comment: opts.comment });
+      return { ref, warnings: t.evaluation.warnings, expedited: true, ...(flaggedParent ? { flaggedParent } : {}) };
+    }
     return { ref, warnings: [], ...(flaggedParent ? { flaggedParent } : {}) };
   }
 
@@ -502,7 +526,12 @@ export class SdlcService {
   /** Change an item's fields. Its type changes only through retype, which checks who may. */
   async update(input: string | WorkItemRef, patch: Omit<WorkItemPatch, "type">): Promise<void> {
     const { type: _type, ...rest } = patch as WorkItemPatch;
-    await this.tracker.update(this.ref(input), rest);
+    const ref = this.ref(input);
+    if (rest.severity) {
+      const item = await this.tracker.get(ref);
+      if (!SEVERITY_TYPES.includes(item.type)) throw new SdlcError(`${ref.display} not changed`, [`Severity is for bugs and defects; ${ref.display} is a ${item.type}, which has a priority only.`]);
+    }
+    await this.tracker.update(ref, rest);
   }
 
   // ------------------------------------------------------------------ transitions
@@ -993,10 +1022,23 @@ export class SdlcService {
   private async applyMerge(ref: WorkItemRef, pr: PullRequestInfo): Promise<SyncResult> {
     const item = await this.tracker.get(ref);
     const base = { ref, pullRequest: pr.ref };
-    const rule = this.mergeRules().find((r) => r.from.includes(item.state) && (!r.types || r.types.includes(item.type)));
-    if (!rule) {
+    const rules = this.mergeRules().filter((r) => r.from.includes(item.state) && (!r.types || r.types.includes(item.type)));
+    if (!rules.length) {
       const from = [...new Set(this.mergeRules().flatMap((r) => r.from))].join(", ");
       return { ...base, action: "skipped", reason: `${ref.display} is in ${item.state}; a merge moves items on from ${from} only.` };
+    }
+    // Several can apply (merge-expedited, then merge): the first whose requirements pass, or the
+    // last, the general one, to report why not.
+    let rule = rules.at(-1)!;
+    if (rules.length > 1) {
+      const actor = await this.actor({ system: true });
+      const ctx = await this.evalContext(item);
+      for (const r of rules) {
+        if ((await this.gates.evaluate(item, r, actor, ctx)).allowed) {
+          rule = r;
+          break;
+        }
+      }
     }
     try {
       const result = await this.transition(ref, rule.name, { system: true, comment: `Merged in ${pr.ref.url ?? pr.ref.display}.` });

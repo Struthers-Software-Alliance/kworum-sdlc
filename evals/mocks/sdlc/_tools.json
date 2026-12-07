@@ -92,7 +92,8 @@
               "enum": [
                 "needs-clarification",
                 "blocked",
-                "uat-passed"
+                "uat-passed",
+                "expedited"
               ]
             }
           },
@@ -328,7 +329,7 @@
     {
       "name": "kw_create_work_item",
       "title": "Create work item",
-      "description": "Create a work item. Its starting state and allowed creators come from the gate rules (e.g. features start in intake; tasks start in development and need a Definition of Done; defects need a parent).",
+      "description": "Create a work item. Its starting state and allowed creators come from the gate rules (e.g. features start in intake; tasks start in development and need a Definition of Done; defects need a parent). A bug for a production problem that cannot wait can be expedited (an engineer or the product owner, with the reason as comment): it goes straight to development, owned by its creator, and on merge skips testing and UAT; the dashboard lists it for review afterwards.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -415,6 +416,23 @@
               "normal",
               "low"
             ]
+          },
+          "severity": {
+            "description": "Bugs and defects only: how bad it is (critical, major, minor), beside priority (how soon).",
+            "type": "string",
+            "enum": [
+              "critical",
+              "major",
+              "minor"
+            ]
+          },
+          "expedite": {
+            "description": "Bugs only: a production problem that cannot wait. Needs comment.",
+            "type": "boolean"
+          },
+          "comment": {
+            "description": "With expedite: why it cannot wait.",
+            "type": "string"
           },
           "references": {
             "description": "Requirement ids, decision ids, document paths.",
@@ -534,6 +552,22 @@
               "high",
               "normal",
               "low"
+            ]
+          },
+          "severity": {
+            "description": "Bugs and defects only; null clears it.",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "critical",
+                  "major",
+                  "minor"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "references": {

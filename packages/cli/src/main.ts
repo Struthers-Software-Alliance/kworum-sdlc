@@ -569,7 +569,7 @@ async function readStdin(): Promise<string> {
 function formatItem(i: WorkItem, gate: string): string {
   const lines = [
     `${i.ref.display} [${i.type}] ${i.title}`,
-    `  state: ${i.state} (gate ${gate})  owner: ${i.owner?.login ?? "unassigned"}  priority: ${i.priority}${i.flags.length ? `  flags: ${i.flags.join(", ")}` : ""}`,
+    `  state: ${i.state} (gate ${gate})  owner: ${i.owner?.login ?? "unassigned"}  priority: ${i.priority}${i.severity ? `  severity: ${i.severity}` : ""}${i.flags.length ? `  flags: ${i.flags.join(", ")}` : ""}`,
   ];
   if (i.summary) lines.push("", `  ${i.summary.replace(/\n/g, "\n  ")}`);
   if (i.acceptanceCriteria.length) {

@@ -61,6 +61,8 @@ export interface Dashboard {
   problems: { inTesting: number; inUat: number; elsewhere: number; bugs: number; escapeRate: number | null };
   /** Items done in the period: with a committed date, done by it, whose date was moved, and without one. */
   commitments: { committed: number; onTime: number; moved: number; uncommitted: number; reliability: number | null };
+  /** Expedited items (ADR-013) open now or done in the period: they skipped testing and UAT, so the team reviews them. */
+  expedited: { ref: string; title: string; state: State }[];
 }
 
 const at = (iso: string) => Date.parse(iso);
@@ -215,6 +217,9 @@ export function computeDashboard(entries: readonly DashboardInput[], opts: { now
     testing,
     problems,
     commitments,
+    expedited: entries
+      .filter((e) => e.item.flags.includes("expedited") && (!opts.terminal(e.item.state) || inPeriod(doneAt(e.history) ?? at(e.item.updatedAt ?? "0"))))
+      .map((e) => ({ ref: ref(e), title: e.item.title, state: e.item.state })),
   };
 }
 
@@ -285,6 +290,11 @@ export function renderDashboard(db: Dashboard): string {
     `- Problems found: ${p.inTesting} in testing, ${p.inUat} in UAT, ${p.bugs} after release (bugs)${p.elsewhere ? `, ${p.elsewhere} other defect(s)` : ""}. Escape rate: ${pct(p.escapeRate)}.`,
     commitmentLine(db.commitments),
   );
+  if (db.expedited.length) {
+    out.push(
+      `- Expedited, past testing and UAT: ${db.expedited.map((x) => `${x.ref} (${x.state})`).join(", ")}. Review them: test them where they run, and file defects or follow-up work.`,
+    );
+  }
   return out.join("\n");
 }
 
