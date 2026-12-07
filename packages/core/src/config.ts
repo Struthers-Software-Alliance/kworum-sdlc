@@ -35,6 +35,10 @@ const OwnerRule = z
 
 const SelfApprovalPolicy = z.enum(["block", "warn", "off"]);
 
+/** The types a lane setting can name: those tested by hand and signed off in UAT. */
+export const LANE_TYPES = ["feature", "bug", "defect"] as const;
+const LaneType = z.enum(LANE_TYPES);
+
 export const TransitionRuleSchema = z.object({
   name: z.string().regex(/^[a-z][a-z-]*$/),
   from: z.array(State).min(1),
@@ -45,11 +49,15 @@ export const TransitionRuleSchema = z.object({
    * The event that performs a system transition: a merged pull request (`kw sync`), or a release
    * by the repository's `release.trigger` (ADR-012: a production deployment, a tag, or
    * `kw release`). `deployed-to-production`, the earlier name, is read as `released`.
+   * `entered`: applied as soon as an item enters one of the rule's from-states (a lane,
+   * ADR-013).
    */
   trigger: z
-    .enum(["pull-request-merged", "released", "deployed-to-production"])
+    .enum(["pull-request-merged", "released", "entered", "deployed-to-production"])
     .optional()
     .transform((t) => (t === "deployed-to-production" ? "released" : t)),
+  /** For a rule applied on its own (`entered`): what its audit comment says, e.g. the setting behind it. */
+  note: z.string().optional(),
   types: z.array(WorkItemType).optional(),
   requires: z.array(z.string()).default([]),
   addFlags: z.array(Flag).default([]),
@@ -150,8 +158,12 @@ export const RepoConfigSchema = z.object({
       prValidate: z.object({ exempt: z.array(z.string()).default([]) }).default({ exempt: [] }),
       /** Reminders on items that waited too long (ADR-010). Absent: none. `nudges: {}` uses the defaults. */
       nudges: NudgePolicySchema.optional(),
+      /** Lanes (ADR-013): types whose testing is the automated tests (merged → UAT). */
+      testing: z.object({ automated: z.array(LaneType).default([]) }).default({ automated: [] }),
+      /** Lanes (ADR-013): types with no UAT sign-off (tested → ready for release). */
+      uat: z.object({ skip: z.array(LaneType).default([]) }).default({ skip: [] }),
     })
-    .default({ selfApproval: {}, gateCheck: "report", prValidate: { exempt: [] } }),
+    .default({ selfApproval: {}, gateCheck: "report", prValidate: { exempt: [] }, testing: { automated: [] }, uat: { skip: [] } }),
   environments: z
     .object({ test: z.string().optional(), production: z.string().optional() })
     .default({}),

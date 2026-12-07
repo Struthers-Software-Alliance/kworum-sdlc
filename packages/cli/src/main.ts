@@ -44,6 +44,9 @@ Work with items
                                        would the transition be allowed? (exit 1 if not)
   transition <ref> <transition> [--comment text] [--system] [--committed YYYY-MM-DD]
                                        --committed: on accept, the date the work will be done by
+  transition --all <transition> [--comment text] [--dry-run]
+                                       do it for every item in its queue (batched UAT: --all uat-pass);
+                                       each goes through the gates, and those refused are listed
   block <ref> --comment <why>          flag it blocked by hand, saying what blocks it
   retype <ref> <bug|feature>           swap a feature and a bug before work starts
   unblock <ref> [--comment text]       clear a blocked flag set by hand (not one an open defect holds)
@@ -458,6 +461,15 @@ async function main(argv: string[]): Promise<number> {
       return ev.allowed ? 0 : 1;
     }
     case "transition": {
+      if (values.all) {
+        need(1, "--all <transition>");
+        const results = await service.transitionQueue(args[0]!, { ...act, dryRun: values["dry-run"] });
+        const lines = results.map(
+          (r) => `${r.ref.display} ${r.title}: ${r.dryRun ? (r.reasons.length ? "would be refused" : "would move") : r.done ? "done" : "refused"}${r.reasons.length ? `\n  - ${r.reasons.join("\n  - ")}` : ""}`,
+        );
+        out(lines.join("\n") || `Nothing waiting for ${args[0]}.`, results);
+        return results.some((r) => !r.done && !r.dryRun) ? 1 : 0;
+      }
       need(2, "<ref> <transition>");
       const r = await service.transition(args[0]!, args[1]!, act);
       const lines = [`${r.item.ref.display}: ${r.evaluation.from} → ${r.evaluation.to}; owner ${r.owner?.login ?? "unassigned"}`];

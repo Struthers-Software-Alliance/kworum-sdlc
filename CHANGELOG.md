@@ -7,6 +7,15 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 
 ## Unreleased
 
+- **Lanes as settings** ([ADR-013](docs/decisions/ADR-013-lanes.md)):
+  `policy.testing.automated: [bug, …]` moves merged work of those types with a complete
+  validation report straight to UAT; `policy.uat.skip: [bug, …]` marks those types `uat-passed`
+  as they enter UAT, so they wait only for the release. Both are taken by automation with an
+  audit comment naming the setting; `gates.yml` is unchanged. A new rule trigger, `entered`,
+  does it.
+- **Batched UAT**: `kw transition --all uat-pass` (and `kw_transition_queue`, offered by
+  `/kw:uat`) signs off every item in the queue with one comment, listing any the gates refuse.
+  `--all` works for any queue's step.
 - **Releases without deployments** ([ADR-012](docs/decisions/ADR-012-releases.md)): the new
   `release.trigger` setting says what releases work that passed UAT. `deployment` (the default
   with a production environment, and the behaviour so far), `tag` (a pushed tag matching

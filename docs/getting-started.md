@@ -116,7 +116,9 @@ may duplicate. Issues opened before the SDLC was adopted are left alone;
 The workflow added in `.github/workflows/kworum.yml`:
 
 - moves an item to testing when its pull request merges, assigned to the tester (or, with
-  several, waiting in the testers' queue);
+  several, waiting in the testers' queue). A team whose automated tests are the testing, or that
+  signs off some types without UAT, says so in `policy.testing` and `policy.uat`
+  ([lanes](configuration.md#lanes)), and those steps are taken for it;
 - checks every pull request (`pr-validate`);
 - notes where to test when the test environment is deployed, if environments are configured;
 - releases work that passed UAT the way the repository releases (`release.trigger`): when a

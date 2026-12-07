@@ -244,6 +244,10 @@ export interface TransitionResult {
   owner: Person | null;
   /** The parent whose flag this move cleared (e.g. its last open defect reached testing). */
   unblocked?: string;
+  /** Lane rules applied on their own after it (ADR-013), in order: the item is where the last left it. */
+  followed?: string[];
+  /** Why a lane rule that applies was refused (the item stays where the move left it). */
+  laneRefused?: string;
 }
 
 export interface CreateResult {
@@ -543,7 +547,41 @@ export class SdlcService {
 
     const after = await this.tracker.get(ref);
     const unblocked = await this.releaseParent(after);
-    return { evaluation, item: after, owner: newOwner, ...(unblocked ? { unblocked } : {}) };
+    const result: TransitionResult = { evaluation, item: after, owner: newOwner, ...(unblocked ? { unblocked } : {}) };
+    return this.followLanes(result);
+  }
+
+  /**
+   * Apply the rules a lane adds for the state an item just entered (`trigger: entered`,
+   * ADR-013): automated testing, waived UAT. Each is a system transition with its own audit
+   * comment. One that is refused leaves the item where it is, with a comment saying why, once
+   * per entry into the state.
+   */
+  private async followLanes(result: TransitionResult): Promise<TransitionResult> {
+    const item = result.item;
+    const rule = this.gates.config.transitions.find(
+      (r) =>
+        r.system &&
+        r.trigger === "entered" &&
+        r.from.includes(item.state) &&
+        (!r.types || r.types.includes(item.type)) &&
+        // a rule that would change nothing (uat → uat, its flag already set) has been applied
+        !(r.to === item.state && r.addFlags.every((f) => item.flags.includes(f)) && !r.removeFlags.some((f) => item.flags.includes(f))),
+    );
+    if (!rule) return result;
+    try {
+      const next = await this.transition(item.ref, rule.name, { system: true, comment: rule.note });
+      return { ...next, evaluation: result.evaluation, owner: next.owner, followed: [rule.name, ...(next.followed ?? [])], ...(result.unblocked && !next.unblocked ? { unblocked: result.unblocked } : {}) };
+    } catch (e) {
+      if (!(e instanceof SdlcError)) throw e;
+      const why = e.reasons.join(" ") || e.message;
+      const manual = this.gates.candidates(item).find((r) => !r.system && r.queue)?.name;
+      await this.tracker.comment(
+        item.ref,
+        `**SDLC** \`${rule.name}\` not applied: ${why} ${item.ref.display} stays in \`${item.state}\`${manual ? `, for the usual step (\`${manual}\`)` : ""}.`,
+      );
+      return { ...result, laneRefused: why };
+    }
   }
 
   // ------------------------------------------------------------------ commitments
@@ -657,6 +695,33 @@ export class SdlcService {
   }
 
   // ------------------------------------------------------------------ queues
+
+  /**
+   * Make a transition on every item in its queue, with one comment: batched UAT sign-off
+   * (`uat-pass`, ADR-013), say. Each item goes through the gates on its own; those refused are
+   * listed with the reasons, and the rest still move. A dry run only evaluates.
+   */
+  async transitionQueue(transition: string, opts: ActOptions & { dryRun?: boolean } = {}): Promise<{ ref: WorkItemRef; title: string; done: boolean; dryRun?: boolean; reasons: string[] }[]> {
+    const rule = this.gates.rule(transition);
+    if (rule.system || !rule.queue) throw new SdlcError(`${transition} has no queue`, [`Only a step people take from a queue can be done for a whole queue: ${this.gates.config.transitions.filter((r) => r.queue && !r.system).map((r) => r.name).join(", ")}.`]);
+    const out: { ref: WorkItemRef; title: string; done: boolean; dryRun?: boolean; reasons: string[] }[] = [];
+    for (const entry of await this.queue(transition, { limit: 500 })) {
+      const base = { ref: entry.item.ref, title: entry.item.title };
+      if (opts.dryRun) {
+        const ev = await this.evaluate(entry.item.ref, transition, opts);
+        out.push({ ...base, done: false, dryRun: true, reasons: ev.allowed ? [] : ev.reasons });
+        continue;
+      }
+      try {
+        await this.transition(entry.item.ref, transition, opts);
+        out.push({ ...base, done: true, reasons: [] });
+      } catch (e) {
+        if (!(e instanceof SdlcError)) throw e;
+        out.push({ ...base, done: false, reasons: e.reasons.length ? e.reasons : [e.message] });
+      }
+    }
+    return out;
+  }
 
   /**
    * The work waiting for a transition (e.g. `accept`: the engineers' queue of ready items): the

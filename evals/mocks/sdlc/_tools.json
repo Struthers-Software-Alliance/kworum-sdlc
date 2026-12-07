@@ -624,6 +624,33 @@
       }
     },
     {
+      "name": "kw_transition_queue",
+      "title": "Transition a whole queue",
+      "description": "Make one transition on every item in its queue, with one comment: batched UAT sign-off (uat-pass), for example. Each item goes through the gates on its own; those refused are listed with the reasons, and the rest still move. Use dryRun first and show the list.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "transition": {
+            "type": "string",
+            "description": "A queue's transition, e.g. uat-pass."
+          },
+          "comment": {
+            "type": "string"
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "transition"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "kw_commit",
       "title": "Commit to a done-by date",
       "description": "Commit to the date (YYYY-MM-DD) an accepted work item will be done by (released, or UAT passed), or move it. Moving a date needs a comment saying why. The item's owner or an engineer may. The dashboard measures commitment reliability against the first date committed to.",

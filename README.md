@@ -119,6 +119,7 @@ kw bootstrap                           # (re)create the SDLC labels
 kw triage --all --dry-run              # issues filed outside the tools that triage would bring into intake
 kw release 1.4.0 --dry-run             # what releasing 1.4.0 by hand would release, and its notes
 kw release-notes v1.4.0                # the notes of a released version
+kw transition --all uat-pass --dry-run # sign off the whole UAT queue together (without --dry-run)
 ```
 
 From the issue page, without Claude Code: a comment starting with `/kw` (`/kw help`,

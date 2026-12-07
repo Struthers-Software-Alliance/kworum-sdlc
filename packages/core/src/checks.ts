@@ -110,6 +110,18 @@ const CHECKS: Record<string, Check> = {
   },
 
   "test-run-passed": testRunPassed,
+
+  /** The validation report is merged and has every section (an automated-testing lane, ADR-013). */
+  "validation-report-complete": async (item, ctx) => {
+    const path = documentPath(item.references ?? [], "validation-report");
+    if (!path) return "No validation report is linked: the item's references need its work record folder (docs/sdlc/work/<id>/).";
+    if (!ctx.readFile) return `Cannot read ${path}: no repository provider is configured.`;
+    const report = await ctx.readFile(path);
+    if (report === null) return `The validation report (${path}) is not on the default branch.`;
+    if (!ctx.documents) return "The document schemas are not loaded.";
+    const lint = lintDocument(report, "validation-report", ctx.documents);
+    return lint.ok ? null : `The validation report (${path}) is incomplete: ${lint.errors.join("; ")}.`;
+  },
 };
 
 /**

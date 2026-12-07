@@ -326,9 +326,10 @@ friction re-ranks the list.
    items, grouped by type: printed by `kw release` and `kw release-notes`, and written into the
    GitHub release of a tag. A tag pushed, or a GitHub release published, both trigger it.
 4. **Lanes as settings** (ADR-013), not edits to `gates.yml`:
-   - `policy.testing`: `manual` (today), or `automated` for chosen types (merged work with
-     passing CI and a complete validation report goes straight to UAT);
-   - `policy.uat`: per item (today), batched, or off for chosen types;
+   - `policy.testing.automated` for chosen types: merged work with a complete validation report
+     goes straight to UAT; passing CI is the branch protection's to require (done);
+   - `policy.uat.skip` for chosen types; batched sign-off is `kw transition --all uat-pass`
+     (`kw_transition_queue`), not a setting (done);
    - **expedite**: a flag or hotfix type for production problems, created straight into
      development by an engineer or product owner, released when merged or deployed, and reviewed
      afterwards; the audit trail records the shortcut;

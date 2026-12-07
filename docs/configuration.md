@@ -41,6 +41,8 @@ policy:
   gateCheck: report
   prValidate: { exempt: ["chore/*"] }
   nudges: { after: { ready: 14, development: 10, review: 2, testing: 5, uat: 7 } }
+  testing: { automated: [bug] }
+  uat: { skip: [bug, defect] }
 
 environments:
   test: staging
@@ -134,6 +136,25 @@ one member, or left unassigned for the role's queue when it has several.
 | `gateCheck` | `report` | What CI does when an item's state changed without the SDLC tools, for example a label edited by hand: `report` comments on it, `revert` restores the state and comments, `off` does nothing ([ADR-007](decisions/ADR-007-gate-check.md)) |
 | `prValidate.exempt` | `[]` | Branch patterns `kw pr-validate` does not check, besides `kworum/*`, `dependabot/*` and `renovate/*` ([ADR-008](decisions/ADR-008-pr-validate.md)) |
 | `nudges` | none: no reminders | Reminders on items that waited too long; see below ([ADR-010](decisions/ADR-010-nudges.md)) |
+| `testing.automated` | `[]` | Types (`feature`, `bug`, `defect`) whose testing is the automated tests; see [Lanes](#lanes) |
+| `uat.skip` | `[]` | Types that need no UAT sign-off; see [Lanes](#lanes) |
+
+#### Lanes
+
+Every feature, bug and defect is tested by hand and signed off in UAT unless these say
+otherwise ([ADR-013](decisions/ADR-013-lanes.md)):
+
+- **`testing.automated`**: a merged item of these types goes from `testing` straight to `uat`,
+  to whoever readied it, if its validation report is on the default branch with every section.
+  Without one, it stays in `testing` for the tester, with a comment saying why. Require CI and
+  `pr-validate` for merging (branch protection) so a merged change has passed both.
+- **`uat.skip`**: an item of these types is marked `uat-passed` as it enters `uat`, and waits
+  only for the release (see `release`). The product owner's UAT queue does not show it.
+
+Both are applied by automation, with an audit comment naming the setting, and the gate check
+accounts for them. Tasks already skip testing and UAT. To sign off a release's items together
+instead of one by one, `kw transition --all uat-pass` (or `/kw:uat`) passes every item in the
+queue, listing any the gates refuse.
 
 #### `policy.nudges`
 
