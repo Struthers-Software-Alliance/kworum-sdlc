@@ -14,7 +14,7 @@ describe("action.yml", () => {
     expect(action.runs.using).toBe("composite");
     const runs: string[] = action.runs.steps.flatMap((s: { run?: string }) => (s.run ? [s.run] : []));
     const files = runs.flatMap((r) => [...r.matchAll(/\$GITHUB_ACTION_PATH\/([\w./-]+)/g)].map((m) => m[1]!));
-    expect(files).toEqual([...Array(10).fill("bin/kw.mjs"), "scripts/roadmap-pr.sh", "scripts/dashboard.sh"]);
+    expect(files).toEqual([...Array(10).fill("bin/kw.mjs"), "scripts/roadmap-pr.sh", "scripts/dashboard.sh", "bin/kw.mjs"]);
     for (const f of files) expect(existsSync(join(root, f)), f).toBe(true);
   });
 
@@ -26,7 +26,7 @@ describe("action.yml", () => {
     expect(dashboard).toContain("kw export dashboard --if-configured --json");
     expect(dashboard).toContain("kw dashboard >>");
     expect(cli).toContain('if (args[0] === "dashboard") {');
-    for (const command of ["command", "pr-validate", "sync", "deployed", "gate-check", "triage", "tagged", "nudge", "digest", "dashboard"]) expect(cli).toContain(`case "${command}": {`);
+    for (const command of ["command", "pr-validate", "sync", "deployed", "gate-check", "triage", "tagged", "nudge", "digest", "dashboard", "project"]) expect(cli).toContain(`case "${command}": {`);
     for (const option of ["if-configured", "json", "pr", "environment", "sha", "url", "by", "all", "tag"]) expect(cli).toContain(`${option.includes("-") ? `"${option}"` : option}: { type:`);
   });
 
@@ -71,5 +71,15 @@ describe("action.yml", () => {
     expect(action.inputs["digest-webhook"].default).toBe("");
     expect(action.inputs.digest.default).toBe("true");
     expect(action.inputs.dashboard.default).toBe("true");
+  });
+
+  it("syncs the project board with its own token, one issue on an issue event and every item otherwise", () => {
+    const step = action.runs.steps.find((s: { name?: string }) => s.name === "Sync the project board");
+    expect(step.env.KWORUM_PROJECT_TOKEN).toBe("${{ inputs.project-token }}");
+    expect(step.env.ISSUE).toContain("github.event_name == 'issues' || github.event_name == 'issue_comment'");
+    expect(step.run).toBe('node "$GITHUB_ACTION_PATH/bin/kw.mjs" project sync --if-configured ${ISSUE:+"$ISSUE"}');
+    expect(step.if).toContain("github.event_name != 'pull_request_review'");
+    expect(action.inputs["project-token"].default).toBe("");
+    expect(action.inputs.project.default).toBe("true");
   });
 });

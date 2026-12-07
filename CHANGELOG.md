@@ -16,8 +16,14 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 - **The dashboard is published**: the daily sweep writes it to the workflow run's summary page.
   With `exports.dashboard`, it also keeps the dashboard as a file on its own branch
   (`kworum/dashboard`) for GitHub Pages to serve. `kw export dashboard` prints it.
+- **Project board sync** ([ADR-016](docs/decisions/ADR-016-project-board.md)): with
+  `tracker.github.project: { number: 3 }`, the workflow keeps a GitHub project in step. Open
+  items are added, and the `SDLC state` and `SDLC priority` fields are set from each item.
+  Those fields are created if missing; a team can name its own fields and options instead. The
+  owner is the assignee, already on the board. It needs a token that can use Projects, in the
+  secret `KWORUM_PROJECT_TOKEN`. `kw project sync [<ref>] [--dry-run]` runs it from a terminal.
 - **To use them, run `kw adopt --force`** once this is released: it moves the workflow to the
-  new action and passes the webhook secret to it.
+  new action and passes the webhook and project secrets to it.
 
 ## 0.3.0
 

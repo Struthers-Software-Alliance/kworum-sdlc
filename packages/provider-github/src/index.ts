@@ -45,6 +45,7 @@ import {
 
 export * from "./mapping.js";
 export { GitHubHosting } from "./hosting.js";
+export * from "./project.js";
 
 const INVERSE: Record<LinkKind, LinkKind | null> = {
   parent: null,

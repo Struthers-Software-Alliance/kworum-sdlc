@@ -339,13 +339,13 @@ friction re-ranks the list.
    skills stay, for people who know them (done: `kw_plan_status` / `kw plan` say where an
    initiative's planning stands, from the documents on the default branch and on their review
    branches).
-6. **Notifications and a shared view** (ADR-015):
+6. **Notifications and a shared view** (ADR-015, ADR-016, done):
    - a daily digest (what waits for each person, what they own that is stale), to Slack or
      Microsoft Teams through an incoming-webhook secret, as one message with a section per
      person, and on the run's summary page. Nudges remain the comments on items (done);
    - the dashboard published by the daily sweep (the workflow run's summary page, and with
      `exports.dashboard` a file on a branch of its own for GitHub Pages) (done);
-   - optional sync of state, owner and priority to a GitHub Projects board.
+   - optional sync of state, owner and priority to a GitHub Projects board (ADR-016, done).
 7. **Forecasting and limits**: when an initiative will finish, from the team's past throughput
    (a Monte Carlo forecast, no estimates); optional work-in-progress limits per state and per
    person, reported through the nudges.
@@ -429,4 +429,4 @@ friction re-ranks the list.
 2. The tester's GitHub access to the pilot (open question 3), and the pilot's `.claude/testing.md` saying how to run formful locally for manual testing.
 3. Simon plans Phase 10 with `/kw:plan-initiative` ([pilot-formful.md §4](pilot-formful.md#4-first-initiative-phase-10)), then the architecture addendum and the backlog.
 4. The Phase 3 exit run: one Phase 10 item through accept → build → review → test → UAT.
-5. Phase 7, item 6: the GitHub Projects board sync, then item 7 (forecasting and limits).
+5. Phase 7, item 7: forecasting and work-in-progress limits.
