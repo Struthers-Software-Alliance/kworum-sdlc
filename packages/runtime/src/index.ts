@@ -16,6 +16,7 @@ import {
   type RoadmapResult,
   loadDocumentSchemas,
   loadGatesConfig,
+  withLanes,
   loadRepoConfig,
   type RepoConfig,
   type HostingProvider,
@@ -72,7 +73,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
 
   const tracker = opts.tracker ?? makeTracker(config, root);
   const repo = opts.repo ?? makeRepo(config, root, tracker);
-  const gates = new GateEngine(loadGatesConfig(customisation(root, "gates.yml")), config.policy.selfApproval);
+  const gates = new GateEngine(withLanes(loadGatesConfig(customisation(root, "gates.yml")), config.policy), config.policy.selfApproval);
   const roles = new RoleDirectory(config.roles, tracker);
   const service = new SdlcService({
     tracker,

@@ -71,6 +71,7 @@ describe("kw MCP server", () => {
       "kw_standards",
       "kw_test_runs",
       "kw_transition",
+      "kw_transition_queue",
       "kw_update_work_item",
       "kw_whoami",
     ]);

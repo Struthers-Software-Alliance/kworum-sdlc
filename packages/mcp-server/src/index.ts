@@ -468,9 +468,26 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
         owner: r.owner?.login ?? null,
         warnings: r.evaluation.warnings,
         ...(r.unblocked ? { unblocked: r.unblocked } : {}),
+        ...(r.followed ? { followed: r.followed } : {}),
+        ...(r.laneRefused ? { laneRefused: r.laneRefused } : {}),
         item: present(r.item, rt.service.gates.gateOf(r.item.state)),
       };
     }),
+  );
+
+  server.registerTool(
+    "kw_transition_queue",
+    {
+      title: "Transition a whole queue",
+      description:
+        "Make one transition on every item in its queue, with one comment: batched UAT sign-off (uat-pass), for example. Each item goes through the gates on its own; those refused are listed with the reasons, and the rest still move. Use dryRun first and show the list.",
+      inputSchema: {
+        transition: z.string().describe("A queue's transition, e.g. uat-pass."),
+        comment: z.string().optional(),
+        dryRun: z.boolean().optional(),
+      },
+    },
+    run(async (rt, a: { transition: string; comment?: string; dryRun?: boolean }) => rt.service.transitionQueue(a.transition, { comment: a.comment, dryRun: a.dryRun })),
   );
 
   server.registerTool(

@@ -30,6 +30,10 @@
 #   released               a release, by the repository's release.trigger (ADR-012): a
 #                          production deployment or a tag that includes the item's merged
 #                          change, or `kw release`. (`deployed-to-production` is read as this.)
+#   entered                as soon as the item enters one of the rule's from-states, after the
+#                          move that brought it there. The lanes in .kworum/config.yml
+#                          (policy.testing, policy.uat; ADR-013) add such rules; `note` is what
+#                          their audit comment says.
 #
 # selfApproval: compare the actor with whoever last moved the item into `against`.
 #   policy block -> refuse; warn -> allow, record a warning in the audit comment.

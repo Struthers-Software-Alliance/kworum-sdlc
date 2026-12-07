@@ -72,6 +72,14 @@ asked and is harmless, and file a new feature for the change (`/create-work-item
 Offer the next item. At the end, summarise: items passed, defects filed (with owners), items
 still blocked.
 
+**Signing off together.** A product owner who reviews a release's items as a batch rather than
+one by one can pass the whole queue: `kw_transition_queue` with `transition: "uat-pass"` and
+`dryRun: true` first, showing which would pass and which would be refused (a blocked item, say).
+After they confirm, run it with one comment saying what was reviewed, and relay any refused.
+
+Types the repository signs off without UAT (`policy.uat.skip`) never reach this queue: they are
+marked `uat-passed` as they arrive.
+
 **Releasing by hand.** If the product owner wants to release what has passed, ask for the
 version, then `kw_release` with `dryRun: true` and show what it would release and the notes.
 After they confirm, `kw_release`, then show the notes for the changelog or the release page. A
