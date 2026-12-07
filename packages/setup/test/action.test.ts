@@ -14,7 +14,7 @@ describe("action.yml", () => {
     expect(action.runs.using).toBe("composite");
     const runs: string[] = action.runs.steps.flatMap((s: { run?: string }) => (s.run ? [s.run] : []));
     const files = runs.flatMap((r) => [...r.matchAll(/\$GITHUB_ACTION_PATH\/([\w./-]+)/g)].map((m) => m[1]!));
-    expect(files).toEqual([...Array(9).fill("bin/kw.mjs"), "scripts/roadmap-pr.sh"]);
+    expect(files).toEqual([...Array(10).fill("bin/kw.mjs"), "scripts/roadmap-pr.sh", "scripts/dashboard.sh"]);
     for (const f of files) expect(existsSync(join(root, f)), f).toBe(true);
   });
 
@@ -22,7 +22,11 @@ describe("action.yml", () => {
     const cli = readFileSync(join(root, "packages/cli/src/main.ts"), "utf8");
     const script = readFileSync(join(root, "scripts/roadmap-pr.sh"), "utf8");
     expect(script).toContain("kw export roadmap --if-configured --json");
-    for (const command of ["command", "pr-validate", "sync", "deployed", "gate-check", "triage", "tagged", "nudge"]) expect(cli).toContain(`case "${command}": {`);
+    const dashboard = readFileSync(join(root, "scripts/dashboard.sh"), "utf8");
+    expect(dashboard).toContain("kw export dashboard --if-configured --json");
+    expect(dashboard).toContain("kw dashboard >>");
+    expect(cli).toContain('if (args[0] === "dashboard") {');
+    for (const command of ["command", "pr-validate", "sync", "deployed", "gate-check", "triage", "tagged", "nudge", "digest", "dashboard"]) expect(cli).toContain(`case "${command}": {`);
     for (const option of ["if-configured", "json", "pr", "environment", "sha", "url", "by", "all", "tag"]) expect(cli).toContain(`${option.includes("-") ? `"${option}"` : option}: { type:`);
   });
 
@@ -54,5 +58,18 @@ describe("action.yml", () => {
     expect(step.env.ISSUE).toContain("github.event.issue.number");
     expect(step.run).toBe('node "$GITHUB_ACTION_PATH/bin/kw.mjs" triage ${ISSUE:+"$ISSUE"}');
     expect(action.inputs.triage.default).toBe("true");
+  });
+
+  it("posts the digest and publishes the dashboard on the daily sweep, with the webhook kept a secret", () => {
+    const step = (name: string) => action.runs.steps.find((s: { name?: string }) => s.name === name);
+    for (const name of ["Digest", "Publish the dashboard"]) {
+      expect(step(name).if, name).toContain("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'");
+    }
+    expect(step("Digest").env.KWORUM_DIGEST_WEBHOOK).toBe("${{ inputs.digest-webhook }}");
+    expect(step("Digest").run).not.toContain("KWORUM_DIGEST_WEBHOOK");
+    expect(step("Digest").run).toContain('digest | tee -a "$GITHUB_STEP_SUMMARY"');
+    expect(action.inputs["digest-webhook"].default).toBe("");
+    expect(action.inputs.digest.default).toBe("true");
+    expect(action.inputs.dashboard.default).toBe("true");
   });
 });

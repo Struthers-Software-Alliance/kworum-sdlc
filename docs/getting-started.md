@@ -69,7 +69,9 @@ in the [configuration reference](configuration.md).
    - **Actions → General**: allow GitHub Actions to create pull requests, if you use a roadmap
      export;
    - **Branches** (or Rulesets): make the `pr-validate` check required on the default branch,
-     so only accepted, validated and independently approved work merges.
+     so only accepted, validated and independently approved work merges;
+   - **Secrets and variables → Actions**: the secret `KWORUM_DIGEST_WEBHOOK`, if you post a
+     daily digest to Slack or Teams (`policy.digest`).
 
 ## 4. Start working (5 minutes)
 
@@ -130,7 +132,10 @@ The workflow added in `.github/workflows/kworum.yml`:
   GitHub release. A team that releases by hand runs `kw release 1.4.0` (or asks `/kw:uat`), which
   prints the notes;
 - reports (or restores) a state changed outside the SDLC tools;
-- sweeps daily for anything it missed.
+- sweeps daily for anything it missed, and writes the dashboard to the run's summary page. With
+  `policy.digest`, it also posts each person's queues and stale work to the team's chat. With
+  `exports.dashboard`, it keeps the dashboard on a branch that GitHub Pages can serve
+  ([configuration](configuration.md#policydigest)).
 
 ## Upgrading
 

@@ -41,6 +41,7 @@ policy:
   gateCheck: report
   prValidate: { exempt: ["chore/*"] }
   nudges: { after: { ready: 14, development: 10, review: 2, testing: 5, uat: 7 } }
+  digest: { chat: slack, mentions: { alice: U01ALICE } }
   testing: { automated: [bug] }
   uat: { skip: [bug, defect] }
 
@@ -71,6 +72,7 @@ standards:
 
 exports:
   roadmap: { path: public/roadmap.json, doneWhen: released }
+  dashboard: { branch: kworum/dashboard, days: 30 }
 ```
 
 ### `version`
@@ -136,6 +138,7 @@ one member, or left unassigned for the role's queue when it has several.
 | `gateCheck` | `report` | What CI does when an item's state changed without the SDLC tools, for example a label edited by hand: `report` comments on it, `revert` restores the state and comments, `off` does nothing ([ADR-007](decisions/ADR-007-gate-check.md)) |
 | `prValidate.exempt` | `[]` | Branch patterns `kw pr-validate` does not check, besides `kworum/*`, `dependabot/*` and `renovate/*` ([ADR-008](decisions/ADR-008-pr-validate.md)) |
 | `nudges` | none: no reminders | Reminders on items that waited too long; see below ([ADR-010](decisions/ADR-010-nudges.md)) |
+| `digest` | none: no digest | A daily digest of what waits for whom, posted to the team's chat; see below ([ADR-015](decisions/ADR-015-digest-and-dashboard.md)) |
 | `testing.automated` | `[]` | Types (`feature`, `bug`, `defect`) whose testing is the automated tests; see [Lanes](#lanes) |
 | `uat.skip` | `[]` | Types that need no UAT sign-off; see [Lanes](#lanes) |
 
@@ -176,6 +179,34 @@ until they are fixed.
 
 Initiatives are never nudged. `kw nudge --dry-run` lists what the sweep would remind, without
 writing anything.
+
+#### `policy.digest`
+
+With `digest` set, the daily sweep posts one message to the team's chat. For each person in an
+SDLC role it lists:
+
+- the items waiting in the queues their roles work, for example the ready items for an
+  engineer, that nobody owns or that they own;
+- the open items they own that need attention: those past a `policy.nudges` limit (waiting too
+  long, blocked, waiting for clarification, or past a committed date). With nudges off, the
+  nudge defaults apply.
+
+People with nothing waiting are left out. The same digest is written to the workflow run's
+summary page.
+
+| Setting | Default | |
+|---|---|---|
+| `chat` | (required) | `slack` or `teams`: the chat the webhook belongs to |
+| `mentions` | `{}` | Login → chat member to mention: a Slack member id (`U…`), or a Teams user's sign-in name. People not listed are named, not mentioned |
+| `limit` | `5` | The most items listed per queue and per person; the rest are counted |
+
+The webhook URL is a secret, so it never goes in this file. Store it in the repository secret
+`KWORUM_DIGEST_WEBHOOK`, which the workflow passes to the action. For Slack, that is an
+[incoming webhook](https://api.slack.com/messaging/webhooks). For Teams, it is the URL of a
+workflow started by "When a Teams webhook request is received" that posts the card it receives
+to a channel. Without the secret, the digest goes only to the run's summary page.
+`kw digest --dry-run` prints the digest without posting it. A manual run of the workflow posts
+it again.
 
 The setup presets set `selfApproval` and `gateCheck` together:
 
@@ -256,6 +287,15 @@ Files Kworum keeps up to date from the tracker.
 |---|---|---|
 | `roadmap.path` | none | A roadmap JSON file whose items link to work items; `kw export roadmap` updates their progress, and CI proposes the change in a pull request |
 | `roadmap.doneWhen` | `released` | When a work item counts as done: `released`, or `uat-passed` |
+| `dashboard` | none | The dashboard kept as a markdown file on a branch of its own, replaced by the daily sweep. `dashboard: {}` uses the defaults below ([ADR-015](decisions/ADR-015-digest-and-dashboard.md)) |
+| `dashboard.branch` | `kworum/dashboard` | The branch. It holds only the dashboard file, in one commit, so the default branch is never touched |
+| `dashboard.path` | `index.md` | The file on that branch |
+| `dashboard.days` | `30` | The period it covers |
+
+The daily sweep writes the dashboard to the workflow run's summary page whether or not this is
+set. To serve the branch as a site, choose it in the repository's Settings → Pages ("Deploy from
+a branch"). The dashboard names items and people, so check who can see the site, which may be
+public even when the repository is private.
 
 ## `.kworum/gates.yml`
 

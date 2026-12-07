@@ -7,6 +7,18 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 
 ## Unreleased
 
+- **Daily digest** ([ADR-015](docs/decisions/ADR-015-digest-and-dashboard.md)): with
+  `policy.digest: { chat: slack }` (or `teams`), the daily sweep posts one message to the team's
+  chat. For each person in an SDLC role, it lists the items waiting in their queues and the items
+  they own that need attention (past a nudge limit). `mentions` maps logins to chat members, so
+  people are notified. The webhook URL is the repository secret `KWORUM_DIGEST_WEBHOOK`.
+  `kw digest [--dry-run]` gives the same digest from a terminal.
+- **The dashboard is published**: the daily sweep writes it to the workflow run's summary page.
+  With `exports.dashboard`, it also keeps the dashboard as a file on its own branch
+  (`kworum/dashboard`) for GitHub Pages to serve. `kw export dashboard` prints it.
+- **To use them, run `kw adopt --force`** once this is released: it moves the workflow to the
+  new action and passes the webhook secret to it.
+
 ## 0.3.0
 
 **Upgrading from 0.2:** update the CLI and the plugin

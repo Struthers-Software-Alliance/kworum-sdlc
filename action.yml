@@ -1,5 +1,5 @@
 name: Kworum SDLC
-description: Validate pull requests, move work items on when their pull requests merge and when their changes are deployed, check that every state change went through the SDLC gates, and keep the roadmap file's progress up to date, proposed in a pull request.
+description: Validate pull requests, move work items on when their pull requests merge and when their changes are deployed, check that every state change went through the SDLC gates, keep the roadmap file's progress up to date, proposed in a pull request, and send a daily digest and dashboard.
 author: Kworum SDLC maintainers
 
 inputs:
@@ -26,6 +26,15 @@ inputs:
     default: "true"
   nudges:
     description: On a schedule or a manual run, remind people of items that waited too long, stayed blocked, or passed their committed date (policy.nudges in .kworum/config.yml; nothing if it is not set).
+    default: "true"
+  digest:
+    description: On a schedule or a manual run, post each person's queues and stale work to the team's chat (policy.digest in .kworum/config.yml; nothing if it is not set), and write it to the run's summary page (ADR-015).
+    default: "true"
+  digest-webhook:
+    description: The incoming-webhook URL the digest is posted to, from a secret (the workflow passes secrets.KWORUM_DIGEST_WEBHOOK). Without it, the digest is only written to the run's summary page.
+    default: ""
+  dashboard:
+    description: On a schedule or a manual run, write the dashboard to the run's summary page and, with exports.dashboard in .kworum/config.yml, push it as a file to a branch of its own for a site such as GitHub Pages (ADR-015).
     default: "true"
   deployments:
     description: Act on successful deployments to the test and production environments named in .kworum/config.yml. To the test environment, note on each item in testing or UAT that it includes where to test it; to production, release the items it includes whose UAT has passed. On a deployment_status event, that deployment; on a schedule or a manual run, the latest successful one to each environment.
@@ -129,6 +138,17 @@ runs:
         GITHUB_TOKEN: ${{ inputs.token }}
       run: node "$GITHUB_ACTION_PATH/bin/kw.mjs" nudge
 
+    # The webhook URL is a secret: passed in the environment, never printed.
+    - name: Digest
+      if: ${{ !cancelled() && inputs.digest == 'true' && inputs.deployment-environment == '' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        KWORUM_DIGEST_WEBHOOK: ${{ inputs.digest-webhook }}
+      run: |
+        set -o pipefail
+        node "$GITHUB_ACTION_PATH/bin/kw.mjs" digest | tee -a "$GITHUB_STEP_SUMMARY"
+
     - name: Propose roadmap progress
       if: ${{ !cancelled() && inputs.roadmap == 'true' && inputs.deployment-environment == '' && github.event_name != 'issue_comment' && !(github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed')) }}
       shell: bash
@@ -139,3 +159,11 @@ runs:
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         ROADMAP_BRANCH: ${{ inputs.roadmap-branch }}
       run: bash "$GITHUB_ACTION_PATH/scripts/roadmap-pr.sh"
+
+    - name: Publish the dashboard
+      if: ${{ !cancelled() && inputs.dashboard == 'true' && inputs.deployment-environment == '' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/dashboard.sh"

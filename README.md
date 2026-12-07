@@ -138,7 +138,9 @@ what a test deployment includes and releases what production includes
 includes and writes its notes ([ADR-012](docs/decisions/ADR-012-releases.md)), `kw gate-check` reports or
 restores a state changed without the SDLC tools ([ADR-007](docs/decisions/ADR-007-gate-check.md)),
 `kw nudge` reminds people of items that waited too long, if `policy.nudges` is set
-([ADR-010](docs/decisions/ADR-010-nudges.md)), and
+([ADR-010](docs/decisions/ADR-010-nudges.md)), `kw digest` posts each person's queues and stale
+work to the team's chat, if `policy.digest` is set, and the daily run publishes the dashboard
+([ADR-015](docs/decisions/ADR-015-digest-and-dashboard.md)), and
 `kw export roadmap` keeps a roadmap file's progress up to date (see
 [ADR-004](docs/decisions/ADR-004-daily-loop-automation.md)). On GitHub, `kw init` and
 `kw adopt` add `.github/workflows/kworum.yml`, which runs both through this repository's

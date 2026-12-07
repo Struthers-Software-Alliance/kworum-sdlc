@@ -357,7 +357,8 @@ export function renderWorkflow(): string {
 # roadmap file's progress up to date (exports.roadmap), proposed in a pull request. Nothing is pushed to the default branch. People can also move work on from
 # the issue page: a comment starting "/kw" ("/kw help" lists what they can do) runs as them. An
 # issue opened on the page (or with an intake form) is triaged: recorded in intake, its author
-# asked for what is missing.
+# asked for what is missing. Each day it can post a digest of what waits for whom to the team's
+# chat (policy.digest), and it publishes the dashboard (exports.dashboard).
 name: Kworum SDLC
 
 on:
@@ -404,6 +405,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ${KWORUM_ACTION}
+        with:
+          # The daily digest's chat webhook (policy.digest). Without the secret, the digest is
+          # only written to the run's summary page.
+          digest-webhook: \${{ secrets.KWORUM_DIGEST_WEBHOOK }}
 
   # A comment command ("/kw accept", "/kw help") on an issue, run as the person who wrote it,
   # through the same gates. Comments by bots, and on pull requests, are not commands.

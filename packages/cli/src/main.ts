@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { GATE_CHECK_MODES, KWORUM_VERSION, REVIEW_VERDICTS, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderPlanStatus, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type ReviewVerdict, type State, type WorkItem } from "@kworum-sdlc/core";
-import { createBacklogFromFile, createRuntime, exportRoadmapFile, preToolUseHook, projectDir } from "@kworum-sdlc/runtime";
+import { DIGEST_WEBHOOK_ENV, createBacklogFromFile, createRuntime, exportDashboard, exportRoadmapFile, preToolUseHook, projectDir, runDigest } from "@kworum-sdlc/runtime";
 
 const USAGE = `kw <command> [options]
 
@@ -80,6 +80,8 @@ Automation (CI and hooks)
                                        update the roadmap file (exports.roadmap in the config);
                                        --check: exit 1 if it is out of date, change nothing;
                                        --if-configured: do nothing (exit 0) if none is configured
+  export dashboard [--if-configured]   the dashboard as exports.dashboard keeps it (its branch, file
+                                       and period); the daily sweep pushes it to that branch
   gate-check [<ref>] [--mode report|revert] [--grace <seconds>]
                                        is each item in the state its audit trail gives? Reports or
                                        restores a state changed without the SDLC tools
@@ -87,6 +89,8 @@ Automation (CI and hooks)
   nudge [--dry-run]                    remind the owner (or the people who can move it on) of each
                                        item that waited too long, stayed blocked, or passed its
                                        committed date (policy.nudges; none if it is not set)
+  digest [--dry-run]                   each person's queues and stale work, posted to the team's chat
+                                       (policy.digest; the webhook URL in KWORUM_DIGEST_WEBHOOK)
   pr-validate <number>                does the pull request deliver accepted work, with its validation
                                        report (read from the working tree: its checkout), approved by
                                        someone other than its author? (exit 1 if not)
@@ -445,8 +449,29 @@ async function main(argv: string[]): Promise<number> {
       out(lines.join("\n") || "Nothing needs a nudge.", { enabled, results });
       return 0;
     }
+    case "digest": {
+      const r = await runDigest(rt, { dryRun: values["dry-run"] });
+      const note = {
+        off: "The digest is off: policy.digest is not set in .kworum/config.yml.",
+        nothing: "",
+        "dry-run": "Not posted (--dry-run).",
+        "no-webhook": `Not posted: ${DIGEST_WEBHOOK_ENV} is not set. Set it to the chat's incoming-webhook URL (in CI, from a secret).`,
+        posted: `Posted for ${r.people.map((p) => `@${p}`).join(", ")}.`,
+      }[r.status];
+      out([r.markdown, note].filter(Boolean).join("\n\n"), r);
+      return 0;
+    }
     case "export": {
-      if (args[0] !== "roadmap") throw new UsageError("Usage: kw export roadmap [--check] [--if-configured]");
+      if (args[0] === "dashboard") {
+        if (values["if-configured"] && !rt.config.exports?.dashboard) {
+          out("No dashboard export is configured.", { configured: false });
+          return 0;
+        }
+        const d = await exportDashboard(rt);
+        out(d.markdown.trimEnd(), { configured: true, ...d });
+        return 0;
+      }
+      if (args[0] !== "roadmap") throw new UsageError("Usage: kw export <roadmap [--check] | dashboard> [--if-configured]");
       if (values["if-configured"] && !rt.config.exports?.roadmap) {
         out("No roadmap export is configured.", { configured: false });
         return 0;
