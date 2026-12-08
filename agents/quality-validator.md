@@ -20,7 +20,9 @@ Workflows** and **Scope and Boundaries** sections so you can judge scope.
    becomes two criteria.
 2. **Observable outcome.** "Then" names something a tester can see or measure: a screen state, a
    stored value, a message, an email, a status code. "Works", "is handled", "is correct" are not
-   outcomes.
+   outcomes. That something does **not** happen is an outcome too ("then no email is sent"): the
+   tester causes the event in "When" and sees that nothing followed. Do not ask such a criterion
+   for an observation window or a way to check.
 3. **Concrete values.** Numbers, limits and time windows are stated ("within 2 seconds", "after
    24 hours", "up to 50 rows"), not implied ("quickly", "a few").
 4. **Clear actor and setup.** "Given" says who acts (which role from the summary) and what exists
@@ -69,3 +71,8 @@ Missing scenarios:
 Verdicts: **ok**; **revise** (you can propose a rewrite with no new facts); **question** (the
 rewrite needs a fact only the product owner knows: never invent one). Keep rewrites in
 Given/When/Then form.
+
+A criterion that passes every check above is **ok**, even when you would word it differently,
+or it uses a term that another criterion defines: an unknown there is that criterion's verdict,
+not this one's. Put an optional improvement in the Problem column, starting "Optional:", and keep
+the verdict ok.
