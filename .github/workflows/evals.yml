@@ -42,15 +42,19 @@ jobs:
         if: steps.key.outputs.present == 'true'
         with:
           node-version: 24
-      # Claude Code, and the sandbox it needs before it grants a shell (bubblewrap, socat). Ubuntu
-      # 24.04's AppArmor limits unprivileged user namespaces, so the sandbox could not start and
-      # every Bash call failed ("apply-seccomp: write /proc/self/setgroups ... Permission denied"):
-      # lift the limit on this throwaway runner.
+      # Claude Code, and the sandbox it needs before it grants a shell (bubblewrap, socat). Every
+      # Bash call failed ("apply-seccomp: write /proc/self/setgroups (nested userns is
+      # capability-restricted ...)") on two counts, both lifted on this throwaway runner:
+      # - Ubuntu 24.04's AppArmor limits unprivileged user namespaces, which bubblewrap needs;
+      # - each eval run's Claude is already inside the harness's sandbox, so the Bash sandbox is
+      #   nested in it: the managed setting sandbox.enableWeakerNestedSandbox is for that.
       - name: Install Claude Code
         if: steps.key.outputs.present == 'true'
         run: |
           sudo apt-get update -q && sudo apt-get install -yq bubblewrap socat
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo mkdir -p /etc/claude-code
+          echo '{ "sandbox": { "enableWeakerNestedSandbox": true } }' | sudo tee /etc/claude-code/managed-settings.json
           npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
           claude --version
           bwrap --ro-bind / / --unshare-user --unshare-net true && echo "The sandbox starts."
