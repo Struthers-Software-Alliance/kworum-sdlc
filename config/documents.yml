@@ -52,6 +52,19 @@ foundation-plan:
     - Summary
     - Out of Scope
 
+# The design of one feature or bug (the design skill), in docs/sdlc/work/<id>/design.md with its
+# images and exported frames beside it in design/. Reviewed in a pull request that names the item
+# ("Design: #<n>"); once merged, design-complete hands the item back for an engineer.
+design:
+  title: Design
+  sections:
+    - Summary
+    - User Flow
+    - Screens
+    - States and Errors
+    - Accessibility
+    - Open Questions
+
 validation-report:
   title: Validation Report
   sections:

@@ -13,7 +13,7 @@
  * It lets anything it cannot judge through (an unknown branch, an unreadable item): it is a
  * guard rail for agents, not the enforcement point. The gates themselves live in the service.
  */
-import type { Backend, State } from "./types.js";
+import { WORK_ITEM_TYPES, type Backend, type State } from "./types.js";
 
 export interface GuardContext {
   /** The current branch, or null when unknown (detached HEAD, not a repository). */
@@ -46,12 +46,16 @@ export function commandSegments(command: string): string[] {
     .filter(Boolean);
 }
 
-/** The work item id in a branch name, if the branch follows the pattern. */
+/**
+ * The work item id in a branch name, if the branch follows the pattern. `{type}` matches a work
+ * item type only, so another branch with a number in it (a design's, `design/12-…`) is not
+ * taken for an item's.
+ */
 export function itemIdFromBranch(branch: string, pattern: string): string | null {
   const parts = pattern.split(/(\{id\}|\{slug\}|\{type\})/);
   if (!parts.includes("{id}")) return null;
   const source = parts
-    .map((p) => (p === "{id}" ? "([0-9]+)" : p === "{slug}" ? "[a-z0-9-]+" : p === "{type}" ? "[a-z]+" : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+    .map((p) => (p === "{id}" ? "([0-9]+)" : p === "{slug}" ? "[a-z0-9-]+" : p === "{type}" ? `(?:${WORK_ITEM_TYPES.join("|")})` : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
     .join("");
   return new RegExp(`^${source}$`).exec(branch)?.[1] ?? null;
 }

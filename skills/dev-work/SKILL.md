@@ -52,6 +52,10 @@ is in (5 if the test plan is not approved yet, 6 or 7 otherwise).
   (`kw_comments`: acceptance comments often settle gaps);
 - the documents it references: requirement documents, the initiative summary and the
   architecture proposal or addendum in the parent's folder;
+- its design, if it went through design: `docs/sdlc/work/<id>/design.md` and the images in
+  `design/` beside it (screens, wording, states and errors, accessibility), and the design
+  system under `context.design` in `.kworum/config.yml`. Build what the design shows; a
+  difference you need is a decision to record, not a silent change;
 - the code the item touches, and how the repository tests (`CLAUDE.md`, the README, the test
   configuration, and two or three existing tests near the change).
 

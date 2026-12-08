@@ -42,7 +42,11 @@ export const SEVERITY_TYPES: readonly WorkItemType[] = ["bug", "defect"];
 export const ROLES = ["product-owner", "architect", "engineer", "tester", "devops", "designer"] as const;
 export type Role = (typeof ROLES)[number];
 
-export const LINK_KINDS = ["parent", "blocks", "blocked-by", "relates"] as const;
+/**
+ * How work items relate. `regression-of`: a bug that breaks what a released item delivered (its
+ * inverse, `regressed-by`, is recorded on the released item).
+ */
+export const LINK_KINDS = ["parent", "blocks", "blocked-by", "relates", "regression-of", "regressed-by"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
 
 export interface Person {
@@ -183,6 +187,11 @@ export interface PullRequestRef {
   id: string;
   display: string;
   url?: string;
+  /**
+   * The repository it is in, when the product has several (ADR-014): the name it is shown with.
+   * Absent: the repository this runs in.
+   */
+  repository?: string;
 }
 
 export interface PullRequestInfo {

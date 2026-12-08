@@ -14,6 +14,7 @@ import {
   DEFAULT_PR_EXEMPT,
   branchMatches,
   independentApproval,
+  designOf,
   initiativeOf,
   type PullRequestCheck,
   type PullRequestValidation,
@@ -45,6 +46,8 @@ import type { RepoProvider, TrackerProvider } from "./providers.js";
 import { exportRoadmap, type RoadmapOptions, type RoadmapResult } from "./roadmap.js";
 import { RoleDirectory, sameLogin } from "./roles.js";
 import { documentPath } from "./documents.js";
+import { traceChange, type ComplianceReport, type TracedChange } from "./compliance.js";
+import { RepositorySet } from "./product.js";
 import { manualTestSteps, parseTestRuns, renderTestRun, runShortfalls, validateTestRun, type TestRun, type TestStepResult } from "./testing.js";
 import { PRIORITIES, REVIEW_VERDICTS, ROLES, SEVERITIES, SEVERITY_TYPES, STATES } from "./types.js";
 import type {
@@ -162,8 +165,11 @@ export interface DeploymentResult {
   ref: WorkItemRef;
   /** The item's merged pull request that the deployment includes. */
   pullRequest: PullRequestRef;
-  /** notified: told where to test it; transitioned: released; warned: in production before it was done. */
-  action: "notified" | "transitioned" | "warned";
+  /**
+   * notified: told where to test it; transitioned: released; warned: in production before it was
+   * done; waiting: its changes in other repositories have not shipped yet (ADR-014).
+   */
+  action: "notified" | "transitioned" | "warned" | "waiting";
   transition?: string;
   state?: State;
   reason?: string;
@@ -184,8 +190,11 @@ export interface ReleasedItem {
   ref: WorkItemRef;
   /** The merged pull request the tagged commit includes (a tag release). */
   pullRequest?: PullRequestRef;
-  /** released; would-release (a dry run); warned: tagged before it was done, or refused. */
-  action: "released" | "would-release" | "warned";
+  /**
+   * released; would-release (a dry run); warned: tagged before it was done, or refused; waiting:
+   * its changes in other repositories have not shipped yet (ADR-014).
+   */
+  action: "released" | "would-release" | "warned" | "waiting";
   reason?: string;
 }
 
@@ -209,6 +218,8 @@ export function describeTrigger(trigger: ReleaseTrigger): string {
 
 /** Marks the one note a deployment to an environment leaves on an item. */
 export const deployedMarker = (environment: string) => `<!-- kworum:deployed ${environment} -->`;
+/** Hidden in a comment: the release of a repository (`here` when the ref names none) shipped this change of the item (ADR-014). */
+export const shippedMarker = (pr: PullRequestRef, here: string) => `<!-- kworum:shipped ${pr.repository ?? here} ${pr.id} -->`;
 
 const TYPE_URGENCY = ["defect", "bug", "feature", "task", "initiative"];
 
@@ -477,6 +488,10 @@ export class SdlcService {
     for (const name of rule.requires) {
       const failure = await getCheck(name)(like, { getItem: (r) => this.tracker.get(r) });
       if (failure) reasons.push(failure);
+    }
+    for (const l of draft.links ?? []) {
+      if (l.kind === "regressed-by") reasons.push("A new item is not regressed by another: link the bug to it instead (the bug's regression-of).");
+      if (l.kind === "regression-of") reasons.push(...regressionProblems({ type: draft.type }, await this.tracker.get(l.ref)));
     }
     if (reasons.length) throw new SdlcError(`Cannot create ${draft.type}`, reasons);
 
@@ -880,7 +895,8 @@ export class SdlcService {
     if (kind === "production" && this.releaseTrigger() !== "deployment") {
       return { ...out, note: `nothing to do: this repository releases ${describeTrigger(this.releaseTrigger())} (release.trigger in .kworum/config.yml)` };
     }
-    const marker = deployedMarker(d.environment);
+    // One note per environment, and per repository when the product has several.
+    const marker = deployedMarker(repo instanceof RepositorySet ? `${d.environment} ${repo.here.name}` : d.environment);
     const rules = this.releaseRules();
     const where = "`" + d.environment + "` at " + d.sha.slice(0, 7) + (d.url ? ` (${d.url})` : "");
     const states = [...new Set<State>(["testing", "uat", ...rules.flatMap((r) => r.from)])];
@@ -898,6 +914,11 @@ export class SdlcService {
         continue;
       }
 
+      const waiting = await this.changesStillToShip(item, pr, where);
+      if (waiting.length) {
+        out.results.push({ ...base, action: "waiting", reason: `Its changes in other repositories have not shipped yet: ${waiting.map((p) => p.ref.display).join(", ")}.` });
+        continue;
+      }
       const released = await this.releaseItem(item, `Deployed to ${where}.`, `${d.environment}@${d.sha.slice(0, 7)}`);
       if (released.done) {
         out.results.push({ ...base, action: "transitioned", transition: released.transition, state: released.state });
@@ -927,14 +948,43 @@ export class SdlcService {
     return out;
   }
 
-  /** The item's latest merged pull request, if the deployed commit includes it. */
+  /** The item's latest merged pull request in this repository, if the deployed commit includes it. */
   private async deployedChange(repo: RepoProvider, item: WorkItem, sha: string): Promise<PullRequestInfo | null> {
+    const here = (p: PullRequestInfo) => !(repo instanceof RepositorySet) || repo.isHere(p.ref);
     const merged = (await repo.pullRequestsFor(item.ref))
-      .filter((p) => p.state === "merged" && p.workItems.some((w) => w.id === item.ref.id))
+      .filter((p) => p.state === "merged" && here(p) && p.workItems.some((w) => w.id === item.ref.id))
       .sort((a, b) => (b.mergedAt ?? "").localeCompare(a.mergedAt ?? ""));
     const last = merged[0];
     const commit = last ? await repo.mergeCommit(last.ref) : null;
     return last && commit && (await repo.includesCommit(commit, sha)) ? last : null;
+  }
+
+  /**
+   * An item built in several of the product's repositories (ADR-014) is released by the release
+   * that ships the last of its changes. This repository's release includes `pr`: record that it
+   * shipped (once), and return the latest merged change of each other repository that has not
+   * shipped yet. Empty for an item built here only, or once every change has shipped.
+   */
+  private async changesStillToShip(item: WorkItem, pr: PullRequestInfo, where: string): Promise<PullRequestInfo[]> {
+    const repo = this.repo;
+    if (!(repo instanceof RepositorySet)) return [];
+    const latest = new Map<string, PullRequestInfo>();
+    for (const p of await repo.pullRequestsFor(item.ref)) {
+      if (p.state !== "merged" || repo.isHere(p.ref) || !p.workItems.some((w) => w.id === item.ref.id)) continue;
+      const have = latest.get(p.ref.repository!);
+      if (!have || (p.mergedAt ?? "") > (have.mergedAt ?? "")) latest.set(p.ref.repository!, p);
+    }
+    if (!latest.size) return [];
+    const comments = await this.tracker.comments(item.ref);
+    const shipped = (p: PullRequestInfo) => comments.some((c) => c.body.includes(shippedMarker(p.ref, repo.here.name)));
+    const waiting = [...latest.values()].filter((p) => !shipped(p));
+    if (waiting.length && !shipped(pr)) {
+      await this.tracker.comment(
+        item.ref,
+        `**SDLC** shipped: ${where} includes this item's change in ${repo.here.name} (${pr.ref.display}). It is released once its other changes ship too: ${waiting.map((p) => p.ref.display).join(", ")}.\n\n${shippedMarker(pr.ref, repo.here.name)}`,
+      );
+    }
+    return waiting;
   }
 
   private releaseRules(): TransitionRule[] {
@@ -984,6 +1034,11 @@ export class SdlcService {
     for (const item of await this.tracker.query({ states })) {
       const pr = await this.deployedChange(repo, item, t.sha);
       if (!pr) continue;
+      const waiting = await this.changesStillToShip(item, pr, at);
+      if (waiting.length) {
+        run.results.push({ ref: item.ref, pullRequest: pr.ref, action: "waiting", reason: `Its changes in other repositories have not shipped yet: ${waiting.map((p) => p.ref.display).join(", ")}.` });
+        continue;
+      }
       const released = await this.releaseItem(item, `Released in ${at}.`, t.tag);
       if (released.done) {
         run.results.push({ ref: item.ref, pullRequest: pr.ref, action: "released" });
@@ -1052,6 +1107,65 @@ export class SdlcService {
       if ((await this.tracker.comments(item.ref)).some((c) => c.body.includes(marker))) items.push(item);
     }
     return { version: version.trim(), items, notes: renderReleaseNotes(version.trim(), items) };
+  }
+
+  /**
+   * The compliance export: every work item released in the period (`from` to `to`, YYYY-MM-DD,
+   * both days included; `to` is today when not given), traced to its requirement, the people who
+   * approved each step, its pull requests, test runs and validation report, with the exceptions a
+   * reviewer should look at first. Initiatives are not changes, so they are left out.
+   */
+  async audit(opts: { from: string; to?: string }): Promise<ComplianceReport> {
+    const now = this.now();
+    const to = opts.to ?? new Date(now).toISOString().slice(0, 10);
+    const isDay = (d: string) => {
+      const ms = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Date.parse(`${d}T00:00:00Z`) : Number.NaN;
+      return !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(d);
+    };
+    const reasons: string[] = [];
+    if (!isDay(opts.from)) reasons.push(`The period's first day, "${opts.from}", is not a date: write it as YYYY-MM-DD.`);
+    if (!isDay(to)) reasons.push(`The period's last day, "${to}", is not a date: write it as YYYY-MM-DD.`);
+    if (!reasons.length && opts.from > to) reasons.push(`The period starts (${opts.from}) after it ends (${to}): swap them.`);
+    if (reasons.length) throw new SdlcError("Cannot audit", reasons);
+
+    const start = Date.parse(`${opts.from}T00:00:00Z`);
+    const end = Date.parse(`${to}T00:00:00Z`) + 86_400_000;
+    const parents = new Map<string, { ref: string; title: string } | null>();
+    const parentOf = async (item: WorkItem) => {
+      const link = item.links.find((l) => l.kind === "parent");
+      if (!link) return null;
+      if (!parents.has(link.ref.id)) {
+        const p = await this.tracker.get(link.ref).catch(() => null);
+        parents.set(link.ref.id, p ? { ref: p.ref.display, title: p.title } : { ref: link.ref.display, title: "" });
+      }
+      return parents.get(link.ref.id)!;
+    };
+    const entries: TracedChange[] = [];
+    for (const item of await this.tracker.query({ states: ["released"] })) {
+      if (item.type === "initiative") continue;
+      // Not changed since before the period: released before it.
+      if (item.updatedAt && Date.parse(item.updatedAt) < start) continue;
+      const history = await this.historyOf(item.ref);
+      const released = [...history].reverse().find((e) => e.kind === "state-changed" && e.to === "released");
+      const at = released ? Date.parse(released.at) : Number.NaN;
+      if (!(at >= start && at < end)) continue;
+      const path = documentPath(item.references, "validation-report");
+      entries.push(
+        traceChange(
+          {
+            item,
+            history,
+            comments: await this.tracker.comments(item.ref),
+            pullRequests: this.repo ? await this.repo.pullRequestsFor(item.ref) : [],
+            report: { path, text: path && this.repo ? await this.repo.readFile(path) : null },
+            parent: await parentOf(item),
+          },
+          this.documents,
+        ),
+      );
+    }
+    entries.sort((a, b) => a.releasedAt.localeCompare(b.releasedAt));
+    return { from: opts.from, to, generatedAt: new Date(now).toISOString(), entries };
   }
 
   /** Bring a roadmap file's progress up to date from the work items that reference it. */
@@ -1152,34 +1266,71 @@ export class SdlcService {
       return done("stage-document");
     }
 
+    const designFor = designOf(pr.body);
+    if (designFor) {
+      const ref = this.tracker.parseRef(designFor);
+      const item = ref ? await this.tracker.get(ref).catch(() => null) : null;
+      if (!item || item.type === "initiative") {
+        checks.push({ name: "design", passed: false, detail: `"Design: ${designFor}" does not name a feature or bug.` });
+      } else {
+        checks.push(
+          item.state === "design"
+            ? { name: "design", passed: true, detail: `The design of ${item.ref.display}: merging it is its review.` }
+            : {
+                name: "design",
+                passed: false,
+                detail: `${item.ref.display} is in \`${item.state}\`, not \`design\`: a design is reviewed while its item is in design (the product owner's \`request-design\` puts it there).`,
+              },
+        );
+        checks.push(await this.designCheck(item, opts.readFile));
+      }
+      checks.push(independentApproval(pr));
+      return done("design");
+    }
+
+    const closing = this.repo?.closingReference?.({ backend: this.tracker.backend, id: "<n>", display: "#<n>" }) ?? "Closes #<n>";
     checks.push({
       name: "work item",
       passed: false,
       detail:
-        "It closes no work item. Add `Closes #<n>` for the item it delivers, or create one first " +
+        `It closes no work item. Add \`${closing}\` for the item it delivers, or create one first ` +
         "(`/kw:create-task` for engineering work nobody outside the team will notice). A stage " +
-        "document's pull request names its initiative instead (`Initiative: #<n>`). Branches " +
-        "matching `policy.prValidate.exempt` are not checked.",
+        "document's pull request names its initiative instead (`Initiative: #<n>`), and a design's " +
+        "names its item (`Design: #<n>`). Branches matching `policy.prValidate.exempt` are not checked.",
     });
     return done("unlinked");
   }
 
   // ------------------------------------------------------------------ pull request review
 
-  /** A pull request reference from its number (`12`, `#12`, `!12`). */
+  /**
+   * A pull request reference from its number (`12`, `#12`, `!12`), or in another of the product's
+   * repositories, as it is shown (`my-org/shop-api#12`, ADR-014).
+   */
   pullRequestRef(input: string | PullRequestRef): PullRequestRef {
     if (typeof input !== "string") return input;
     const repo = this.requireRepo();
-    const id = input.trim().replace(/^[#!]/, "");
-    if (!/^\d+$/.test(id)) throw new SdlcError(`Not a pull request number: "${input}"`);
+    const m = /^(?:(.+?)[#!])?[#!]?(\d+)$/.exec(input.trim());
+    if (!m) throw new SdlcError(`Not a pull request number: "${input}"`);
+    const [, repository, id] = m as unknown as [string, string | undefined, string];
+    if (repository && repo instanceof RepositorySet && !repo.isHere({ backend: repo.backend, id, display: "", repository })) {
+      if (!repo.names().includes(repository)) {
+        throw new SdlcError(`No pull request "${input}"`, [`${repository} is not one of this product's repositories: ${repo.names().join(", ")}.`]);
+      }
+      return { backend: repo.backend, id, display: input.trim(), repository };
+    }
+    if (repository && !(repo instanceof RepositorySet)) {
+      throw new SdlcError(`No pull request "${input}"`, ["This repository is its product's only one (no `repositories` or `extends` in .kworum/config.yml): give the pull request's number."]);
+    }
     return { backend: repo.backend, id, display: `#${id}` };
   }
 
-  /** A pull request, with pr-validate's checks run against its own files (read from its branch). */
+  /** A pull request, with pr-validate's checks run against its own files (read from its branch, in its repository). */
   async pullRequestView(input: string | PullRequestRef): Promise<PullRequestView> {
     const repo = this.requireRepo();
     const pullRequest = await repo.pullRequest(this.pullRequestRef(input));
-    const validation = await this.validatePullRequest(pullRequest.ref, { readFile: (path) => repo.readFile(path, pullRequest.branch) });
+    const own = repo instanceof RepositorySet ? repo.repositoryOf(pullRequest.ref) : repo;
+    const validation = await this.validatePullRequest(pullRequest.ref, { readFile: (path) => own.readFile(path, pullRequest.branch) });
     return { pullRequest, validation };
   }
 
@@ -1194,9 +1345,10 @@ export class SdlcService {
     const seen = new Set<string>();
     for (const item of await this.tracker.query({ states: ["review"] })) {
       for (const pr of await repo.pullRequestsFor(item.ref)) {
-        if (pr.state !== "open" || seen.has(pr.ref.id)) continue;
+        const key = `${pr.ref.repository ?? ""}#${pr.ref.id}`;
+        if (pr.state !== "open" || seen.has(key)) continue;
         if (sameLogin(pr.author?.login, me) || pr.approvals.some((a) => sameLogin(a.login, me))) continue;
-        seen.add(pr.ref.id);
+        seen.add(key);
         out.push({ item, pullRequest: pr });
       }
     }
@@ -1232,6 +1384,16 @@ export class SdlcService {
     if (reasons.length) throw new SdlcError(`Review refused for ${pr.ref.display}`, reasons);
     await repo.submitReview(pr.ref, { verdict: review.verdict, body: review.body.trim() });
     return { pullRequest: pr.ref, verdict: review.verdict, workItems: pr.workItems };
+  }
+
+  /** pr-validate, for a design's pull request: the item's design document is in it, complete. */
+  private async designCheck(item: WorkItem, readFile: (path: string) => Promise<string | null>): Promise<PullRequestCheck> {
+    const name = `${item.ref.display} design`;
+    const path = documentPath(item.references, "design") ?? `docs/sdlc/work/${item.ref.id}/design.md`;
+    const text = await readFile(path);
+    if (text === null) return { name, passed: false, detail: `\`${path}\` is not in this pull request: \`/kw:design\` writes it.` };
+    const lint = lintDocument(text, "design", this.documents);
+    return lint.ok ? { name, passed: true, detail: `\`${path}\` has every section.` } : { name, passed: false, detail: `\`${path}\`: ${lint.errors.join("; ")}` };
   }
 
   private async reportCheck(item: WorkItem, readFile: (path: string) => Promise<string | null>): Promise<PullRequestCheck> {
@@ -1840,8 +2002,19 @@ export class SdlcService {
     await this.tracker.comment(this.ref(input), markdown);
   }
 
+  /**
+   * Link two items; the backend records the inverse. A regression (`regression-of`, or its
+   * inverse `regressed-by` given the other way round) links a bug to a released item only.
+   */
   async link(from: string | WorkItemRef, kind: LinkKind, to: string | WorkItemRef): Promise<void> {
-    await this.tracker.link(this.ref(from), kind, this.ref(to));
+    let [a, k, b] = [this.ref(from), kind, this.ref(to)];
+    if (k === "regressed-by") [a, k, b] = [b, "regression-of", a];
+    if (k === "regression-of") {
+      const bug = await this.tracker.get(a);
+      const problems = regressionProblems({ type: bug.type, display: bug.ref.display }, await this.tracker.get(b));
+      if (problems.length) throw new SdlcError(`${a.display} not linked to ${b.display}`, problems);
+    }
+    await this.tracker.link(a, k, b);
   }
 
   // ------------------------------------------------------------------ internals
@@ -1903,6 +2076,19 @@ function auditComment(
   if (comment?.trim()) lines.push("", `> ${quote(comment)}`);
   for (const w of ev.warnings) lines.push("", `⚠️ ${w}`);
   return lines.join("\n");
+}
+
+/** Why an item cannot be recorded as a regression of `of` (none when it can). */
+function regressionProblems(bug: { type: WorkItemType; display?: string }, of: WorkItem): string[] {
+  const out: string[] = [];
+  if (bug.type !== "bug") {
+    out.push(`A regression is reported as a bug; ${bug.display ?? "this"} is a ${bug.type}. A problem found in work before its release is a defect under that item instead.`);
+  }
+  if (of.type === "initiative") out.push(`${of.ref.display} is an initiative: link the released feature or bug whose behaviour broke.`);
+  else if (of.state !== "released") {
+    out.push(`${of.ref.display} is in \`${of.state}\`, not released: only released work can regress. A problem found in it now is a defect under it (type defect, parent ${of.ref.display}).`);
+  }
+  return out;
 }
 
 /** pr-validate: the item a pull request closes has been accepted, and is not yet merged. */

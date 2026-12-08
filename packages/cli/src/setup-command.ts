@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { checkbox, confirm, input, select } from "@inquirer/prompts";
 import { parse as parseYaml } from "yaml";
 import { ROLES, type HostingProvider, type Person, type Role } from "@kworum-sdlc/core";
-import { createHosting, createRuntime } from "@kworum-sdlc/runtime";
+import { createHosting, loadRuntime } from "@kworum-sdlc/runtime";
 import {
   POLICY_PRESETS,
   STACK_PRESETS,
@@ -28,6 +28,8 @@ export interface SetupFlags {
   yes: boolean;
   force: boolean;
   answers?: string;
+  /** A code repository of a product built in several (ADR-014): its home. */
+  extends?: string;
 }
 
 const say = (s = "") => console.log(s);
@@ -69,6 +71,7 @@ export async function runSetup(mode: SetupMode, dirArg: string | undefined, flag
 
   let answers = suggestAnswers(facts, mode, { me, contributors });
   if (flags.answers) answers = mergeAnswers(answers, parseYaml(readFileSync(flags.answers, "utf8")) as Partial<SetupAnswers>);
+  if (flags.extends) answers = { ...answers, extends: flags.extends, bootstrapLabels: false };
   if (!flags.yes) answers = await ask(facts, answers, { hosting, me, contributors });
 
   const remote = hosting && answers.backend === "github" ? await hosting.repository(answers.target.owner, answers.target.repo) : undefined;
@@ -102,7 +105,7 @@ export async function runSetup(mode: SetupMode, dirArg: string | undefined, flag
 
   const result = await applyPlan(plan, {
     hosting,
-    runtime: (root) => createRuntime({ cwd: root }),
+    runtime: (root) => loadRuntime({ cwd: root }),
     log: (line) => say(line),
   });
   say("\nDone.");
@@ -213,11 +216,13 @@ async function ask(
         choices: facts.docs.map((d) => ({ name: `${d.path}  [${d.kind}]`, value: d, checked: Object.values(a.context).flat().includes(d.path) })),
         pageSize: 15,
       });
-      a.context = { overview: [], architecture: [], requirements: [], other: [] };
+      a.context = { overview: [], architecture: [], requirements: [], design: [], other: [] };
       for (const d of chosen) a.context[d.kind].push(d.path);
     }
   }
   a.stack.cloud = (await input({ message: "Cloud (optional, e.g. AWS, Azure)", default: a.stack.cloud ?? "" })) || undefined;
+  // A code repository of a product: roles, policy, environments and initiatives are its home's.
+  if (a.extends) return a;
 
   // People
   say("\nRoles: pick people, and/or type GitHub logins or teams (@org/team).");

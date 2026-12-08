@@ -40,6 +40,10 @@ it, use `kw_update_work_item` or `kw_comment`.
 - **Parent:** for a feature, offer the initiatives in progress (`kw_query_work_items` with
   `types: ["initiative"]`). A defect's parent is the item it was found in, and is required.
 - **References:** requirement ids and document paths the user mentions.
+- **Regression** (bug): if it breaks something that worked in a release, find the released item
+  that delivered that behaviour (`kw_query_work_items` with `states: ["released"]`) and ask the
+  user to confirm it. Pass it as `regressionOf`: the dashboard and the compliance export
+  (`kw audit`) report it against that item.
 - **Severity** (bug, defect): `critical` (data loss, security, or nobody can work), `major` (a
   main flow is broken, with a workaround or not), `minor` (cosmetic, or an edge case). Ask if it
   is not clear. Priority is how soon; severity is how bad.

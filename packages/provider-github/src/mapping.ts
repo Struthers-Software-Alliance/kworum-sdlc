@@ -204,11 +204,12 @@ export function eventsToHistory(ref: WorkItemRef, raw: GhIssueEvent[], created?:
 }
 
 /** Issue numbers a PR body closes ("Closes #12", "fixes owner/repo#3" for the same repo). */
-export function closingRefs(body: string | null | undefined, owner: string, repo: string): number[] {
+export function closingRefs(body: string | null | undefined, owner: string, repo: string, opts: { bare?: boolean } = {}): number[] {
   const out = new Set<number>();
   const re = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+(?:([\w.-]+)\/([\w.-]+))?#(\d+)/gi;
   for (const m of (body ?? "").matchAll(re)) {
-    const sameRepo = !m[1] || (m[1].toLowerCase() === owner.toLowerCase() && m[2]!.toLowerCase() === repo.toLowerCase());
+    // A bare #12 is the pull request's own repository's issue: it counts only when that repository holds the items.
+    const sameRepo = m[1] ? m[1].toLowerCase() === owner.toLowerCase() && m[2]!.toLowerCase() === repo.toLowerCase() : opts.bare !== false;
     if (sameRepo) out.add(Number(m[3]));
   }
   return [...out];

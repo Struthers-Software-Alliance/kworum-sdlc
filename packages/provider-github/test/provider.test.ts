@@ -326,6 +326,73 @@ describe("GitHubProvider: pull requests for a work item", () => {
   });
 });
 
+describe("GitHubProvider: a code repository whose work items are in another repository (ADR-014)", () => {
+  /** o/api's pull requests, and o/shop's issue timelines; records which repository each call named. */
+  function fakeCodeRepo(pulls: { number: number; body: string }[], crossRefs: Record<number, { number: number; repo: string }[]>) {
+    const calls: { call: string; repo: string }[] = [];
+    const created: { body: string }[] = [];
+    const octokit = {
+      issues: {
+        listEventsForTimeline: async (p: { owner: string; repo: string; issue_number: number }) => {
+          calls.push({ call: "timeline", repo: `${p.owner}/${p.repo}` });
+          return {
+            data: (crossRefs[p.issue_number] ?? []).map((x) => ({ event: "cross-referenced", source: { issue: { number: x.number, pull_request: {}, repository: { full_name: x.repo } } } })),
+          };
+        },
+      },
+      pulls: {
+        list: async (p: { owner: string; repo: string; state: string }) => {
+          calls.push({ call: "list", repo: `${p.owner}/${p.repo}` });
+          return { data: p.state === "open" ? pulls : [] };
+        },
+        get: async (p: { owner: string; repo: string; pull_number: number }) => {
+          calls.push({ call: "get", repo: `${p.owner}/${p.repo}` });
+          const x = pulls.find((y) => y.number === p.pull_number)!;
+          return {
+            data: {
+              number: x.number, title: "T", html_url: `https://github.com/o/api/pull/${x.number}`, state: "open", merged_at: null,
+              user: { login: "bob" }, head: { ref: "b" }, base: { ref: "main" }, body: x.body,
+            },
+          };
+        },
+        listReviews: async () => ({ data: [] }),
+        create: async (p: { body: string }) => {
+          created.push(p);
+          return { data: { number: 30, html_url: "https://github.com/o/api/pull/30", user: { login: "bob" } } };
+        },
+      },
+      paginate: async (fn: (p: unknown) => Promise<{ data: unknown[] }>, p: unknown) => (await fn(p)).data,
+    };
+    const gh = new GitHubProvider({ owner: "o", repo: "api", tracker: { owner: "o", repo: "shop" }, octokit: octokit as unknown as Octokit });
+    return { gh, calls, created };
+  }
+  const item = (n: number) => ({ backend: "github" as const, id: String(n), display: `#${n}` });
+
+  it("names the items by their repository, and shows its pull requests with its own", async () => {
+    const { gh, created } = fakeCodeRepo([{ number: 7, body: "Closes o/shop#5\n\nCloses #6 (this repository's issue, not a work item)" }], {});
+    expect(gh.closingReference(item(5))).toBe("Closes o/shop#5");
+    const ref = await gh.openPullRequest({ branch: "feature/issue-5-x", title: "#5: export", body: "The export.", closes: [item(5)] });
+    expect(ref.display).toBe("o/api#30");
+    expect(created[0]!.body).toBe("The export.\n\nCloses o/shop#5\n");
+    const pr = await gh.pullRequest({ backend: "github", id: "7", display: "o/api#7" });
+    expect(pr.ref.display).toBe("o/api#7");
+    expect(pr.workItems.map((w) => w.display)).toEqual(["#5"]);
+  });
+
+  it("finds an item's pull requests in this repository from the item's own timeline", async () => {
+    const { gh, calls } = fakeCodeRepo(
+      [
+        { number: 7, body: "A person opened it: GitHub linked it." },
+        { number: 8, body: "Closes o/shop#5" },
+      ],
+      { 5: [{ number: 7, repo: "o/api" }, { number: 3, repo: "o/shop" }] },
+    );
+    expect((await gh.pullRequestsFor(item(5))).map((p) => p.ref.display)).toEqual(["o/api#7", "o/api#8"]);
+    expect(calls.find((c) => c.call === "timeline")).toEqual({ call: "timeline", repo: "o/shop" });
+    expect(calls.filter((c) => c.call !== "timeline").every((c) => c.repo === "o/api")).toBe(true);
+  });
+});
+
 describe("GitHubProvider: deployments", () => {
   it("says which permission is missing when the token cannot read deployments", async () => {
     const octokit = {

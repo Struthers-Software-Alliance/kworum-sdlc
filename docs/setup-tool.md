@@ -10,6 +10,8 @@ through the SDLC.
 
 Both commands support `--dry-run` (show the plan, change nothing), `--answers <file.yml>`
 (pre-filled answers) and `--yes` (accept detected values and answers without prompting).
+`kw adopt --extends <home>` makes the repository one more code repository of a product whose
+home is elsewhere ([below](#a-code-repository-of-a-product-kw-adopt---extends)).
 
 ## Principles
 
@@ -70,3 +72,24 @@ date with the current version, in a pull request titled "Update the SDLC files":
   stops and says so;
 - the branch is `kworum/adopt`, or `kworum/adopt-2`, `-3`, … when that name is taken locally or
   on origin (as last fetched).
+
+## A code repository of a product (`kw adopt --extends`)
+
+A product built in several code repositories is tracked in one of them, its home
+([configuration](configuration.md#a-product-in-several-repositories)). `kw adopt --extends
+github:my-org/shop` puts another repository on the SDLC as one of the product's code
+repositories, in a pull request:
+
+- `.kworum/config.yml` holds `extends` and this repository's own settings: `repo`, `stack` and
+  `context`. The roles, policy and workflow are the home's, so there are no prompts for them;
+- `.github/workflows/kworum.yml` runs only this repository's part: pull request validation,
+  merges, deployments and tags. It passes the `KWORUM_TOKEN` secret to the action;
+- `.claude/testing.md` and the `CLAUDE.md` section, as for any repository. There is no
+  `docs/sdlc/README.md`, no issue forms and no labels: those are the home's;
+- it ends by saying what to do in the home (add this repository under `repositories`) and how to
+  store the token.
+
+Run with `--force` on a repository that already has a whole configuration, it keeps the
+repository's own settings (`repo`, `stack`, `context`, `exports`, `environments`, `release`,
+`policy.prValidate`) and removes the rest, which the home now holds. An initiative is not
+offered: initiatives are planned in the home.

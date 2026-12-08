@@ -238,6 +238,15 @@ describe("defects block the item they were found in", () => {
     expect(mem.commentsOf(parent).at(-1)!.body).toContain(`\`blocked\` cleared: defect ${d.display} reached \`testing\``);
   });
 
+  it("is tested by the tester who filed it with no separation-of-duties warning: its engineer fixed it", async () => {
+    const d = await defect(await inTesting(), "No reminder after a day");
+    await as("bob").update(d, { references: [`docs/sdlc/work/${d.id}/`] });
+    mem.setFile(`docs/sdlc/work/${d.id}/validation-report.md`, SCRIPT);
+    await toTesting(d);
+    await as("carol").recordTestRun(d, { environment: "local", steps: [pass(1), pass(2), pass(3)] });
+    expect((await as("carol").transition(d, "test-pass")).evaluation.warnings).toEqual([]);
+  });
+
   it("stays blocked while another defect is open; a cancelled one no longer counts", async () => {
     const parent = await inTesting();
     const first = await defect(parent, "No reminder");

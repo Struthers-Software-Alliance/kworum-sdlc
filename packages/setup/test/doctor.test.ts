@@ -115,6 +115,60 @@ describe("kw doctor", () => {
     expect((await automation(current)).status).toBe("ok");
   });
 
+  it("checks a code repository of a product offline: its own settings, no rules of its own, the code repository's workflow", async () => {
+    const code = "version: 1\nextends: github:acme/shop\nrepo: { backend: github, github: { owner: acme, repo: shop-api } }\n";
+    const workflow = renderWorkflow({ codeRepository: true });
+    const ok = await doctor({ cwd: repoWith({ ".kworum/config.yml": code, ".github/workflows/kworum.yml": workflow }), offline: true });
+    expect(ok).toEqual([
+      { status: "ok", name: "config", detail: expect.stringMatching(/\(version 1\): this repository's own settings; the rest is its home's, github:acme\/shop\.$/) },
+      { status: "ok", name: "automation", detail: ".github/workflows/kworum.yml is current." },
+    ]);
+
+    // The home's workflow file, a rule of its own, and a setting that is the product's.
+    const home = await doctor({ cwd: repoWith({ ".kworum/config.yml": code, ".github/workflows/kworum.yml": renderWorkflow(), ".kworum/gates.yml": "version: 1\n" }), offline: true });
+    expect(home.filter((c) => c.status !== "ok")).toEqual([
+      {
+        status: "fail",
+        name: "workflow",
+        detail: ".kworum/gates.yml is the product's, in its home (github:acme/shop).",
+        fix: "Delete it here, and make the change in github:acme/shop's .kworum/gates.yml: every repository applies the same rules.",
+      },
+      expect.objectContaining({ status: "warn", name: "automation", detail: ".github/workflows/kworum.yml differs from the one this kw writes (an older kw, or edited by hand)." }),
+    ]);
+    const shared = await doctor({ cwd: repoWith({ ".kworum/config.yml": `${code}roles: { engineer: [bob] }\n` }), offline: true });
+    expect(by(shared, "fail")).toEqual([
+      {
+        status: "fail",
+        name: "config",
+        detail: "`roles` is the product's, set in its home (github:acme/shop): every repository applies the same, so remove it here and change it there.",
+        fix: "Fix .kworum/config.yml: see docs/configuration.md for every setting.",
+      },
+    ]);
+  });
+
+  it("checks a code repository of a product online: its home, the sign-in, and whether the home lists it", async () => {
+    const home = "version: 1\ntracker: { backend: memory, memory: { user: bob } }\nroles: { product-owner: [alice], engineer: [bob] }\n";
+    const files = (listed: boolean) => ({
+      "shop/.kworum/config.yml": listed ? `${home}repositories: [../api]\n` : home,
+      "api/.kworum/config.yml": "version: 1\nextends: ../shop\nrepo: { backend: memory }\n",
+    });
+    const listed = await doctor({ cwd: join(repoWith(files(true)), "api") });
+    expect(listed.map((c) => [c.status, c.name, c.detail])).toEqual([
+      ["ok", "config", expect.stringMatching(/its home's, \.\.\/shop\.$/)],
+      ["ok", "home", "Reads the product's configuration, workflow and document types from ../shop."],
+      ["ok", "tracker", "Signed in to memory as bob (engineer)."],
+      ["ok", "repositories", "The product's repositories: api, shop."],
+    ]);
+    const unlisted = await doctor({ cwd: join(repoWith(files(false)), "api") });
+    expect(unlisted.find((c) => c.name === "repositories")).toEqual({
+      status: "warn",
+      name: "repositories",
+      detail:
+        "../shop does not list this repository (api) under repositories, so the home and the product's other repositories do not see its pull requests. An item with a change here could be released before that change ships.",
+      fix: "Add ../api to repositories in ../shop's .kworum/config.yml.",
+    });
+  });
+
   it("reports an unreadable standards source", async () => {
     const checks = await doctor({ cwd: repoWith({ ".kworum/config.yml": `${allRoles}standards: { devops: ./nowhere }\n` }) });
     expect(by(checks, "fail").find((c) => c.name === "standards")?.detail).toMatch(/No devops standards at/);

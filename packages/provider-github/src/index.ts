@@ -52,6 +52,8 @@ const INVERSE: Record<LinkKind, LinkKind | null> = {
   blocks: "blocked-by",
   "blocked-by": "blocks",
   relates: "relates",
+  "regression-of": "regressed-by",
+  "regressed-by": "regression-of",
 };
 
 /** GitHub REST API version this provider is written and conformance-tested against. */
@@ -70,6 +72,12 @@ export interface GitHubProviderOptions {
   defaultBranch?: string;
   /** Mirror parent links to GitHub sub-issues (default true). */
   subIssues?: boolean;
+  /**
+   * As a code repository: the repository whose issues are the work items, when it is another one
+   * (ADR-014). Its pull requests then name items as `owner/repo#12`, and are shown with this
+   * repository's name. Default: this repository.
+   */
+  tracker?: { owner: string; repo: string };
 }
 
 export function resolveGitHubToken(): string {
@@ -105,21 +113,51 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
   readonly repo: string;
   private readonly gh: Octokit;
   private readonly defaultBranch: string;
+  /** The branch files are read from: the configured default branch, or (unset) the repository's own. */
+  private readonly readBranch: string | undefined;
   private readonly subIssues: boolean;
   /** Open and recently closed pull requests' numbers and bodies, kept briefly (pullRequestsFor). */
   private pullBodies?: { at: number; pulls: Promise<{ number: number; body: string | null }[]> };
   readonly refs: RefCodec;
+  /** Where the work items are: this repository, or the tracker it serves as a code repository. */
+  private readonly items: { owner: string; repo: string };
 
   constructor(opts: GitHubProviderOptions) {
     this.owner = opts.owner;
     this.repo = opts.repo;
     this.gh = opts.octokit ?? createOctokit(opts.token);
     this.defaultBranch = opts.defaultBranch ?? "main";
+    this.readBranch = opts.defaultBranch;
     this.subIssues = opts.subIssues ?? true;
+    this.items = opts.tracker ?? { owner: opts.owner, repo: opts.repo };
     this.refs = {
       format: (r) => r.display,
       parse: (t) => this.parseRef(t),
     };
+  }
+
+  /** `owner/repo`: how the product's other repositories show this one's pull requests. */
+  get name(): string {
+    return `${this.owner}/${this.repo}`;
+  }
+
+  /** Whether the work items are in another repository (this one is a code repository of the tracker). */
+  private get itemsElsewhere(): boolean {
+    return !this.isThisRepo(this.items.owner, this.items.repo);
+  }
+
+  /** The work items a pull request's description closes. */
+  private closedBy(body: string | null | undefined): number[] {
+    return closingRefs(body, this.items.owner, this.items.repo, { bare: !this.itemsElsewhere });
+  }
+
+  /** A pull request of this repository, shown with the repository when the items are elsewhere. */
+  private prRef(n: number, url?: string): PullRequestRef {
+    return { backend: "github", id: String(n), display: this.itemsElsewhere ? `${this.name}#${n}` : `#${n}`, ...(url ? { url } : {}) };
+  }
+
+  closingReference(item: WorkItemRef): string {
+    return `Closes ${this.itemsElsewhere ? `${this.items.owner}/${this.items.repo}` : ""}#${item.id}`;
   }
 
   private get base() {
@@ -364,8 +402,8 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
     draft?: boolean;
     reviewers?: string[];
   }): Promise<PullRequestRef> {
-    const already = new Set(closingRefs(pr.body, this.owner, this.repo).map(String));
-    const closing = pr.closes.filter((r) => !already.has(r.id)).map((r) => `Closes #${r.id}`);
+    const already = new Set(this.closedBy(pr.body).map(String));
+    const closing = pr.closes.filter((r) => !already.has(r.id)).map((r) => this.closingReference(r));
     const body = closing.length ? `${pr.body.trimEnd()}\n\n${closing.join("\n")}\n` : pr.body;
     this.pullBodies = undefined;
     const { data } = await this.gh.pulls.create({
@@ -385,7 +423,7 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
         if ((e as { status?: number }).status !== 422) throw e;
       }
     }
-    return { backend: "github", id: String(data.number), display: `#${data.number}`, url: data.html_url };
+    return this.prRef(data.number, data.html_url);
   }
 
   async pullRequest(ref: PullRequestRef): Promise<PullRequestInfo> {
@@ -395,7 +433,7 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
     const latest = new Map<string, string>();
     for (const r of reviews) if (r.user && r.state !== "COMMENTED") latest.set(r.user.login, r.state);
     return {
-      ref: { backend: "github", id: String(data.number), display: `#${data.number}`, url: data.html_url },
+      ref: this.prRef(data.number, data.html_url),
       title: data.title,
       state: data.merged_at ? "merged" : data.state === "closed" ? "closed" : "open",
       author: data.user ? toPerson(data.user) : null,
@@ -403,7 +441,7 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
       base: data.base.ref,
       approvals: [...latest].filter(([, s]) => s === "APPROVED").map(([login]) => ({ login })),
       ...(data.merged_at ? { mergedAt: data.merged_at } : {}),
-      workItems: closingRefs(data.body, this.owner, this.repo).map((x) => this.mkRef(x)),
+      workItems: this.closedBy(data.body).map((x) => this.mkRef(x)),
       body: data.body ?? "",
     };
   }
@@ -412,11 +450,12 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
    * Pull requests that reference the item. GitHub links a pull request to the issues its body
    * mentions (a cross-reference in the issue's timeline), but not when the body was written with
    * the built-in GitHub Actions token: an agent or workflow opening the pull request leaves no link.
-   * So the open and recently closed pull requests whose body closes the item count too.
+   * So the open and recently closed pull requests whose body closes the item count too. Only this
+   * repository's pull requests: the item's issue may be in the tracker's repository (ADR-014).
    */
   async pullRequestsFor(item: WorkItemRef): Promise<PullRequestInfo[]> {
     const timeline = (await this.gh.paginate(this.gh.issues.listEventsForTimeline, {
-      ...this.base,
+      ...this.items,
       issue_number: Number(item.id),
       per_page: 100,
     })) as unknown as {
@@ -432,10 +471,10 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
       numbers.add(src.number);
     }
     for (const pr of await this.recentPullBodies()) {
-      if (closingRefs(pr.body, this.owner, this.repo).includes(Number(item.id))) numbers.add(pr.number);
+      if (this.closedBy(pr.body).includes(Number(item.id))) numbers.add(pr.number);
     }
     const out: PullRequestInfo[] = [];
-    for (const n of [...numbers].sort((a, b) => a - b)) out.push(await this.pullRequest({ backend: "github", id: String(n), display: `#${n}` }));
+    for (const n of [...numbers].sort((a, b) => a - b)) out.push(await this.pullRequest(this.prRef(n)));
     return out;
   }
 
@@ -464,7 +503,7 @@ export class GitHubProvider implements TrackerProvider, RepoProvider {
 
   async readFile(path: string, branch?: string): Promise<string | null> {
     try {
-      const { data } = await this.gh.repos.getContent({ ...this.base, path: path.replace(/^\.?\//, ""), ref: branch ?? this.defaultBranch });
+      const { data } = await this.gh.repos.getContent({ ...this.base, path: path.replace(/^\.?\//, ""), ...((branch ?? this.readBranch) ? { ref: branch ?? this.readBranch } : {}) });
       if (Array.isArray(data) || data.type !== "file" || !("content" in data)) return null;
       return Buffer.from(data.content, (data.encoding as BufferEncoding) || "base64").toString("utf8");
     } catch (e) {

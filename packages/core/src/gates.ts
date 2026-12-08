@@ -112,11 +112,25 @@ export class GateEngine {
   }
 }
 
-/** Who most recently moved the item into `state` (null if never, or unknown). */
+/** An owner set within this long of an item's creation was set by its creation rule. */
+const CREATION_WINDOW_MS = 60_000;
+
+/**
+ * Who most recently moved the item into `state` (null if never, or unknown). An item created in
+ * that state was put there by its creation rule, and the owner the rule gave it does the work
+ * there: a defect is fixed by its engineer, not the tester who filed it. So it is that owner, or
+ * the creator when the rule named nobody.
+ */
 export function lastActorInto(history: SdlcEvent[], state: State): Person | null {
   for (let i = history.length - 1; i >= 0; i--) {
     const e = history[i];
-    if (e?.kind === "state-changed" && e.to === state) return e.actor;
+    if (e?.kind !== "state-changed" || e.to !== state) continue;
+    if (e.from !== null) return e.actor;
+    const at = Date.parse(e.at);
+    for (const h of history) {
+      if (h.kind === "owner-changed" && h.owner && Math.abs(Date.parse(h.at) - at) <= CREATION_WINDOW_MS) return h.owner;
+    }
+    return e.actor;
   }
   return null;
 }

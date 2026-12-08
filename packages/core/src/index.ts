@@ -26,6 +26,8 @@ export * from "./attribution.js";
 export * from "./commands.js";
 export * from "./triage.js";
 export * from "./release.js";
+export * from "./compliance.js";
+export * from "./product.js";
 export * from "./lanes.js";
 export * from "./planning.js";
 export * from "./version.js";

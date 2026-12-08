@@ -16,9 +16,10 @@ export interface PullRequestValidation {
   pullRequest: PullRequestRef;
   /**
    * work: it closes work items. stage-document: it carries an initiative's stage document
-   * (`Initiative: <ref>` in its body). exempt: its branch is not checked. unlinked: none of these.
+   * (`Initiative: <ref>` in its body). design: an item's design (`Design: <ref>`). exempt: its
+   * branch is not checked. unlinked: none of these.
    */
-  kind: "work" | "stage-document" | "exempt" | "unlinked";
+  kind: "work" | "stage-document" | "design" | "exempt" | "unlinked";
   passed: boolean;
   checks: PullRequestCheck[];
 }
@@ -35,6 +36,11 @@ export function branchMatches(glob: string, branch: string): boolean {
 /** The initiative a stage-document pull request names (`Initiative: #12`), or null. */
 export function initiativeOf(body: string | undefined): string | null {
   return /^\s*Initiative:\s*(\S+)/m.exec(body ?? "")?.[1] ?? null;
+}
+
+/** The item a design's pull request names (`Design: #12`), or null. */
+export function designOf(body: string | undefined): string | null {
+  return /^\s*Design:\s*(\S+)/m.exec(body ?? "")?.[1] ?? null;
 }
 
 /** Someone other than the author approved it. */

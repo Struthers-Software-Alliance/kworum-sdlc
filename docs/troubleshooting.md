@@ -81,7 +81,9 @@ The workflow's own token cannot see an organization's teams. Use a GitHub App or
 
 **`pr-validate` fails with "It closes no work item".**
 All work is tracked. Link the item in the pull request's body (`Closes #42`), or create a task
-first (`/kw:create-task`) and link that.
+first (`/kw:create-task`) and link that. In a code repository of a product, the item is in the
+home: write its full reference, `Closes my-org/shop#42`. A bare `#42` there is the code
+repository's own issue.
 
 **`pr-validate` fails on "accepted".**
 The item is not in `development` or `review`: nobody accepted it, or it already merged. Accept
@@ -135,6 +137,19 @@ merge its pull request), or add the line by hand. `kw doctor` warns when the wor
 than the current one. The sweep's other steps (the gate check, the roadmap) still run.
 
 See [ADR-009](decisions/ADR-009-deployments.md).
+
+**An item built in two repositories did not release when one of them deployed.**
+It is released by the deployment or tag that ships the last of its changes. The repository that
+shipped first commented on the item with the pull requests still to ship. If one of them is in
+a repository missing from the home's `repositories`, the others do not see it: `kw doctor` in
+that repository says so.
+
+**A code repository's run fails with "Cannot read .kworum/config.yml from …, this product's home".**
+A workflow's own token reaches only its own repository. Store a token that can read the home and
+write its issues, and read the product's other repositories' pull requests, in the repository's
+`KWORUM_TOKEN` secret; the generated workflow passes it to the action as `product-token`
+([configuration](configuration.md#a-product-in-several-repositories)). Workflows written before
+this input existed lack it: run `kw adopt --force`.
 
 ## Claude Code
 

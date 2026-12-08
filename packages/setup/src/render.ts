@@ -1,5 +1,5 @@
 /** The files setup writes, rendered from the answers. Pure functions. */
-import { CONFIG_VERSION, INTAKE_FORM, KWORUM_VERSION, ROLES, slugify, type Role } from "@kworum-sdlc/core";
+import { CONFIG_VERSION, INTAKE_FORM, KWORUM_VERSION, OVERRIDABLE_POLICY, OVERRIDABLE_SETTINGS, OWN_SETTINGS, ROLES, slugify, type Role } from "@kworum-sdlc/core";
 import { isMap, parseDocument, stringify } from "yaml";
 import { POLICY_PRESETS, type SetupAnswers } from "./answers.js";
 import type { RepoFacts } from "./facts.js";
@@ -51,6 +51,55 @@ export function renderConfig(a: SetupAnswers, existing?: string): string {
     "",
   ].join("\n");
 }
+
+/**
+ * A code repository's configuration (ADR-014): the home it extends, the repository itself, what
+ * it is built with and the documents the agents read. Everything else is the home's. On a re-run
+ * (or when a repository already on the SDLC joins a product), the product's settings are removed
+ * and settings of its own added by hand (environments, release, exports, policy.prValidate) stay.
+ */
+export function renderCodeConfig(a: SetupAnswers & { extends: string }, existing?: string): string {
+  const config = {
+    version: CONFIG_VERSION,
+    extends: a.extends,
+    repo: {
+      backend: a.backend,
+      ...(a.backend === "github" ? { github: { owner: a.target.owner, repo: a.target.repo } } : {}),
+      defaultBranch: a.defaultBranch,
+      branchPattern: "feature/issue-{id}-{slug}",
+    },
+    stack: Object.fromEntries(Object.entries(a.stack).filter(([, v]) => (Array.isArray(v) ? v.length : v))),
+    context: contextWithInputs(a),
+  };
+  const doc = existing === undefined ? null : parseDocument(existing);
+  if (doc && !doc.errors.length && isMap(doc.contents)) {
+    const own = new Set<string>(["version", "extends", ...OWN_SETTINGS, ...OVERRIDABLE_SETTINGS, "policy"]);
+    for (const key of Object.keys((doc.toJS() as Record<string, unknown>) ?? {})) if (!own.has(key)) doc.delete(key);
+    const policy = doc.get("policy");
+    if (isMap(policy)) {
+      for (const key of Object.keys(policy.toJSON() as Record<string, unknown>)) if (!(OVERRIDABLE_POLICY as readonly string[]).includes(key)) policy.delete(key);
+      if (!policy.items.length) doc.delete("policy");
+    }
+    for (const path of [["version"], ["extends"], ["repo", "backend"], ["repo", "github"], ["repo", "defaultBranch"], ["stack"], ["context"]]) {
+      let value: unknown = config;
+      for (const k of path) value = (value as Record<string, unknown> | undefined)?.[k];
+      if (value === undefined) doc.deleteIn(path);
+      else doc.setIn(path, value);
+    }
+    if (!doc.hasIn(["repo", "branchPattern"])) doc.setIn(["repo", "branchPattern"], config.repo.branchPattern);
+    doc.commentBefore = CODE_CONFIG_HEADER(a.extends);
+    return doc.toString({ lineWidth: 0 });
+  }
+  return [`#${CODE_CONFIG_HEADER(a.extends).replace(/\n/g, "\n#")}`, "", stringify(config, { lineWidth: 0 }).trimEnd(), ""].join("\n");
+}
+
+const CODE_CONFIG_HEADER = (home: string) =>
+  [
+    " SDLC configuration for a code repository of a product built in several (ADR-014).",
+    ` The tracker, roles, policy, workflow and document types are its home's (${home}): change them there.`,
+    " Here: this repository, what it is built with, the documents the agents read, and, to differ",
+    " from the home's, environments, release and policy.prValidate.",
+  ].join("\n");
 
 /** The settings the setup questions decide. A re-run rewrites these and keeps everything else. */
 const ANSWERED: readonly (readonly string[])[] = [
@@ -105,7 +154,7 @@ export function inputDestinations(a: SetupAnswers): { source: string; dest: stri
 }
 
 function contextWithInputs(a: SetupAnswers) {
-  const ctx = { overview: [...a.context.overview], architecture: [...a.context.architecture], requirements: [...a.context.requirements], other: [...a.context.other] };
+  const ctx = { overview: [...a.context.overview], architecture: [...a.context.architecture], requirements: [...a.context.requirements], design: [...(a.context.design ?? [])], other: [...a.context.other] };
   for (const i of inputDestinations(a)) ctx[i.kind].push(i.dest);
   return Object.fromEntries(Object.entries(ctx).filter(([, v]) => v.length));
 }
@@ -148,7 +197,9 @@ export function renderClaudeSection(a: SetupAnswers): string {
   return [
     CLAUDE_SECTION_HEADING,
     "",
-    "This repository runs its work through the SDLC ([docs/sdlc/README.md](docs/sdlc/README.md)).",
+    a.extends
+      ? `This repository is one of a product's code repositories. Its work items, roles and rules are in the product's home, ${a.extends} (its docs/sdlc/README.md says how the team works); pull requests here name the home's items.`
+      : "This repository runs its work through the SDLC ([docs/sdlc/README.md](docs/sdlc/README.md)).",
     "",
     "- All work is tracked as issues and moves through gates: intake → ready → development → review →",
     "  testing → uat → released. Use the SDLC skills and the `kw_*` tools to read and move work;",
@@ -252,6 +303,23 @@ export function renderInitiativeReadme(a: SetupAnswers): string {
 }
 
 export function renderPrBody(facts: RepoFacts, a: SetupAnswers, files: { path: string; action: string; note?: string }[]): string {
+  if (a.extends) {
+    return [
+      `This pull request makes **${a.target.repo}** a code repository of the product whose home is ${a.extends} (ADR-014).`,
+      "",
+      "- Its work items, roles, policy and workflow are the home's: `.kworum/config.yml` here holds only this repository's own settings, and every run reads the rest from the home.",
+      "- Its pull requests name the home's items, and pr-validate checks them here as in every repository of the product.",
+      "- Its workflow validates pull requests and acts on merges, deployments and release tags. The home's workflow does triage, reminders, the digest and the dashboard.",
+      "",
+      "### Files",
+      "",
+      ...files.map((f) => `- \`${f.path}\`: ${f.action}${f.note ? ` (${f.note})` : ""}`),
+      "",
+      "Before merging: add this repository to `repositories` in the home's `.kworum/config.yml`, and store a token that reaches the home in this repository's `KWORUM_TOKEN` secret.",
+      "",
+      `_Generated by \`kw adopt --extends ${a.extends}\`._`,
+    ].join("\n");
+  }
   if (facts.has.sdlcConfig) {
     return [
       `This pull request brings **${a.project.name}**'s SDLC files up to date with the current version of Kworum.`,
@@ -349,7 +417,97 @@ export function renderIssueForm(type: "feature" | "bug"): string {
   ].join("\n");
 }
 
-export function renderWorkflow(): string {
+/**
+ * The CI workflow. A code repository of a product in several (ADR-014) validates its pull
+ * requests and acts on its merges, deployments and tags; its home's workflow does the rest once
+ * for the product (triage, comment commands, the gate check, reminders, the digest, the dashboard,
+ * the project board).
+ */
+export function renderWorkflow(opts: { codeRepository?: boolean } = {}): string {
+  return opts.codeRepository ? renderCodeWorkflow() : renderHomeWorkflow();
+}
+
+function renderCodeWorkflow(): string {
+  return `# Kworum SDLC, in a code repository of a product whose work items and rules are in its home
+# (extends in .kworum/config.yml). It checks this repository's pull requests (pr-validate), moves
+# their work items on when they merge (review → testing), notes where to test them when they are
+# deployed to the test environment, and releases them when they ship (release.trigger: a
+# production deployment or a tag); an item with changes in other repositories too is released when
+# the last of them ships. Triage, comment commands, the gate check, reminders, the digest and the
+# dashboard run in the home's workflow. Nothing is pushed to the default branch.
+name: Kworum SDLC
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review, closed]
+  pull_request_review:
+    types: [submitted, dismissed]
+  # Deployments made with a personal or app token. One made with a workflow's own GITHUB_TOKEN
+  # may start no workflow: report it from the deploy workflow too (input deployment-environment);
+  # the daily sweep also picks up the latest successful deployment to each environment.
+  deployment_status:
+  # A pushed tag releases what it includes when release.trigger is "tag" (ADR-012). A tag pushed
+  # with a workflow's own GITHUB_TOKEN starts no workflow: push it with a personal or app token.
+  push:
+    tags: ["**"]
+  release:
+    types: [published] # a release published on the page, with a new tag
+  schedule:
+    - cron: "23 5 * * *" # daily sweep for missed events
+  workflow_dispatch:
+
+permissions:
+  contents: write # release notes, and the roadmap's pull request (exports.roadmap)
+  pull-requests: write
+  deployments: read # the deployment sync reads them
+
+jobs:
+  # Merge and deployment sync and releases: one run at a time, none cancelled.
+  kworum:
+    if: >-
+      github.event_name != 'pull_request_review'
+      && (github.event_name != 'pull_request' || github.event.pull_request.merged)
+      && (github.event_name != 'deployment_status' || github.event.deployment_status.state == 'success')
+    concurrency:
+      group: kworum-sdlc
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ${KWORUM_ACTION}
+        with:
+          # A token that reaches the product's home (its issues and .kworum/) and its other
+          # repositories: this workflow's own token reaches only this repository (ADR-014).
+          product-token: \${{ secrets.KWORUM_TOKEN }}
+          # The home's workflow does these once for the product.
+          gate-check: "false"
+          triage: "false"
+          nudges: "false"
+          digest: "false"
+          dashboard: "false"
+          project: "false"
+          commands: "false"
+
+  # A pull request delivers accepted work, with its validation report, approved by someone other
+  # than its author. Make this job a required check to enforce it.
+  pr-validate:
+    if: github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.action != 'closed')
+    concurrency:
+      group: kworum-pr-\${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ${KWORUM_ACTION}
+        with:
+          product-token: \${{ secrets.KWORUM_TOKEN }}
+`;
+}
+
+function renderHomeWorkflow(): string {
   return `# Kworum SDLC: moves work items on when their pull requests merge (review → testing), when
 # their changes are deployed (environments in .kworum/config.yml: the test environment says where
 # to test) and when they are released (release.trigger: a production deployment or a tag),
@@ -412,6 +570,9 @@ jobs:
           digest-webhook: \${{ secrets.KWORUM_DIGEST_WEBHOOK }}
           # A token that can use GitHub Projects, for the project board (tracker.github.project).
           project-token: \${{ secrets.KWORUM_PROJECT_TOKEN }}
+          # A token that reads the product's other repositories, when it has some (repositories in
+          # .kworum/config.yml): this workflow's own token reaches only this repository (ADR-014).
+          product-token: \${{ secrets.KWORUM_TOKEN }}
 
   # A comment command ("/kw accept", "/kw help") on an issue, run as the person who wrote it,
   # through the same gates. Comments by bots, and on pull requests, are not commands.
@@ -431,6 +592,7 @@ jobs:
       - uses: ${KWORUM_ACTION}
         with:
           project-token: \${{ secrets.KWORUM_PROJECT_TOKEN }}
+          product-token: \${{ secrets.KWORUM_TOKEN }}
 
   # A pull request delivers accepted work, with its validation report, approved by someone other
   # than its author. Make this job a required check to enforce it.
@@ -447,5 +609,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ${KWORUM_ACTION}
+        with:
+          product-token: \${{ secrets.KWORUM_TOKEN }}
 `;
 }

@@ -74,6 +74,8 @@ const INVERSE: Record<LinkKind, LinkKind | null> = {
   blocks: "blocked-by",
   "blocked-by": "blocks",
   relates: "relates",
+  "regression-of": "regressed-by",
+  "regressed-by": "regression-of",
 };
 
 export interface MemoryProviderOptions {
@@ -89,6 +91,11 @@ export interface MemoryProviderOptions {
    * branches for pull requests (they cannot be pushed anywhere).
    */
   filesRoot?: string;
+  /**
+   * As one code repository of a product in several (ADR-014): its name. Its pull requests are
+   * shown with it (`api!3`). Without it, they are `!3`.
+   */
+  repository?: string;
 }
 
 export class MemoryProvider implements TrackerProvider, RepoProvider {
@@ -98,10 +105,13 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
   private readonly now: () => string;
   private readonly filesRoot: string | undefined;
   private readonly reviewers = new Map<string, string[]>();
+  /** Its name as one of a product's repositories, if it is one. */
+  readonly repository: string | undefined;
 
   constructor(opts: MemoryProviderOptions = {}) {
     this.stateFile = opts.stateFile;
     this.filesRoot = opts.filesRoot;
+    this.repository = opts.repository;
     this.now = opts.now ?? (() => new Date().toISOString());
     const loaded = this.stateFile && existsSync(this.stateFile) ? (JSON.parse(readFileSync(this.stateFile, "utf8")) as Snapshot) : null;
     this.s = loaded ?? {
@@ -366,7 +376,8 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
     if (!this.s.branches.includes(pr.branch) && !this.localBranch(pr.branch)) throw new Error(`No branch ${pr.branch}`);
     const id = String(this.s.nextPr++);
     if (pr.reviewers?.length) this.reviewers.set(id, pr.reviewers);
-    const ref: PullRequestRef = { backend: "memory", id, display: `!${id}`, url: `memory:pull/${id}` };
+    const where = this.repository ? `${this.repository}/` : "";
+    const ref: PullRequestRef = { backend: "memory", id, display: `${this.repository ?? ""}!${id}`, url: `memory:${where}pull/${id}` };
     this.s.pullRequests.push({
       ref,
       title: pr.title,
@@ -375,11 +386,16 @@ export class MemoryProvider implements TrackerProvider, RepoProvider {
       branch: pr.branch,
       base: this.s.branches[0] ?? "main",
       approvals: [],
-      workItems: pr.closes,
+      // Like a hosting service: the items it is told it closes, and those its description closes.
+      workItems: [...pr.closes, ...[...pr.body.matchAll(/\bCloses #(\d+)\b/gi)].map((m) => this.mkRef(m[1]!)).filter((r) => !pr.closes.some((c) => c.id === r.id))],
       body: pr.body,
     });
     this.save();
     return ref;
+  }
+
+  closingReference(item: WorkItemRef): string {
+    return `Closes #${item.id}`;
   }
 
   async pullRequest(ref: PullRequestRef): Promise<PullRequestInfo> {

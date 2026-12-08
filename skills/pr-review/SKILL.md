@@ -40,6 +40,10 @@ claim a check you did not run.
    planning skill and the standards require (`kw_standards` for an architecture proposal or an
    infrastructure request: "What the architect checks" or "What DevOps checks"). Then go to
    step 5.
+4. If `validation.kind` is `design` (an item's design, `docs/sdlc/work/<id>/design.md`),
+   review the design: every acceptance criterion is met by a screen or state, each screen has its
+   wording and behaviour, the states and errors are covered, it follows the design system under
+   `context.design`, and, for an engineer, it can be built. Then go to step 5.
 
 ## 2. Get the change, without touching the user's work
 
@@ -93,6 +97,9 @@ The report is the author's claim; check it.
    it: then it is a blocker, and say who decides.
 5. **Documentation.** Behaviour users or callers see changed, and the documentation it affects
    changed with it.
+6. **The design.** If the item has one (`docs/sdlc/work/<id>/design.md`), the screens, wording
+   and states the change shows match it, or the report's Discrepancies and Decisions explain
+   why not.
 
 ## 5. Draft the review
 

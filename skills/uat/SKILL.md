@@ -35,6 +35,8 @@ If the queue is empty, say so: items arrive here when a tester passes them.
    any evidence links. Note anything the tester flagged in the run's notes.
 4. If the item is under an initiative, read the initiative summary's capability it delivers, and
    check the build against it, not just against the criteria.
+5. If it has a design (`docs/sdlc/work/<id>/design.md`), check the flow, wording and states
+   against it.
 
 ## 3. Try it
 

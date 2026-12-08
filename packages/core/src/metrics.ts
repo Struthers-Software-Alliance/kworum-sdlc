@@ -62,7 +62,8 @@ export interface Dashboard {
   stages: ({ state: State } & Spread)[];
   cycleTime: Spread;
   testing: { runs: number; passed: number; passRate: number | null; firstTime: { items: number; passed: number } };
-  problems: { inTesting: number; inUat: number; elsewhere: number; bugs: number; escapeRate: number | null };
+  /** Defects found in testing, UAT or elsewhere; bugs (found after release), and how many of them are linked as regressions. */
+  problems: { inTesting: number; inUat: number; elsewhere: number; bugs: number; regressions: number; escapeRate: number | null };
   /** Items done in the period: with a committed date, done by it, whose date was moved, and without one. */
   commitments: { committed: number; onTime: number; moved: number; uncommitted: number; reliability: number | null };
   /** Expedited items (ADR-013) open now or done in the period: they skipped testing and UAT, so the team reviews them. */
@@ -183,11 +184,12 @@ export function computeDashboard(
   };
 
   const byRef = new Map(entries.map((e) => [e.item.ref.id, e]));
-  const problems = { inTesting: 0, inUat: 0, elsewhere: 0, bugs: 0, escapeRate: null as number | null };
+  const problems = { inTesting: 0, inUat: 0, elsewhere: 0, bugs: 0, regressions: 0, escapeRate: null as number | null };
   for (const e of entries) {
     const created = e.history.find((h) => h.kind === "created")?.at ?? e.item.createdAt;
     if (!created || !inPeriod(at(created))) continue;
     if (e.item.type === "bug") problems.bugs++;
+    if (e.item.type === "bug" && e.item.links.some((l) => l.kind === "regression-of")) problems.regressions++;
     if (e.item.type !== "defect") continue;
     const parent = e.item.links.find((l) => l.kind === "parent");
     const where = parent ? stateAt(byRef.get(parent.ref.id)?.history ?? [], at(created)) : null;
@@ -309,7 +311,7 @@ export function renderDashboard(db: Dashboard): string {
     "### Quality",
     "",
     `- Test runs: ${t.runs}, ${t.passed} passed (${pct(t.passRate)}). First-time pass: ${t.firstTime.passed} of ${t.firstTime.items} item(s).`,
-    `- Problems found: ${p.inTesting} in testing, ${p.inUat} in UAT, ${p.bugs} after release (bugs)${p.elsewhere ? `, ${p.elsewhere} other defect(s)` : ""}. Escape rate: ${pct(p.escapeRate)}.`,
+    `- Problems found: ${p.inTesting} in testing, ${p.inUat} in UAT, ${p.bugs} after release (bugs${p.regressions ? `, ${p.regressions} of them regressions of released work` : ""})${p.elsewhere ? `, ${p.elsewhere} other defect(s)` : ""}. Escape rate: ${pct(p.escapeRate)}.`,
     commitmentLine(db.commitments),
   );
   if (db.expedited.length) {
