@@ -14,7 +14,9 @@ called, the files it wrote, and its reply.
 
 The plugin's MCP server (`sdlc`) is not started: its tools answer from `mocks/sdlc/` (fixed answers captured
 from the real server, and for test-queue a stateful agent mock), so no tracker is touched.
-`mocks/sdlc/_tools.json` is the server's real tool list. Cases that need a repository build it in
+`mocks/sdlc/_tools.json` is the server's real tool list. The two agent cases have no mocks of their
+own, as they never call the tracker, so the harness leaves the server off for them and says so
+("has no mock and is NOT started"): that is expected. Cases that need a repository build it in
 `scaffold.sh` from their `fixture/` folder.
 
 ## Running
@@ -54,12 +56,20 @@ Each CI run uploads an `evals` artifact: the HTML report, `evals-result.json`, a
 transcript in `evals-traces/` (the folder named in that run's `tracePath`), to see why a case
 failed.
 
-**Known limit (Claude Code 2.1.337):** in an eval run the shell can read the workspace but write
-nowhere. The workspace, its `.git` and the temp directory are mounted read-only inside the Bash
-sandbox, although the Write and Edit tools can change files. So `git commit` and `git push` fail,
-and `dev-complete-seeded-bug` cannot get past committing its fix: it stops there and says so, which
-is the skill's right behaviour, and scores about 0.5. The workflow already lifts Ubuntu's AppArmor
-limit that kept the shell from starting at all.
+**Linux: keep the runs out of `/tmp`.** Each run's folder (its workspace, home and temp directory)
+is made in `$TMPDIR`, and on Linux the eval harness also denies the shell every write under `/tmp`,
+`/var/tmp`, `/dev/shm` and `/run/shm` (Claude Code 2.1.337). A denied path beats an allowed one, so
+with the usual `TMPDIR=/tmp` the shell cannot write even in the run's own workspace: `git commit`
+fails with "Read-only file system", although the Write and Edit tools still work. Point `TMPDIR` at
+a directory outside those and outside this repository, as the workflow does (`$RUNNER_TEMP/evals`):
+
+```sh
+mkdir -p -m 700 ~/.cache/kworum-evals
+TMPDIR=~/.cache/kworum-evals claude plugin eval . --trust-plugin --scaffold --allow-tools Bash Write Edit --ablation none
+```
+
+On Ubuntu 24.04 the shell's sandbox also cannot start inside the harness's own sandbox until
+AppArmor's limit on nested user namespaces is lifted: see the workflow's "Install Claude Code" step.
 
 ## Adding a case
 

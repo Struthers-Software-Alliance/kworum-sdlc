@@ -68,6 +68,12 @@ jobs:
         env:
           CASE: ${{ inputs.case }}
         run: |
+          # Each run's folder (workspace, home, temp) is made in TMPDIR. On Linux the harness denies
+          # the shell every write under /tmp, /var/tmp, /dev/shm and /run/shm (Claude Code 2.1.337),
+          # and a denied path beats an allowed one: with the default TMPDIR=/tmp the shell could not
+          # write even in the run's own workspace (no git commit). Keep the runs outside them.
+          export TMPDIR="$RUNNER_TEMP/evals"
+          mkdir -p -m 700 "$TMPDIR"
           # --keep-temp keeps each run's folder, with its transcript, for the next step.
           args=(. --trust-plugin --scaffold --ablation none --threshold 0.8 --max-cost-usd 25
                 --model claude-sonnet-5-5 --judge-model claude-haiku-5-5 --no-publish --keep-temp
@@ -84,7 +90,7 @@ jobs:
         if: always() && steps.key.outputs.present == 'true'
         run: |
           mkdir -p evals-traces
-          for d in /tmp/claude-eval-*/; do
+          for d in "$RUNNER_TEMP"/evals/claude-eval-*/; do
             if [ -d "$d/out" ]; then cp -r "$d/out" "evals-traces/$(basename "$d")"; fi
           done
       - uses: actions/upload-artifact@v7
