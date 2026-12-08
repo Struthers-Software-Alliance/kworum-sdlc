@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 90
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # A key that is not scoped to a workspace needs the workspace's ID with every request.
+      ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
     steps:
       - name: API key
         id: key
@@ -40,23 +42,57 @@ jobs:
         if: steps.key.outputs.present == 'true'
         with:
           node-version: 24
-      # Claude Code, and the sandbox it needs before it grants a shell (bubblewrap, socat).
+      # Claude Code, and the sandbox it needs before it grants a shell (bubblewrap, socat). Every
+      # Bash call failed ("apply-seccomp: write /proc/self/setgroups (nested userns is
+      # capability-restricted ...)"): each eval run's Claude is inside the harness's sandbox, so
+      # the Bash sandbox is nested in it, and Ubuntu 24.04's AppArmor denies that. Lift it on this
+      # throwaway runner. (sandbox.enableWeakerNestedSandbox is no way out: the harness refuses a
+      # shell under it.)
       - name: Install Claude Code
         if: steps.key.outputs.present == 'true'
         run: |
           sudo apt-get update -q && sudo apt-get install -yq bubblewrap socat
-          npm install -g @anthropic-ai/claude-code
+          nested() { bwrap --dev-bind / / --unshare-user -- bwrap --dev-bind / / --unshare-user -- true; }
+          echo "AppArmor profiles for bwrap: $(ls /etc/apparmor.d | grep -i bwrap | tr '\n' ' ')"
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.apparmor_restrict_unprivileged_unconfined || true
+          nested && echo "Nested sandbox: starts as the runner comes." || echo "Nested sandbox: fails as the runner comes."
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          for p in /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/unprivileged_userns; do
+            if [ -f "$p" ]; then sudo apparmor_parser -R "$p" && echo "Unloaded $p"; fi
+          done
+          nested && echo "Nested sandbox: starts." || echo "::warning::Nested sandbox: still fails, so the cases that need a shell will fail."
+          npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
           claude --version
       - name: Run the evals
         if: steps.key.outputs.present == 'true'
         env:
           CASE: ${{ inputs.case }}
         run: |
+          # Each run's folder (workspace, home, temp) is made in TMPDIR. On Linux the harness denies
+          # the shell every write under /tmp, /var/tmp, /dev/shm and /run/shm (Claude Code 2.1.337),
+          # and a denied path beats an allowed one: with the default TMPDIR=/tmp the shell could not
+          # write even in the run's own workspace (no git commit). Keep the runs outside them.
+          export TMPDIR="$RUNNER_TEMP/evals"
+          mkdir -p -m 700 "$TMPDIR"
+          # --keep-temp keeps each run's folder, with its transcript, for the next step.
           args=(. --trust-plugin --scaffold --ablation none --threshold 0.8 --max-cost-usd 25
-                --model claude-sonnet-5-5 --judge-model claude-haiku-5-5 --no-publish
+                --model claude-sonnet-5-5 --judge-model claude-haiku-5-5 --no-publish --keep-temp
                 --report evals-report.html --json evals-result.json)
           if [ -n "$CASE" ]; then args+=(--case "$CASE"); fi
+          # Claude Code sends the headers in ANTHROPIC_CUSTOM_HEADERS with each request.
+          if [ -n "$ANTHROPIC_WORKSPACE_ID" ]; then
+            export ANTHROPIC_CUSTOM_HEADERS="anthropic-workspace-id: $ANTHROPIC_WORKSPACE_ID"
+          fi
           claude plugin eval "${args[@]}" --allow-tools Bash Write Edit
+      # Each run's transcript, to see why a case failed: evals-traces/<run folder>/trace.jsonl,
+      # named by each run's tracePath in evals-result.json.
+      - name: Keep the transcripts
+        if: always() && steps.key.outputs.present == 'true'
+        run: |
+          mkdir -p evals-traces
+          for d in "$RUNNER_TEMP"/evals/claude-eval-*/; do
+            if [ -d "$d/out" ]; then cp -r "$d/out" "evals-traces/$(basename "$d")"; fi
+          done
       - uses: actions/upload-artifact@v7
         if: always() && steps.key.outputs.present == 'true'
         with:
@@ -64,4 +100,5 @@ jobs:
           path: |
             evals-report.html
             evals-result.json
+            evals-traces/
           if-no-files-found: ignore
