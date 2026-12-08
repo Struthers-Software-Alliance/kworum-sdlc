@@ -324,6 +324,8 @@ describe("gate guard", () => {
     expect(itemIdFromBranch("feature/issue-42-csv-export", "feature/issue-{id}-{slug}")).toBe("42");
     expect(itemIdFromBranch("docs/phase-10-summary", "feature/issue-{id}-{slug}")).toBeNull();
     expect(itemIdFromBranch("bug/7", "{type}/{id}")).toBe("7");
+    // {type} is a work item type, so a design's branch is not read as its item's.
+    expect(itemIdFromBranch("design/7-checkout", "{type}/{id}-{slug}")).toBeNull();
   });
 
   it("finds the branches a push targets", () => {

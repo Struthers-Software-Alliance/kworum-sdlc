@@ -6,7 +6,7 @@ import type { TestCommand } from "./scan.js";
 
 export type SetupMode = "init" | "adopt";
 export type PolicyPreset = "solo" | "team" | "strict";
-export type DocContext = { overview: string[]; architecture: string[]; requirements: string[]; other: string[] };
+export type DocContext = { overview: string[]; architecture: string[]; requirements: string[]; design: string[]; other: string[] };
 
 export interface SetupAnswers {
   mode: SetupMode;
@@ -81,7 +81,7 @@ export function suggestAnswers(facts: RepoFacts, mode: SetupMode, s: Suggestions
   const origin = facts.git.origin;
   const me = s.me?.login;
   const people = suggestedPeople(facts, s);
-  const context: DocContext = { overview: [], architecture: [], requirements: [], other: [] };
+  const context: DocContext = { overview: [], architecture: [], requirements: [], design: [], other: [] };
   // "other" documents are offered but not selected by default: skills can still find them.
   for (const d of facts.docs) if (d.kind !== "other") context[d.kind].push(d.path);
   const detected = facts.stack;
@@ -104,7 +104,7 @@ export function suggestAnswers(facts: RepoFacts, mode: SetupMode, s: Suggestions
       packageManager: detected.packageManager,
     },
     testing: { frameworks: detected.testFrameworks, commands: detected.testCommands },
-    context: mode === "adopt" ? context : { overview: [], architecture: [], requirements: [], other: [] },
+    context: mode === "adopt" ? context : { overview: [], architecture: [], requirements: [], design: [], other: [] },
     inputs: { overview: [], architecture: [], requirements: [] },
     roles: me
       ? { "product-owner": [me], architect: [me], engineer: people.length ? people : [me], tester: [] }
@@ -147,7 +147,7 @@ export function withExistingConfig(a: SetupAnswers, c: Record<string, unknown>):
   }
   if (isRecord(c.context)) {
     const x = c.context;
-    out.context = { overview: strings(x.overview) ?? [], architecture: strings(x.architecture) ?? [], requirements: strings(x.requirements) ?? [], other: strings(x.other) ?? [] };
+    out.context = { overview: strings(x.overview) ?? [], architecture: strings(x.architecture) ?? [], requirements: strings(x.requirements) ?? [], design: strings(x.design) ?? [], other: strings(x.other) ?? [] };
   }
   const policy = presetOf(c.policy);
   if (policy) out.policy = policy;

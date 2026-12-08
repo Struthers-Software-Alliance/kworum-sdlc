@@ -258,6 +258,8 @@ export const RepoConfigSchema = z.object({
       overview: z.array(z.string()).default([]),
       architecture: z.array(z.string()).default([]),
       requirements: z.array(z.string()).default([]),
+      /** The design system: style guide, components, brand. The design skill follows it; the build and test skills check against it. */
+      design: z.array(z.string()).default([]),
       other: z.array(z.string()).default([]),
     })
     .optional(),

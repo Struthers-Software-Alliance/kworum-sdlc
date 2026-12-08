@@ -15,7 +15,7 @@ Kworum SDLC gives a team an AI-assisted lifecycle that runs from idea to release
 
 - **Your tracker stays the system of record.** Work items are GitHub issues today, with Azure DevOps work items planned. There is no extra service and no telemetry.
 - **Gates are enforced.** Requirements → acceptance → development → review → manual testing → UAT → release. Each transition checks roles, preconditions (acceptance criteria, linked PR, dependencies…) and separation of duties, and explains any refusal.
-- **One owner at a time.** Every hand-off sets the next owner and leaves an audit comment.
+- **One owner at a time.** Each item has exactly one owner, or none while it waits in a queue. Every hand-off sets the next owner and leaves an audit comment. Pairing is not modelled: one of the pair owns the item, and the other is named in its comments or commits.
 - **Skills do the busywork.** They write well-formed issues, plan tests before code, validate work against its acceptance criteria, and open PRs with a validation report. People make the judgment calls.
 - **Configurable.** Roles, separation-of-duties policy, the workflow itself (`.kworum/gates.yml`) and the document templates can all be changed per repo.
 
@@ -93,7 +93,8 @@ In Claude Code, from the repository:
 | `/kw:derive-backlog` | product owner | Backlog plan file of features with Given/When/Then criteria, checked by the `quality-validator` |
 | `/kw:derive-foundation-tasks` | engineer | Foundation plan of tasks (scaffold, CI, test harness, data, auth, observability, infrastructure, deploy) from the approved architecture |
 | `/kw:create-backlog` | product owner, engineer | Creates a reviewed backlog or foundation plan's items under the initiative (dry run first) |
-| `/kw:create-work-item` | anyone with a role | One feature, bug, defect or task, well formed |
+| `/kw:create-work-item` | anyone with a role | One feature, bug, defect or task, well formed; a bug can name the released item it regresses |
+| `/kw:design` | designer, product owner | An item sent to design: its flow, screens, states and accessibility, from the design system, as a document reviewed in a pull request; then hands it back |
 | `/kw:review-queue` | engineer | Ready work, most urgent first: accept or reject each item |
 | `/kw:review-queue --po` | product owner | Items to refine, rejected ones first: answer, revise and mark ready |
 | `/kw:create-task` | engineer | A task with a Definition of Done, straight into development |
@@ -113,6 +114,7 @@ kw demo                                # a folder to try the whole lifecycle in 
 kw whoami                              # your SDLC roles here
 kw get 42                              # gate, owner, and the transitions open to you
 kw transition 42 accept
+kw link 51 regression-of 42            # bug 51 breaks what released item 42 delivered
 kw backlog docs/sdlc/<initiative>/backlog-plan.md --dry-run
 kw next                                # what you can do now, by role: your queues, then your own work
 kw plan 7                              # where initiative #7's planning stands, and the next step
@@ -127,6 +129,7 @@ kw bootstrap                           # (re)create the SDLC labels
 kw triage --all --dry-run              # issues filed outside the tools that triage would bring into intake
 kw release 1.4.0 --dry-run             # what releasing 1.4.0 by hand would release, and its notes
 kw release-notes v1.4.0                # the notes of a released version
+kw audit --from 2026-10-01 --to 2026-12-31   # each change released then, traced to its requirement, approvals, tests and report
 kw transition --all uat-pass --dry-run # sign off the whole UAT queue together (without --dry-run)
 ```
 

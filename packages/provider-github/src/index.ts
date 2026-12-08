@@ -52,6 +52,8 @@ const INVERSE: Record<LinkKind, LinkKind | null> = {
   blocks: "blocked-by",
   "blocked-by": "blocks",
   relates: "relates",
+  "regression-of": "regressed-by",
+  "regressed-by": "regression-of",
 };
 
 /** GitHub REST API version this provider is written and conformance-tested against. */

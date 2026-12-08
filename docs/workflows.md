@@ -113,6 +113,26 @@ release:
   development, and on merge waits only for the release. The dashboard lists it for review
   afterwards.
 
+## What every shape shares
+
+- **One owner at a time.** Each item has exactly one owner, or none while it waits in a role's
+  queue, and each hand-off names the next. Pairing and mobbing are not modelled: one person owns
+  the item, and the others are named in its comments or in the commits (`Co-authored-by:`).
+- **A design step, when an item needs one.** The product owner sends a ready feature or bug to
+  `design` (`request-design`), and a designer or the product owner designs it with `/kw:design`:
+  a document reviewed in a pull request, following the design system under `context.design`.
+  Once it is merged, `design-complete` hands the item back for an engineer to accept. Teams with
+  no designer skip it.
+- **Regressions.** A bug that breaks what a released item delivered links to it with
+  `regression-of` (`/kw:create-work-item` asks, or `kw link <bug> regression-of <item>`). Only
+  released work can regress: a problem found before release is a defect under its item. The
+  dashboard counts the regressions among the bugs.
+- **Audits.** `kw audit --from 2026-10-01 --to 2026-12-31` lists each change released in the
+  period with its requirement, who accepted it, its pull requests and their approvals, its
+  validation report, its test runs and UAT, and any regression reported since. Exceptions come
+  first: work merged without an independent approval, without a report, or passed without a
+  test run.
+
 ## Changing the workflow itself
 
 When the roles, the policy and the lanes are not enough, `.kworum/gates.yml` replaces the states and

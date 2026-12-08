@@ -40,6 +40,32 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
   config (`tracker.memory.user`; `KWORUM_USER` still overrides it).
 - **[Your first ten minutes](docs/first-ten-minutes.md)**: a page for someone joining a team that
   uses Kworum, with the `claude plugin …` commands for editors where `/plugin` is not available.
+- **`kw audit --from <date> [--to <date>]`**, a compliance export: each change released in the
+  period, traced to its requirement and criteria, who accepted it, its pull requests and their
+  approvals, its validation report, its test runs, its UAT sign-off, and regressions reported
+  since. Exceptions are listed first: no merged pull request, a merge with no approval from
+  someone other than its author, a missing or incomplete report, testing passed with no test
+  run or after a failing one, an expedited change, and every warning in its audit trail.
+  `--json` gives the same as data.
+- **Regressions**: a bug can link to the released item whose behaviour it breaks
+  (`regression-of`; the item shows `regressed-by`). Only a bug can be a regression, and only of
+  released work: a problem found before release is a defect under its item. Set it when filing
+  (`/kw:create-work-item`, `kw_create_work_item`'s `regressionOf`) or later with the new
+  `kw link <ref> <kind> <ref>`. The dashboard counts the regressions among the bugs.
+- **Design** (`/kw:design`): a designer or the product owner designs an item the product owner
+  sent to `design`, as `docs/sdlc/work/<id>/design.md` (flow, screens, states and errors,
+  accessibility, open questions) with its images in `design/` beside it, reviewed in a pull
+  request. A pull request whose body has `Design: #<id>` is checked by pr-validate: the item is
+  in `design`, the document is complete, and someone other than its author approved it. The
+  build, review and UAT skills read the design, and check the change against it.
+- **`context.design`** lists the design system (style guide, components, brand) for the design
+  and build skills to follow. `kw adopt` finds such documents.
+- **`design-complete` now needs the item's design merged** (`requires: document:design`). A
+  repository with its own `.kworum/gates.yml` keeps its rule until it adds this.
+- An item's single owner is now said plainly in the docs: pairing is not modelled, and one of
+  the pair owns the item.
+- A tester who filed a defect is no longer warned about separation of duties when they test its
+  fix: the engineer fixed it, not them.
 - A recorded test run now carries the service's time, like every other record (it took the
   computer's clock).
 - **For the digest and the project board, run `kw adopt --force`** once this is released: it

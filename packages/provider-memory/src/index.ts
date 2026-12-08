@@ -74,6 +74,8 @@ const INVERSE: Record<LinkKind, LinkKind | null> = {
   blocks: "blocked-by",
   "blocked-by": "blocks",
   relates: "relates",
+  "regression-of": "regressed-by",
+  "regressed-by": "regression-of",
 };
 
 export interface MemoryProviderOptions {

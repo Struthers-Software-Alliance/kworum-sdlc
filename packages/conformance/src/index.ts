@@ -152,18 +152,22 @@ export function trackerConformance(
       expect(await env.tracker.get(await make(env, "no-severity", { type: "bug" }))).not.toHaveProperty("severity");
     });
 
-    it("links blocked-by with its inverse, and parents", { timeout }, async () => {
+    it("links blocked-by and regression-of with their inverses, and parents", { timeout }, async () => {
       const env = await setup();
       const parent = await make(env, "parent", { type: "initiative", acceptanceCriteria: [] });
       const a = await make(env, "a");
       const b = await make(env, "b");
+      const bug = await make(env, "regression", { type: "bug" });
       await env.tracker.link(a, "blocked-by", b);
       await env.tracker.link(a, "parent", parent);
+      await env.tracker.link(bug, "regression-of", b);
       const ia = await env.tracker.get(a);
       const ib = await env.tracker.get(b);
       expect(ia.links).toContainEqual({ kind: "blocked-by", ref: b });
       expect(ia.links).toContainEqual({ kind: "parent", ref: parent });
       expect(ib.links).toContainEqual({ kind: "blocks", ref: a });
+      expect(ib.links).toContainEqual({ kind: "regressed-by", ref: bug });
+      expect((await env.tracker.get(bug)).links).toContainEqual({ kind: "regression-of", ref: b });
       await eventually(window, async () => {
         const children = await env.tracker.query({ parent });
         expect(children.map((c) => c.ref.id)).toContain(a.id);

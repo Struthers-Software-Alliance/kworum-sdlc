@@ -34,6 +34,7 @@ For each queue, name the skill that works it:
 | Ready to test (`test-pass`) | `/test-queue` |
 | Waiting for UAT (`uat-pass`) | `/uat` |
 | To refine and mark ready (`mark-ready`) | `/review-queue --po` |
+| Designs to finish (`design-complete`) | `/design` |
 | Initiative Summaries to finish (`summary-complete`) | `/plan` |
 | Architecture proposals to approve (`approve-architecture`) | `/plan` (review and merge the proposal's pull request, then `kw_transition` with `approve-architecture`) |
 | Initiatives to close (`complete`) | `/plan` (`kw_transition` with `complete`) |

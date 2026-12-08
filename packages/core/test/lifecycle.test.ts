@@ -10,6 +10,7 @@ import {
   SdlcError,
   SdlcService,
   loadDocumentSchemas,
+  lastActorInto,
   loadGatesConfig,
   parseRepoConfig,
   type WorkItemRef,
@@ -204,6 +205,19 @@ describe("preconditions", () => {
 });
 
 describe("separation of duties", () => {
+  it("counts an item created in a state as moved there by the owner its creation rule named", () => {
+    const ref = { backend: "memory" as const, id: "9", display: "#9" };
+    const at = "2026-12-03T10:00:00Z";
+    const created = [
+      { kind: "created" as const, ref, actor: { login: "carol" }, at },
+      { kind: "state-changed" as const, ref, from: null, to: "development" as const, actor: { login: "carol" }, at },
+    ];
+    expect(lastActorInto([...created, { kind: "owner-changed", ref, owner: { login: "bob" }, actor: { login: "carol" }, at }], "development")).toEqual({ login: "bob" });
+    expect(lastActorInto(created, "development")).toEqual({ login: "carol" });
+    // A later move into the state is that mover's.
+    expect(lastActorInto([...created, { kind: "state-changed", ref, from: "development", to: "review", actor: { login: "bob" }, at }, { kind: "state-changed", ref, from: "review", to: "development", actor: { login: "alice" }, at }], "development")).toEqual({ login: "alice" });
+  });
+
   it("warns (by default) when the PO who readied an item accepts it as engineer", async () => {
     const ref = await readyFeature(); // alice readied it
     const r = await as("alice").transition(ref, "accept");

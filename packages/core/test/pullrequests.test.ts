@@ -8,6 +8,7 @@ import {
   RoleDirectory,
   SdlcService,
   branchMatches,
+  designOf,
   initiativeOf,
   loadDocumentSchemas,
   loadGatesConfig,
@@ -65,6 +66,23 @@ const REPORT = [
   "No documentation affected.",
   "## Discrepancies and Decisions",
   "None.",
+].join("\n\n");
+
+const DESIGN = [
+  "# Design",
+  "## Summary",
+  "AC-1: the reminder email.",
+  "## User Flow",
+  "1. Open the email.",
+  "## Screens",
+  "### Email",
+  "The reminder.",
+  "## States and Errors",
+  "None identified.",
+  "## Accessibility",
+  "A plain text alternative.",
+  "## Open Questions",
+  "None identified.",
 ].join("\n\n");
 
 async function feature(state: "intake" | "development" = "development"): Promise<WorkItemRef> {
@@ -153,6 +171,52 @@ describe("pull request validation", () => {
     const wrong = await openPr("docs/wrong", "Initiative: #999");
     const v = await as("alice").validatePullRequest(wrong, { readFile });
     expect(v.checks[0]).toMatchObject({ passed: false, detail: '"Initiative: #999" does not name an initiative.' });
+  });
+
+  it("checks a design's pull request: its item in design, its design complete, approved by someone else", async () => {
+    const ref = await feature("intake");
+    await as("alice").transition(ref, "mark-ready");
+    const path = `docs/sdlc/work/${ref.id}/design.md`;
+    const pr = await openPr(`design/${ref.id}-reminder`, `The reminder email.\n\nDesign: ${ref.display}`);
+    mem.approvePullRequest(pr, [{ login: "bob" }]);
+
+    const early = await as("alice").validatePullRequest(pr, { readFile });
+    expect(early).toMatchObject({ kind: "design", passed: false });
+    expect(early.checks.map((c) => c.detail)).toEqual([
+      `${ref.display} is in \`ready\`, not \`design\`: a design is reviewed while its item is in design (the product owner's \`request-design\` puts it there).`,
+      `\`${path}\` is not in this pull request: \`/kw:design\` writes it.`,
+      "Approved by @bob.",
+    ]);
+
+    await as("alice").transition(ref, "request-design");
+    files[path] = DESIGN.replace("## Accessibility\n\nA plain text alternative.\n\n", "");
+    expect((await as("alice").validatePullRequest(pr, { readFile })).checks[1]!.detail).toMatch(/Accessibility/);
+    files[path] = DESIGN;
+    expect(await as("alice").validatePullRequest(pr, { readFile })).toMatchObject({ kind: "design", passed: true });
+
+    const wrong = await openPr("design/999-x", "Design: #999");
+    expect((await as("alice").validatePullRequest(wrong, { readFile })).checks[0]).toMatchObject({
+      passed: false,
+      detail: '"Design: #999" does not name a feature or bug.',
+    });
+  });
+
+  it("hands a designed item back only once its design is merged", async () => {
+    const ref = await feature("intake");
+    await as("alice").transition(ref, "mark-ready");
+    await as("alice").transition(ref, "request-design");
+    const path = `docs/sdlc/work/${ref.id}/design.md`;
+    expect((await as("alice").evaluate(ref, "design-complete")).reasons).toEqual([
+      `The Design (${path}) is not on the default branch yet: merge its pull request first (that review is its approval).`,
+    ]);
+    mem.setFile(path, DESIGN);
+    const { item } = await as("alice").transition(ref, "design-complete");
+    expect(item).toMatchObject({ state: "ready", owner: null });
+  });
+
+  it("reads the item a design's pull request names", () => {
+    expect(designOf("The flow.\n\nDesign: #3\n")).toBe("#3");
+    expect(designOf("Designed by the team.")).toBeNull();
   });
 
   it("refuses a pull request with no work item, and skips exempt branches", async () => {

@@ -214,7 +214,7 @@ export function scanCi(root: string, files = listFiles(root)): CiFacts {
 
 // ------------------------------------------------------------------ documents
 
-export type DocKind = "overview" | "architecture" | "requirements" | "other";
+export type DocKind = "overview" | "architecture" | "requirements" | "design" | "other";
 
 export interface DocFact {
   path: string;
@@ -232,17 +232,19 @@ export function scanDocs(root: string, files = listFiles(root)): DocFact[] {
     const inDocs = /^(docs?|documentation|design|architecture|spec|specs|adr|decisions)\//i.test(path);
     const isRootReadme = /^readme\.(md|mdx|markdown|txt|rst|adoc)$/i.test(path);
     if (!inDocs && !isRootReadme && path.includes("/")) continue; // skip READMEs scattered through the code
-    if (!inDocs && !isRootReadme && !/^(architecture|design|overview|vision|requirements|spec|uses|prd)/i.test(name)) continue;
+    if (!inDocs && !isRootReadme && !/^(architecture|design|overview|vision|requirements|spec|uses|prd|style-?guide|brand)/i.test(name)) continue;
 
     let kind: DocKind = "other";
-    if (/(^|\/)(adrs?|decisions)\//i.test(path) || /architect|design|system|adr-?\d/i.test(name)) kind = "architecture";
+    // A design system or style guide (how the product looks) before technical design (architecture).
+    if (/design-?system|style-?guide|brand(ing)?\b|ui-?(kit|guide)|ux-?guide/i.test(name)) kind = "design";
+    else if (/(^|\/)(adrs?|decisions)\//i.test(path) || /architect|design|system|adr-?\d/i.test(name)) kind = "architecture";
     else if (/requirement|product-?uses|^uses\.|user-?stor|prd|spec/i.test(name)) kind = "requirements";
     else if (isRootReadme || /overview|vision|intro|product|about/i.test(name)) kind = "overview";
 
     docs.push({ path, kind, title: titleOf(readText(root, path)) || basename(path) });
   }
   // the root README first, then by kind and path
-  const order: DocKind[] = ["overview", "architecture", "requirements", "other"];
+  const order: DocKind[] = ["overview", "architecture", "requirements", "design", "other"];
   return docs.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.path.localeCompare(b.path));
 }
 

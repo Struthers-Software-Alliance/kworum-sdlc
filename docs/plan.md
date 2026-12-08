@@ -359,13 +359,17 @@ friction re-ranks the list.
      merge` standing in for the hosting service);
    - a first-ten-minutes page for a new teammate; the `claude plugin …` commands for editors
      where `/plugin` is not available (done: docs/first-ten-minutes.md).
-10. **Smaller gaps**:
+10. **Smaller gaps** (done):
     - a compliance export: `kw audit --from --to`, every change released in the period traced to
-      its requirement, approvals, test runs and validation report;
-    - a `regression-of` link from a new bug to the released item it regresses;
+      its requirement, approvals, test runs and validation report (done: exceptions first, from
+      the audit comments, the pull requests and the reports on the default branch);
+    - a `regression-of` link from a new bug to the released item it regresses (done: only a bug,
+      only to released work; counted on the dashboard and in the audit);
     - design work: a `design` skill for the design state, and a place for design files that the
-      skills read;
-    - the docs say plainly that each item has one owner and pairing is not modelled.
+      skills read (done: `/kw:design`, `docs/sdlc/work/<id>/design.md` reviewed in a pull request
+      that pr-validate checks, `design-complete` waiting for it, and `context.design` for the
+      design system);
+    - the docs say plainly that each item has one owner and pairing is not modelled (done).
 11. **Evals in CI**, once the repository has an `ANTHROPIC_API_KEY` secret (the user's decision):
     the first real score for `dev-complete`.
 
@@ -431,4 +435,4 @@ friction re-ranks the list.
 2. The tester's GitHub access to the pilot (open question 3), and the pilot's `.claude/testing.md` saying how to run formful locally for manual testing.
 3. Simon plans Phase 10 with `/kw:plan-initiative` ([pilot-formful.md §4](pilot-formful.md#4-first-initiative-phase-10)), then the architecture addendum and the backlog.
 4. The Phase 3 exit run: one Phase 10 item through accept → build → review → test → UAT.
-5. Phase 7, item 10 (smaller gaps), then item 8: several code repositories (ADR-014).
+5. Phase 7, item 8: several code repositories (ADR-014).

@@ -101,4 +101,8 @@ describe("plugin skills and subagents", () => {
     const result = lintDocument(read("skills/dev-complete/report-template.md"), "validation-report", loadDocumentSchemas());
     expect(result.errors).toEqual([]);
   });
+
+  it("the design template has every section the schema requires", () => {
+    expect(lintDocument(read("skills/design/template.md"), "design", loadDocumentSchemas()).errors).toEqual([]);
+  });
 });

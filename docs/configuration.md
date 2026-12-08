@@ -68,6 +68,7 @@ context:
   overview: [README.md]
   architecture: [docs/architecture.md]
   requirements: []
+  design: [docs/design-system.md]
   other: []
 
 standards:
@@ -164,7 +165,7 @@ groups.
 | `engineer` | Accepts ready work, builds it, opens pull requests, reviews others' |
 | `tester` | Tests merged work against its manual test script; raises defects |
 | `devops` | Reviews infrastructure requests; owns environments and deployments |
-| `designer` | The optional design step |
+| `designer` | The optional design step: designs an item the product owner sends to `design` (`/kw:design`) |
 
 A role nobody holds blocks the transitions only it can make: `kw doctor` lists them. When a
 transition hands an item to a role (`owner: role:tester`), the item is assigned to that role's
@@ -323,8 +324,15 @@ is enforced.
 ### `context`
 
 Existing documents the skills read before they write: `overview`, `architecture`,
-`requirements` and `other`, each a list of paths from the repository root. `kw adopt` fills it
-from what it finds.
+`requirements`, `design` and `other`, each a list of paths from the repository root. `kw adopt`
+fills it from what it finds. `design` is the design system (a style guide, components, the
+brand): `/kw:design` follows it, and the engineer builds to it.
+
+An item's own design is `docs/sdlc/work/<id>/design.md`, with its images in
+`docs/sdlc/work/<id>/design/`, beside the item's validation report. `/kw:design` writes it and
+opens its pull request with a line `Design: #<id>`, which `kw pr-validate` checks: the item is in
+`design`, the document has every section of the `design` type, and someone other than its author
+approved it. `design-complete` waits until it is merged.
 
 ### `standards`
 

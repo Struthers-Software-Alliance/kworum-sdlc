@@ -411,17 +411,19 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
         references: z.array(z.string()).optional().describe("Requirement ids, decision ids, document paths."),
         parent: RefArg.optional(),
         blockedBy: z.array(RefArg).optional(),
+        regressionOf: RefArg.optional().describe("Bugs only: the released item whose behaviour this bug breaks (a regression)."),
         notes: z.string().optional(),
       },
     },
     run(async (rt, a: {
       type: WorkItem["type"]; title: string; summary: string; acceptanceCriteria?: z.infer<typeof CriteriaInput>;
       definitionOfDone?: z.infer<typeof DodInput>; priority?: WorkItem["priority"]; references?: string[];
-      parent?: string; blockedBy?: string[]; notes?: string; severity?: Severity; expedite?: boolean; comment?: string;
+      parent?: string; blockedBy?: string[]; regressionOf?: string; notes?: string; severity?: Severity; expedite?: boolean; comment?: string;
     }) => {
       const links: WorkItemLink[] = [];
       if (a.parent) links.push({ kind: "parent", ref: rt.service.ref(a.parent) });
       for (const b of a.blockedBy ?? []) links.push({ kind: "blocked-by", ref: rt.service.ref(b) });
+      if (a.regressionOf) links.push({ kind: "regression-of", ref: rt.service.ref(a.regressionOf) });
       const { ref, warnings, flaggedParent, expedited } = await rt.service.create({
         type: a.type,
         title: a.title,
@@ -611,7 +613,8 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
     "kw_link",
     {
       title: "Link work items",
-      description: "Link two work items (parent, blocks, blocked-by, relates). The inverse link is recorded too.",
+      description:
+        "Link two work items (parent, blocks, blocked-by, relates, regression-of). The inverse link is recorded too. regression-of links a bug to the released item whose behaviour it breaks.",
       inputSchema: { from: RefArg, kind: z.enum(LINK_KINDS), to: RefArg },
     },
     run(async (rt, a: { from: string; kind: WorkItemLink["kind"]; to: string }) => {

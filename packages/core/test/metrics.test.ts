@@ -101,7 +101,7 @@ describe("dashboard", () => {
     expect(db.cycleTime).toEqual({ count: 1, median: 9, p85: 9 });
     expect(db.stages.find((s) => s.state === "development")).toEqual({ state: "development", count: 2, median: 2, p85: 2 });
     expect(db.testing).toEqual({ runs: 2, passed: 1, passRate: 0.5, firstTime: { items: 2, passed: 1 } });
-    expect(db.problems).toEqual({ inTesting: 1, inUat: 0, elsewhere: 0, bugs: 1, escapeRate: 0.5 });
+    expect(db.problems).toEqual({ inTesting: 1, inUat: 0, elsewhere: 0, bugs: 1, regressions: 0, escapeRate: 0.5 });
 
     const md = renderDashboard(db);
     expect(md).toContain("Cycle time (accepted → done): 1 item(s), median 9 d");

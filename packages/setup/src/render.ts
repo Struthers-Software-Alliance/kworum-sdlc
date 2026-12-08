@@ -105,7 +105,7 @@ export function inputDestinations(a: SetupAnswers): { source: string; dest: stri
 }
 
 function contextWithInputs(a: SetupAnswers) {
-  const ctx = { overview: [...a.context.overview], architecture: [...a.context.architecture], requirements: [...a.context.requirements], other: [...a.context.other] };
+  const ctx = { overview: [...a.context.overview], architecture: [...a.context.architecture], requirements: [...a.context.requirements], design: [...(a.context.design ?? [])], other: [...a.context.other] };
   for (const i of inputDestinations(a)) ctx[i.kind].push(i.dest);
   return Object.fromEntries(Object.entries(ctx).filter(([, v]) => v.length));
 }

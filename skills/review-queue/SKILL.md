@@ -121,4 +121,8 @@ first: an engineer is waiting on them.
 5. `kw_check_transition`, then `kw_transition` with `mark-ready`. It clears
    `needs-clarification` and the item returns to the engineers' queue. If it is refused, relay
    the reasons verbatim.
+
+   A ready feature or bug that needs a design before anyone builds it (a new screen or flow):
+   `kw_transition` with `request-design` sends it to the designers' queue, where `/design`
+   designs it and hands it back.
 6. Offer the next item.

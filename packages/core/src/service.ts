@@ -14,6 +14,7 @@ import {
   DEFAULT_PR_EXEMPT,
   branchMatches,
   independentApproval,
+  designOf,
   initiativeOf,
   type PullRequestCheck,
   type PullRequestValidation,
@@ -45,6 +46,7 @@ import type { RepoProvider, TrackerProvider } from "./providers.js";
 import { exportRoadmap, type RoadmapOptions, type RoadmapResult } from "./roadmap.js";
 import { RoleDirectory, sameLogin } from "./roles.js";
 import { documentPath } from "./documents.js";
+import { traceChange, type ComplianceReport, type TracedChange } from "./compliance.js";
 import { manualTestSteps, parseTestRuns, renderTestRun, runShortfalls, validateTestRun, type TestRun, type TestStepResult } from "./testing.js";
 import { PRIORITIES, REVIEW_VERDICTS, ROLES, SEVERITIES, SEVERITY_TYPES, STATES } from "./types.js";
 import type {
@@ -477,6 +479,10 @@ export class SdlcService {
     for (const name of rule.requires) {
       const failure = await getCheck(name)(like, { getItem: (r) => this.tracker.get(r) });
       if (failure) reasons.push(failure);
+    }
+    for (const l of draft.links ?? []) {
+      if (l.kind === "regressed-by") reasons.push("A new item is not regressed by another: link the bug to it instead (the bug's regression-of).");
+      if (l.kind === "regression-of") reasons.push(...regressionProblems({ type: draft.type }, await this.tracker.get(l.ref)));
     }
     if (reasons.length) throw new SdlcError(`Cannot create ${draft.type}`, reasons);
 
@@ -1054,6 +1060,65 @@ export class SdlcService {
     return { version: version.trim(), items, notes: renderReleaseNotes(version.trim(), items) };
   }
 
+  /**
+   * The compliance export: every work item released in the period (`from` to `to`, YYYY-MM-DD,
+   * both days included; `to` is today when not given), traced to its requirement, the people who
+   * approved each step, its pull requests, test runs and validation report, with the exceptions a
+   * reviewer should look at first. Initiatives are not changes, so they are left out.
+   */
+  async audit(opts: { from: string; to?: string }): Promise<ComplianceReport> {
+    const now = this.now();
+    const to = opts.to ?? new Date(now).toISOString().slice(0, 10);
+    const isDay = (d: string) => {
+      const ms = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Date.parse(`${d}T00:00:00Z`) : Number.NaN;
+      return !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(d);
+    };
+    const reasons: string[] = [];
+    if (!isDay(opts.from)) reasons.push(`The period's first day, "${opts.from}", is not a date: write it as YYYY-MM-DD.`);
+    if (!isDay(to)) reasons.push(`The period's last day, "${to}", is not a date: write it as YYYY-MM-DD.`);
+    if (!reasons.length && opts.from > to) reasons.push(`The period starts (${opts.from}) after it ends (${to}): swap them.`);
+    if (reasons.length) throw new SdlcError("Cannot audit", reasons);
+
+    const start = Date.parse(`${opts.from}T00:00:00Z`);
+    const end = Date.parse(`${to}T00:00:00Z`) + 86_400_000;
+    const parents = new Map<string, { ref: string; title: string } | null>();
+    const parentOf = async (item: WorkItem) => {
+      const link = item.links.find((l) => l.kind === "parent");
+      if (!link) return null;
+      if (!parents.has(link.ref.id)) {
+        const p = await this.tracker.get(link.ref).catch(() => null);
+        parents.set(link.ref.id, p ? { ref: p.ref.display, title: p.title } : { ref: link.ref.display, title: "" });
+      }
+      return parents.get(link.ref.id)!;
+    };
+    const entries: TracedChange[] = [];
+    for (const item of await this.tracker.query({ states: ["released"] })) {
+      if (item.type === "initiative") continue;
+      // Not changed since before the period: released before it.
+      if (item.updatedAt && Date.parse(item.updatedAt) < start) continue;
+      const history = await this.historyOf(item.ref);
+      const released = [...history].reverse().find((e) => e.kind === "state-changed" && e.to === "released");
+      const at = released ? Date.parse(released.at) : Number.NaN;
+      if (!(at >= start && at < end)) continue;
+      const path = documentPath(item.references, "validation-report");
+      entries.push(
+        traceChange(
+          {
+            item,
+            history,
+            comments: await this.tracker.comments(item.ref),
+            pullRequests: this.repo ? await this.repo.pullRequestsFor(item.ref) : [],
+            report: { path, text: path && this.repo ? await this.repo.readFile(path) : null },
+            parent: await parentOf(item),
+          },
+          this.documents,
+        ),
+      );
+    }
+    entries.sort((a, b) => a.releasedAt.localeCompare(b.releasedAt));
+    return { from: opts.from, to, generatedAt: new Date(now).toISOString(), entries };
+  }
+
   /** Bring a roadmap file's progress up to date from the work items that reference it. */
   async exportRoadmap(text: string, opts: RoadmapOptions): Promise<RoadmapResult> {
     const items = await this.tracker.query({});
@@ -1152,14 +1217,36 @@ export class SdlcService {
       return done("stage-document");
     }
 
+    const designFor = designOf(pr.body);
+    if (designFor) {
+      const ref = this.tracker.parseRef(designFor);
+      const item = ref ? await this.tracker.get(ref).catch(() => null) : null;
+      if (!item || item.type === "initiative") {
+        checks.push({ name: "design", passed: false, detail: `"Design: ${designFor}" does not name a feature or bug.` });
+      } else {
+        checks.push(
+          item.state === "design"
+            ? { name: "design", passed: true, detail: `The design of ${item.ref.display}: merging it is its review.` }
+            : {
+                name: "design",
+                passed: false,
+                detail: `${item.ref.display} is in \`${item.state}\`, not \`design\`: a design is reviewed while its item is in design (the product owner's \`request-design\` puts it there).`,
+              },
+        );
+        checks.push(await this.designCheck(item, opts.readFile));
+      }
+      checks.push(independentApproval(pr));
+      return done("design");
+    }
+
     checks.push({
       name: "work item",
       passed: false,
       detail:
         "It closes no work item. Add `Closes #<n>` for the item it delivers, or create one first " +
         "(`/kw:create-task` for engineering work nobody outside the team will notice). A stage " +
-        "document's pull request names its initiative instead (`Initiative: #<n>`). Branches " +
-        "matching `policy.prValidate.exempt` are not checked.",
+        "document's pull request names its initiative instead (`Initiative: #<n>`), and a design's " +
+        "names its item (`Design: #<n>`). Branches matching `policy.prValidate.exempt` are not checked.",
     });
     return done("unlinked");
   }
@@ -1232,6 +1319,16 @@ export class SdlcService {
     if (reasons.length) throw new SdlcError(`Review refused for ${pr.ref.display}`, reasons);
     await repo.submitReview(pr.ref, { verdict: review.verdict, body: review.body.trim() });
     return { pullRequest: pr.ref, verdict: review.verdict, workItems: pr.workItems };
+  }
+
+  /** pr-validate, for a design's pull request: the item's design document is in it, complete. */
+  private async designCheck(item: WorkItem, readFile: (path: string) => Promise<string | null>): Promise<PullRequestCheck> {
+    const name = `${item.ref.display} design`;
+    const path = documentPath(item.references, "design") ?? `docs/sdlc/work/${item.ref.id}/design.md`;
+    const text = await readFile(path);
+    if (text === null) return { name, passed: false, detail: `\`${path}\` is not in this pull request: \`/kw:design\` writes it.` };
+    const lint = lintDocument(text, "design", this.documents);
+    return lint.ok ? { name, passed: true, detail: `\`${path}\` has every section.` } : { name, passed: false, detail: `\`${path}\`: ${lint.errors.join("; ")}` };
   }
 
   private async reportCheck(item: WorkItem, readFile: (path: string) => Promise<string | null>): Promise<PullRequestCheck> {
@@ -1840,8 +1937,19 @@ export class SdlcService {
     await this.tracker.comment(this.ref(input), markdown);
   }
 
+  /**
+   * Link two items; the backend records the inverse. A regression (`regression-of`, or its
+   * inverse `regressed-by` given the other way round) links a bug to a released item only.
+   */
   async link(from: string | WorkItemRef, kind: LinkKind, to: string | WorkItemRef): Promise<void> {
-    await this.tracker.link(this.ref(from), kind, this.ref(to));
+    let [a, k, b] = [this.ref(from), kind, this.ref(to)];
+    if (k === "regressed-by") [a, k, b] = [b, "regression-of", a];
+    if (k === "regression-of") {
+      const bug = await this.tracker.get(a);
+      const problems = regressionProblems({ type: bug.type, display: bug.ref.display }, await this.tracker.get(b));
+      if (problems.length) throw new SdlcError(`${a.display} not linked to ${b.display}`, problems);
+    }
+    await this.tracker.link(a, k, b);
   }
 
   // ------------------------------------------------------------------ internals
@@ -1903,6 +2011,19 @@ function auditComment(
   if (comment?.trim()) lines.push("", `> ${quote(comment)}`);
   for (const w of ev.warnings) lines.push("", `⚠️ ${w}`);
   return lines.join("\n");
+}
+
+/** Why an item cannot be recorded as a regression of `of` (none when it can). */
+function regressionProblems(bug: { type: WorkItemType; display?: string }, of: WorkItem): string[] {
+  const out: string[] = [];
+  if (bug.type !== "bug") {
+    out.push(`A regression is reported as a bug; ${bug.display ?? "this"} is a ${bug.type}. A problem found in work before its release is a defect under that item instead.`);
+  }
+  if (of.type === "initiative") out.push(`${of.ref.display} is an initiative: link the released feature or bug whose behaviour broke.`);
+  else if (of.state !== "released") {
+    out.push(`${of.ref.display} is in \`${of.state}\`, not released: only released work can regress. A problem found in it now is a defect under it (type defect, parent ${of.ref.display}).`);
+  }
+  return out;
 }
 
 /** pr-validate: the item a pull request closes has been accepted, and is not yet merged. */

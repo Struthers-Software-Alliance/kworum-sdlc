@@ -213,7 +213,7 @@ async function ask(
         choices: facts.docs.map((d) => ({ name: `${d.path}  [${d.kind}]`, value: d, checked: Object.values(a.context).flat().includes(d.path) })),
         pageSize: 15,
       });
-      a.context = { overview: [], architecture: [], requirements: [], other: [] };
+      a.context = { overview: [], architecture: [], requirements: [], design: [], other: [] };
       for (const d of chosen) a.context[d.kind].push(d.path);
     }
   }

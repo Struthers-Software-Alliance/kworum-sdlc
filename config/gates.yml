@@ -132,6 +132,7 @@ transitions:
     to: ready
     roles: [designer, product-owner]
     types: [feature, bug]
+    requires: [document:design]
     owner: none
 
   - name: accept
