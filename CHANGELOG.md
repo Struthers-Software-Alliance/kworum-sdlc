@@ -71,6 +71,9 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 - The skills that write a document from a template of their own (the work plan, the validation
   report, the design, the backlog plan and the planning documents) now say the template is in
   the skill's folder. Claude looked for it in the repository first, then searched the whole disk.
+- The quality-validator no longer asks to revise a sound criterion. It treated an outcome that
+  something does not happen ("then no email is sent") as hard to observe. It also blamed a
+  criterion for a term whose value is another criterion's open question.
 - **A product in several code repositories**
   ([ADR-014](docs/decisions/ADR-014-several-repositories.md)): one repository, the product's
   home, holds the configuration they all share (tracker, roles, policy, workflow, document
