@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 90
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # A key that is not scoped to a workspace needs the workspace's ID with every request.
+      ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
     steps:
       - name: API key
         id: key
@@ -56,6 +58,10 @@ jobs:
                 --model claude-sonnet-5-5 --judge-model claude-haiku-5-5 --no-publish
                 --report evals-report.html --json evals-result.json)
           if [ -n "$CASE" ]; then args+=(--case "$CASE"); fi
+          # Claude Code sends the headers in ANTHROPIC_CUSTOM_HEADERS with each request.
+          if [ -n "$ANTHROPIC_WORKSPACE_ID" ]; then
+            export ANTHROPIC_CUSTOM_HEADERS="anthropic-workspace-id: $ANTHROPIC_WORKSPACE_ID"
+          fi
           claude plugin eval "${args[@]}" --allow-tools Bash Write Edit
       - uses: actions/upload-artifact@v7
         if: always() && steps.key.outputs.present == 'true'

@@ -45,7 +45,10 @@ makes. Results go to `evals/results/` (not committed).
 
 `.github/workflows/evals.yml` runs the suite on pull requests that change `skills/`, `agents/` or
 `evals/`, and by hand. It needs an `ANTHROPIC_API_KEY` repository secret; without one it skips
-with a notice.
+with a notice. A key created inside a workspace needs nothing else. A key that is not scoped to
+a workspace fails with "This API key is not scoped to a workspace": also store the workspace's
+ID (`wrkspc_…`, from the Console's workspace settings) in an `ANTHROPIC_WORKSPACE_ID` secret, and
+the workflow sends it with each request.
 
 ## Adding a case
 
