@@ -67,7 +67,9 @@ jobs:
         if: always() && steps.key.outputs.present == 'true'
         with:
           name: evals
+          # Each run's transcript (trace.jsonl), to see why a case failed.
           path: |
             evals-report.html
             evals-result.json
+            /tmp/claude-eval-*/out/
           if-no-files-found: ignore
