@@ -42,13 +42,18 @@ jobs:
         if: steps.key.outputs.present == 'true'
         with:
           node-version: 24
-      # Claude Code, and the sandbox it needs before it grants a shell (bubblewrap, socat).
+      # Claude Code, and the sandbox it needs before it grants a shell (bubblewrap, socat). Ubuntu
+      # 24.04's AppArmor limits unprivileged user namespaces, so the sandbox could not start and
+      # every Bash call failed ("apply-seccomp: write /proc/self/setgroups ... Permission denied"):
+      # lift the limit on this throwaway runner.
       - name: Install Claude Code
         if: steps.key.outputs.present == 'true'
         run: |
           sudo apt-get update -q && sudo apt-get install -yq bubblewrap socat
-          npm install -g @anthropic-ai/claude-code
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
           claude --version
+          bwrap --ro-bind / / --unshare-user --unshare-net true && echo "The sandbox starts."
       - name: Run the evals
         if: steps.key.outputs.present == 'true'
         env:
