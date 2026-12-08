@@ -32,6 +32,12 @@ export interface SetupAnswers {
   /** An optional first initiative to open (e.g. "MVP", "Phase 10"). */
   initiative?: { title: string; summary?: string };
   bootstrapLabels: boolean;
+  /**
+   * A code repository of a product built in several (ADR-014): its home, as `github:<owner>/<repo>`
+   * or a folder. Its configuration then holds only what is its own; roles, policy and the rest are
+   * the home's, so they are not asked.
+   */
+  extends?: string;
 }
 
 /** Transitions whose separation-of-duties policy the presets set. */
@@ -151,6 +157,12 @@ export function withExistingConfig(a: SetupAnswers, c: Record<string, unknown>):
   }
   const policy = presetOf(c.policy);
   if (policy) out.policy = policy;
+  // A code repository of a product stays one on a re-run (ADR-014).
+  const home = str(c.extends);
+  if (home) {
+    out.extends = home;
+    out.bootstrapLabels = false;
+  }
   return out;
 }
 

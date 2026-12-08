@@ -4,7 +4,7 @@
  * workflow file); then, with a valid config, the tracker sign-in and the standards sources.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import {
   CONFIG_VERSION,
   KWORUM_VERSION,
@@ -14,12 +14,15 @@ import {
   loadGatesConfig,
   parseRepoConfig,
   readYamlFile,
+  RepositorySet,
+  extendsProblems,
+  repositorySource,
   unknownConfigKeys,
   type GatesConfig,
   type RepoConfig,
   type Role,
 } from "@kworum-sdlc/core";
-import { createRuntime, type RuntimeOptions } from "@kworum-sdlc/runtime";
+import { PRODUCT_TOKEN_ENV, createRuntime, loadRuntime, type Runtime, type RuntimeOptions } from "@kworum-sdlc/runtime";
 import { WORKFLOW_PATH } from "./facts.js";
 import { KWORUM_ACTION_REPO, renderWorkflow } from "./render.js";
 
@@ -56,11 +59,23 @@ export async function doctor(opts: DoctorOptions): Promise<Check[]> {
 
   let raw: unknown;
   let config: RepoConfig | undefined;
+  /** The product's home, when this is one of its code repositories (ADR-014). */
+  let home: string | undefined;
   try {
     raw = readYamlFile(path);
-    config = parseRepoConfig(raw);
-    const v = (raw as { version?: unknown }).version;
-    add("ok", "config", `${path} (version ${CONFIG_VERSION}${v === undefined ? ", assumed: the file has no version" : ""}).`);
+    const v = (raw as { version?: unknown } | null)?.version;
+    const version = `version ${CONFIG_VERSION}${v === undefined ? ", assumed: the file has no version" : ""}`;
+    const ext = (raw as { extends?: unknown } | null)?.extends;
+    if (typeof ext === "string") {
+      home = ext;
+      repositorySource(ext, "extends");
+      const problems = extendsProblems(raw as Record<string, unknown>, ext);
+      if (problems.length) throw new Error(problems.join("\n"));
+      add("ok", "config", `${path} (${version}): this repository's own settings; the rest is its home's, ${ext}.`);
+    } else {
+      config = parseRepoConfig(raw);
+      add("ok", "config", `${path} (${version}).`);
+    }
   } catch (e) {
     add("fail", "config", (e as Error).message, "Fix .kworum/config.yml: see docs/configuration.md for every setting.");
   }
@@ -70,6 +85,7 @@ export async function doctor(opts: DoctorOptions): Promise<Check[]> {
       add("warn", "config", `Settings this kw does not know, and ignores: ${unknown.join(", ")}.`, "Check their spelling against docs/configuration.md, or update kw if they are newer.");
     }
   }
+  if (home !== undefined) return checks.some((c) => c.status === "fail") ? checks : [...checks, ...(await codeRepositoryChecks(root, home, raw, opts))];
 
   let gates: GatesConfig | undefined;
   const custom = (file: string) => {
@@ -107,20 +123,15 @@ export async function doctor(opts: DoctorOptions): Promise<Check[]> {
 
   if (!config || !usable || opts.offline) return checks;
 
-  let rt: ReturnType<typeof createRuntime>;
+  let rt: Runtime;
   try {
     rt = createRuntime({ ...opts.runtime, cwd: root, config });
   } catch (e) {
     add("fail", "tracker", (e as Error).message);
     return checks;
   }
-  try {
-    const me = await rt.service.whoami();
-    if (me.roles.length) add("ok", "tracker", `Signed in to ${config.tracker.backend} as ${me.person.login} (${me.roles.join(", ")}).`);
-    else add("warn", "tracker", `Signed in to ${config.tracker.backend} as ${me.person.login}, who holds no SDLC role here.`, "Add the login (or a group it belongs to) under roles in .kworum/config.yml, if it should act.");
-  } catch (e) {
-    add("fail", "tracker", `Cannot use the ${config.tracker.backend} tracker: ${(e as Error).message}`, trackerFix(config));
-  }
+  checks.push(await signInCheck(rt));
+  checks.push(...(await productChecks(rt, root)));
   for (const domain of STANDARDS_DOMAINS) {
     if (!config.standards?.[domain]) continue;
     try {
@@ -132,6 +143,90 @@ export async function doctor(opts: DoctorOptions): Promise<Check[]> {
     }
   }
   return checks;
+}
+
+/** The tracker answers, and who the user is there. */
+async function signInCheck(rt: Runtime): Promise<Check> {
+  const { config } = rt;
+  const where = rt.product?.home ? `${rt.product.home}'s .kworum/config.yml (the product's home)` : ".kworum/config.yml";
+  try {
+    const me = await rt.service.whoami();
+    if (me.roles.length) return { status: "ok", name: "tracker", detail: `Signed in to ${config.tracker.backend} as ${me.person.login} (${me.roles.join(", ")}).` };
+    return {
+      status: "warn",
+      name: "tracker",
+      detail: `Signed in to ${config.tracker.backend} as ${me.person.login}, who holds no SDLC role here.`,
+      fix: `Add the login (or a group it belongs to) under roles in ${where}, if it should act.`,
+    };
+  } catch (e) {
+    const fix = trackerFix(config);
+    return { status: "fail", name: "tracker", detail: `Cannot use the ${config.tracker.backend} tracker: ${(e as Error).message}`, ...(fix ? { fix } : {}) };
+  }
+}
+
+/**
+ * A product in several repositories (ADR-014): the home lists this one, and each of the others
+ * can be read and is on the SDLC.
+ */
+async function productChecks(rt: Runtime, root: string): Promise<Check[]> {
+  const p = rt.product;
+  const set = rt.service.repo;
+  if (!p || !(set instanceof RepositorySet)) return [];
+  const out: Check[] = [];
+  if (p.home && !p.listed) {
+    const entry =
+      rt.config.repo?.backend === "github" ? `github:${p.here}` : relative(resolve(root, p.home), root).replace(/\\/g, "/") || ".";
+    out.push({
+      status: "warn",
+      name: "repositories",
+      detail: `${p.home} does not list this repository (${p.here}) under repositories, so the home and the product's other repositories do not see its pull requests. An item with a change here could be released before that change ships.`,
+      fix: `Add ${entry} to repositories in ${p.home}'s .kworum/config.yml.`,
+    });
+  }
+  for (const other of set.others) {
+    try {
+      if ((await other.provider.readFile(".kworum/config.yml")) === null) {
+        out.push({
+          status: "warn",
+          name: "repositories",
+          detail: `${other.name} has no .kworum/config.yml on its default branch (or the token cannot see the repository): it is not on the SDLC yet.`,
+          fix: `Run "kw adopt --extends <the home>" in it, and check that the token reaches it (in a workflow, the ${PRODUCT_TOKEN_ENV} secret).`,
+        });
+      }
+    } catch (e) {
+      out.push({ status: "fail", name: "repositories", detail: `Cannot read ${other.name}: ${(e as Error).message}`, fix: `In a workflow, store a token that can read it in the ${PRODUCT_TOKEN_ENV} secret; from a terminal, check "gh auth status".` });
+    }
+  }
+  if (!out.length) out.push({ status: "ok", name: "repositories", detail: `The product's repositories: ${[p.here, ...p.others].join(", ")}.` });
+  return out;
+}
+
+/** A code repository of a product (ADR-014): only its own settings here, the rest read from its home. */
+async function codeRepositoryChecks(root: string, home: string, raw: unknown, opts: DoctorOptions): Promise<Check[]> {
+  const out: Check[] = [];
+  for (const file of ["gates.yml", "documents.yml"]) {
+    if (existsSync(join(root, ".kworum", file))) {
+      out.push({
+        status: "fail",
+        name: "workflow",
+        detail: `.kworum/${file} is the product's, in its home (${home}).`,
+        fix: `Delete it here, and make the change in ${home}'s .kworum/${file}: every repository applies the same rules.`,
+      });
+    }
+  }
+  if ((raw as { repo?: { backend?: unknown } } | null)?.repo?.backend === "github") out.push(workflowFileCheck(root, "code"));
+  if (opts.offline || out.some((c) => c.status === "fail")) return out;
+  let rt: Runtime;
+  try {
+    rt = await loadRuntime({ ...opts.runtime, cwd: root });
+    out.push({ status: "ok", name: "home", detail: `Reads the product's configuration, workflow and document types from ${home}.` });
+  } catch (e) {
+    out.push({ status: "fail", name: "home", detail: firstLines(e) });
+    return out;
+  }
+  out.push(await signInCheck(rt));
+  out.push(...(await productChecks(rt, root)));
+  return out;
 }
 
 /** Each role the workflow needs that nobody holds: the transitions only it can make are stuck. */
@@ -162,7 +257,7 @@ function roleChecks(config: RepoConfig, gates: GatesConfig): Check[] {
   return out;
 }
 
-function workflowFileCheck(root: string): Check {
+function workflowFileCheck(root: string, kind: "home" | "code" = "home"): Check {
   const path = join(root, WORKFLOW_PATH);
   if (!existsSync(path)) {
     return { status: "warn", name: "automation", detail: `No ${WORKFLOW_PATH}: merges and deployments will not move work items on.`, fix: 'Run "kw adopt --force" to add it in a pull request.' };
@@ -171,7 +266,7 @@ function workflowFileCheck(root: string): Check {
   const text = normalize(readFileSync(path, "utf8"));
   const pin = actionPinCheck(text);
   if (pin) return pin;
-  if (text !== normalize(renderWorkflow())) {
+  if (text !== normalize(renderWorkflow({ codeRepository: kind === "code" }))) {
     return {
       status: "warn",
       name: "automation",

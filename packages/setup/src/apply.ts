@@ -10,7 +10,7 @@ export interface ApplyDeps {
   /** Needed when the plan creates a hosted repository. */
   hosting?: HostingProvider;
   /** Builds the SDLC runtime for the repository once its config has been written. */
-  runtime: (root: string) => Runtime;
+  runtime: (root: string) => Runtime | Promise<Runtime>;
   log?: (line: string) => void;
 }
 
@@ -96,19 +96,19 @@ export async function applyPlan(plan: SetupPlan, deps: ApplyDeps): Promise<Apply
         }
         break;
       case "open-pr": {
-        const rt = deps.runtime(plan.root);
+        const rt = await deps.runtime(plan.root);
         if (!rt.service.repo) throw new Error("No repository provider configured to open the pull request.");
         const pr = await rt.service.repo.openPullRequest({ branch: step.branch, base: step.base, title: step.title, body: step.body, closes: [] });
         result.pullRequestUrl = pr.url ?? pr.display;
         break;
       }
       case "bootstrap-labels": {
-        const rt = deps.runtime(plan.root);
+        const rt = await deps.runtime(plan.root);
         result.labels = (await rt.service.tracker.bootstrap?.()) ?? [];
         break;
       }
       case "create-initiative": {
-        const rt = deps.runtime(plan.root);
+        const rt = await deps.runtime(plan.root);
         try {
           const { ref } = await rt.service.create({ type: "initiative", title: step.title, summary: step.summary, references: step.references });
           result.initiative = ref.display;

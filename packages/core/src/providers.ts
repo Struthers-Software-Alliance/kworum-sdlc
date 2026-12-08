@@ -126,4 +126,10 @@ export interface RepoProvider {
    * only printed.
    */
   publishReleaseNotes?(tag: string, notes: string): Promise<string | null>;
+  /**
+   * The line a pull request's description names a work item it delivers with, as this repository
+   * writes it (`Closes #12`, or with the tracker's name when the items are in another repository).
+   * Used in refusals that say what to write. Optional: without it, the refusal is generic.
+   */
+  closingReference?(item: WorkItemRef): string;
 }

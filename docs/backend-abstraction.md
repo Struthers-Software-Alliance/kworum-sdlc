@@ -112,6 +112,7 @@ DevOps test project) on demand. This is how we keep the abstraction honest.
 | Roles | GitHub teams (`@org/product-owners`) | Azure DevOps security groups / teams |
 | Branch link | `Closes #N` in the PR, plus the development link | Development link on the work item, or `AB#N` when code is in GitHub |
 | PR | GitHub PR | Azure Repos PR (`Fixes AB#N` / work item links) |
+| A PR in another code repository of the product (ADR-014) | `Closes owner/repo#N`, the item by its full reference; shown as `owner/repo#5` | `AB#N`, as work items belong to the project, not a repository |
 | Server-side gate check | GitHub Action on `issues`, `pull_request` events running `kw check` | Azure Pipelines PR validation plus a service hook → Azure Function running `kw check` |
 | Released | Deployments API `success` on the production environment | Pipeline environment deployment `succeeded` on production |
 | Events | Webhooks / timeline API | Service hooks / work item updates API |
@@ -145,6 +146,12 @@ standards:                         # domain-owned knowledge bases, fetched at ru
   architecture: github:my-org/standards-architecture
   devops:       github:my-org/standards-devops
 ```
+
+A product built in several code repositories keeps this file whole in one of them, its home,
+which lists the others under `repositories`. Each other repository `extends` the home, with only
+its own `repo`, `stack`, `context` and `exports` ([ADR-014](decisions/ADR-014-several-repositories.md)).
+The runtime gives the core one `RepositorySet`, itself a `RepoProvider`, over the repository it
+runs in and the product's others, so the core never names a backend's repository.
 
 ## 6. Things that do not abstract cleanly (decided up front)
 

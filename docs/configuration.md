@@ -11,6 +11,10 @@ A repository on Kworum SDLC has up to three files under `.kworum/`:
 `kw doctor` checks all three, says what is wrong and how to fix it. Run it after editing any of
 them.
 
+A product built in several code repositories keeps these files in one of them, its home. The
+others extend it, and hold only their own settings: see
+[A product in several repositories](#a-product-in-several-repositories).
+
 ## `.kworum/config.yml`
 
 ```yaml
@@ -148,7 +152,7 @@ Where the code and pull requests live. Without it, the tracker's repository is u
 | Setting | Default | |
 |---|---|---|
 | `backend` | required | `github` or `memory` |
-| `github.owner`, `github.repo` | the tracker's | When the code is in a different repository from the issues |
+| `github.owner`, `github.repo` | the tracker's | When the code is in a different repository from the issues. For a product with several code repositories, see [below](#a-product-in-several-repositories) |
 | `defaultBranch` | `main` | The branch pull requests merge into |
 | `branchPattern` | `feature/issue-{id}-{slug}` | The branch `/kw:dev-work` creates for an item. `{id}` is the item's number, `{type}` its type, `{slug}` its title in lower case with dashes |
 
@@ -363,6 +367,83 @@ The daily sweep writes the dashboard to the workflow run's summary page whether 
 set. To serve the branch as a site, choose it in the repository's Settings → Pages ("Deploy from
 a branch"). The dashboard names items and people, so check who can see the site, which may be
 public even when the repository is private.
+
+## A product in several repositories
+
+A product built in several code repositories (a web front end, an API, a mobile app) is planned,
+tracked and released as one ([ADR-014](decisions/ADR-014-several-repositories.md)). One
+repository is the product's **home**. Its `.kworum/` holds what every repository shares: the
+tracker, roles, policy, project board, standards, the workflow (`gates.yml`) and the document
+types (`documents.yml`). Its initiative documents are there too. Its `repositories` lists the
+product's other code repositories:
+
+```yaml
+# .kworum/config.yml in the home, my-org/shop: a whole configuration, as above, and
+repositories:
+  - github:my-org/shop-api
+  - github:my-org/shop-mobile
+```
+
+Each code repository's `.kworum/config.yml` names the home with `extends`, and holds only its own
+settings:
+
+```yaml
+# .kworum/config.yml in my-org/shop-api
+version: 1
+extends: github:my-org/shop
+repo:
+  backend: github
+  github: { owner: my-org, repo: shop-api }
+stack: { languages: [Go], databases: [PostgreSQL] }
+environments: { test: api-staging, production: api-production }
+```
+
+| Setting | |
+|---|---|
+| `extends` | The home: `github:<owner>/<repo>`, with `@<ref>` to read a branch other than its default, or a folder, relative to this repository or absolute |
+| `repo` | Required. It names this repository |
+| `stack`, `context`, `exports` | This repository's own. The home's do not apply here |
+| `environments`, `release` | The home's, with the settings here over them |
+| `policy.prValidate` | The home's, unless set here |
+| Anything else | Refused, and so is a `gates.yml` or `documents.yml` here: they are the home's, so that an item moves by the same rules whichever repository moves it. The refusal names the setting to move to the home |
+
+The home's `repositories` are written in the same way: `github:<owner>/<repo>`, or a folder
+relative to the home. A home cannot itself extend another. Every run in a code repository reads
+the home's files from its default branch, so a change merged there applies to every repository
+on its next run.
+
+Across the product:
+
+- A code repository's pull request names its items by their full reference, `Closes
+  my-org/shop#12`, which GitHub also closes on merge. `/kw:dev-complete` writes it. A bare `#12`
+  there is the code repository's own issue, and `kw pr-validate` says what to write instead.
+- A pull request outside the home is shown with its repository (`my-org/shop-api#5`), and
+  `kw review my-org/shop-api#5` reads it from any of the product's repositories.
+- An item's pull requests are looked up in every repository: in its views, the review queue, the
+  audit and the roadmap. A stage document is read from the first repository that has it on its
+  default branch: the one `kw` runs in, then the home, then the others.
+- An item with changes in several repositories is released by the deployment or tag that ships
+  the last of them, in that release's version. Each repository that ships its change first notes
+  it on the item, with the changes still to ship.
+- Each repository's workflow does its own part. A code repository's validates its pull requests
+  and acts on its merges, deployments and tags. The home's does the rest, once for the product:
+  triage, comment commands, the gate check, reminders, the digest, the dashboard and the project
+  board.
+
+To add a code repository:
+
+1. Run `kw adopt --extends github:my-org/shop` in it. It opens a pull request with the code
+   repository's configuration and workflow.
+2. In the home, add `github:my-org/shop-api` under `repositories`, in a pull request there.
+3. Store a token in the `KWORUM_TOKEN` secret of every repository of the product, the home's
+   included. A workflow's own token reaches only its own repository, and the generated workflow
+   passes this one to the action as `product-token`. It needs, on every repository of the
+   product, read access to contents and pull requests, and on the home, read and write access to
+   issues. A fine-grained token or a GitHub App's token can be limited to the product's
+   repositories. Without it, a run that needs another repository fails and says so. From a
+   terminal, `kw` uses your own sign-in.
+4. Run `kw doctor` in it. It checks that the home can be read and lists this repository, and that
+   the product's other repositories are on the SDLC.
 
 ## `.kworum/gates.yml`
 

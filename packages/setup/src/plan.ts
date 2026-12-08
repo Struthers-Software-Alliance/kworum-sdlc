@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { parseRepoConfig, type RepositoryInfo } from "@kworum-sdlc/core";
+import { extendsProblems, parseRepoConfig, repositorySource, type RepositoryInfo } from "@kworum-sdlc/core";
 import type { SetupAnswers } from "./answers.js";
 import { WORKFLOW_PATH, type RepoFacts } from "./facts.js";
 import {
@@ -12,6 +12,7 @@ import {
   inputDestinations,
   renderClaudeMd,
   renderClaudeSection,
+  renderCodeConfig,
   renderConfig,
   renderInitiativeReadme,
   renderIssueForm,
@@ -111,9 +112,20 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
   }
   if (!a.target.owner || !a.target.repo) problems.push("The repository owner and name are required.");
   if (!a.project.name.trim()) problems.push("A project name is required.");
-  if (!a.roles.engineer?.length) problems.push("At least one engineer is required.");
-  if (!a.roles["product-owner"]?.length) warnings.push("No product owner: nobody will be able to mark work ready until one is added to .kworum/config.yml.");
-  if (!a.roles.tester?.length) warnings.push("No tester: merged work will wait in `testing` unassigned. Add testers, or customise the workflow in .kworum/gates.yml.");
+  // A code repository of a product (ADR-014) takes its roles from its home.
+  const home = a.extends;
+  if (home) {
+    try {
+      repositorySource(home, "--extends");
+    } catch (e) {
+      problems.push((e as Error).message);
+    }
+    if (a.initiative) problems.push("A code repository has no initiatives of its own: open them in the product's home.");
+  } else {
+    if (!a.roles.engineer?.length) problems.push("At least one engineer is required.");
+    if (!a.roles["product-owner"]?.length) warnings.push("No product owner: nobody will be able to mark work ready until one is added to .kworum/config.yml.");
+    if (!a.roles.tester?.length) warnings.push("No tester: merged work will wait in `testing` unassigned. Add testers, or customise the workflow in .kworum/gates.yml.");
+  }
   problems.push(...preflight(facts, a.mode, opts));
 
   const origin = facts.git.origin;
@@ -140,10 +152,20 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
   const files: PlannedFile[] = [];
   const rerun = facts.has.sdlcConfig;
   const read = (path: string) => readFileSync(join(root, path), "utf8");
-  const config = renderConfig(a, rerun ? read(".kworum/config.yml") : undefined);
-  parseRepoConfig(parseYaml(config)); // never write a config the runtime would reject
+  const existing = rerun ? read(".kworum/config.yml") : undefined;
+  const config = home ? renderCodeConfig({ ...a, extends: home }, existing) : renderConfig(a, existing);
+  // Never write a config the runtime would reject.
+  if (home) {
+    const wrong = extendsProblems(parseYaml(config) as Record<string, unknown>, home);
+    if (wrong.length) throw new SetupError(wrong);
+  } else parseRepoConfig(parseYaml(config));
 
-  files.push({ path: ".kworum/config.yml", action: facts.has.sdlcConfig ? "replace" : "create", content: config, note: "backend, roles, policy, environments, stack, document context" });
+  files.push({
+    path: ".kworum/config.yml",
+    action: facts.has.sdlcConfig ? "replace" : "create",
+    content: config,
+    note: home ? `the home it extends (${home}), this repository, stack, document context` : "backend, roles, policy, environments, stack, document context",
+  });
   const gitignore = join(root, ".gitignore");
   const ignored = existsSync(gitignore) ? readFileSync(gitignore, "utf8").split(/\r?\n/).map((l) => l.trim()) : null;
   const missing = WORKING_FILES.filter((l) => !ignored?.includes(l));
@@ -165,14 +187,18 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
     if (new RegExp(`^${CLAUDE_SECTION_HEADING}\\s*$`, "m").test(existing)) warnings.push("CLAUDE.md already has an SDLC section; left unchanged.");
     else files.push({ path: "CLAUDE.md", action: "append", content: renderClaudeSection(a), note: "SDLC section appended; existing content kept" });
   }
-  files.push({ path: "docs/sdlc/README.md", action: facts.has.teamReadme ? "replace" : "create", content: renderTeamReadme(a), note: "how the team works: roles, workflow, documents" });
+  // How the team works is the home's to say, as are the intake forms: issues are filed there.
+  if (!home) files.push({ path: "docs/sdlc/README.md", action: facts.has.teamReadme ? "replace" : "create", content: renderTeamReadme(a), note: "how the team works: roles, workflow, documents" });
   if (a.backend === "github") {
-    const note = "CI: merged pull requests move items to testing; gate check; pull request validation; roadmap progress";
-    if (!facts.has.workflow) files.push({ path: WORKFLOW_PATH, action: "create", content: renderWorkflow(), note });
+    const note = home
+      ? "CI: pull request validation; merged pull requests move items to testing; deployments and release tags release them"
+      : "CI: merged pull requests move items to testing; gate check; pull request validation; roadmap progress";
+    const workflow = renderWorkflow({ codeRepository: !!home });
+    if (!facts.has.workflow) files.push({ path: WORKFLOW_PATH, action: "create", content: workflow, note });
     // Generated in full: a re-run brings it up to date with the current version's jobs.
-    else if (opts.force) files.push({ path: WORKFLOW_PATH, action: "replace", content: renderWorkflow(), note: `${note} (current version; any edits to it show in the pull request's diff)` });
+    else if (opts.force) files.push({ path: WORKFLOW_PATH, action: "replace", content: workflow, note: `${note} (current version; any edits to it show in the pull request's diff)` });
     else warnings.push(`Kept the existing ${WORKFLOW_PATH}.`);
-    for (const type of ["feature", "bug"] as const) {
+    for (const type of home ? [] : (["feature", "bug"] as const)) {
       const path = ISSUE_FORM_PATHS[type];
       const formNote = `the ${type} form people outside the team file issues with; triage turns its answers into a work item`;
       if (!existsSync(join(root, path))) files.push({ path, action: "create", content: renderIssueForm(type), note: formNote });
@@ -236,16 +262,27 @@ export function buildPlan(facts: RepoFacts, a: SetupAnswers, opts: PlanOptions =
       { kind: "push", branch },
       { kind: "open-pr", branch, base: a.defaultBranch, title, body: renderPrBody(facts, a, files) },
     );
-    if (a.bootstrapLabels) steps.push({ kind: "bootstrap-labels" });
+    if (a.bootstrapLabels && !home) steps.push({ kind: "bootstrap-labels" });
     steps.push(...initiativeStep);
-    nextSteps.push("Review and merge the pull request with the team (check roles in .kworum/config.yml and commands in .claude/testing.md).");
+    if (home) {
+      const entry = a.backend === "github" ? `github:${a.target.owner}/${a.target.repo}` : "this repository";
+      nextSteps.push(
+        `In the home (${home}), add ${entry} under \`repositories\` in .kworum/config.yml, in a pull request there: the home and the product's other repositories then see this one's pull requests.`,
+        "Store a token in this repository's KWORUM_TOKEN secret (and the home's) that can read and write the home's issues and read the product's repositories: the workflow's own token reaches only its own repository.",
+        "Review and merge the pull request, then run `kw doctor` here: it checks that the home can be read and lists this repository.",
+      );
+    } else {
+      nextSteps.push("Review and merge the pull request with the team (check roles in .kworum/config.yml and commands in .claude/testing.md).");
+    }
     const noPrCi = facts.ci.system === "github-actions" && facts.ci.workflows.every((w) => !w.onPullRequest);
     if (noPrCi) nextSteps.push("Add a `pull_request` trigger to CI so validation reports can link to CI runs before merge.");
-    if (a.backend === "github" && !rerun) {
+    if (a.backend === "github" && !rerun && !home) {
       nextSteps.push("Open issues from before the SDLC: `kw triage --all --dry-run` lists them; `kw triage --all` brings them into intake, or leave them out.");
     }
   }
-  if (a.initiative) {
+  if (home) {
+    // Planning happens in the home.
+  } else if (a.initiative) {
     nextSteps.push(`Product owner: run \`/kw:plan-initiative\` in Claude Code for "${a.initiative.title}" (documents go in docs/sdlc/${slug}/).`);
   } else {
     nextSteps.push("Product owner: run `/kw:plan-initiative` for the first body of work, or `/kw:create-work-item` for single items.");

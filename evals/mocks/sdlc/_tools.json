@@ -1179,7 +1179,7 @@
           "number": {
             "type": "string",
             "minLength": 1,
-            "description": "Pull request number, e.g. \"12\" or \"#12\"."
+            "description": "Pull request number, e.g. \"12\" or \"#12\". In a product with several repositories, one in another of them with its repository, e.g. \"my-org/shop-api#5\"."
           }
         },
         "required": [
@@ -1201,7 +1201,7 @@
           "number": {
             "type": "string",
             "minLength": 1,
-            "description": "Pull request number, e.g. \"12\" or \"#12\"."
+            "description": "Pull request number, e.g. \"12\" or \"#12\". In a product with several repositories, one in another of them with its repository, e.g. \"my-org/shop-api#5\"."
           },
           "verdict": {
             "type": "string",

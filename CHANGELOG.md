@@ -68,8 +68,35 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
   fix: the engineer fixed it, not them.
 - A recorded test run now carries the service's time, like every other record (it took the
   computer's clock).
-- **For the digest and the project board, run `kw adopt --force`** once this is released: it
-  moves the workflow to the new action and passes the webhook and project secrets to it.
+- **A product in several code repositories**
+  ([ADR-014](docs/decisions/ADR-014-several-repositories.md)): one repository, the product's
+  home, holds the configuration they all share (tracker, roles, policy, workflow, document
+  types), and lists the others under `repositories`. Each other repository extends it
+  (`extends: github:my-org/shop`) and holds only its own settings (`repo`, `stack`, `context`,
+  `exports`, and its own `environments`, `release` and `policy.prValidate` if they differ). A
+  setting that is the home's is refused there, and the refusal says where it goes.
+  - Every run reads the home's settings, so a change merged there applies to every repository.
+  - A code repository's pull request closes the home's item by its full reference
+    (`Closes my-org/shop#12`), and is shown with its repository (`my-org/shop-api#5`). An
+    item's pull requests are found in every repository: in its views, the review queue, the
+    merge sweep, the audit and the roadmap.
+  - An item with changes in several repositories is released by the deployment or tag that
+    ships the last of them. The repositories that ship first note it on the item.
+  - `kw adopt --extends <home>` puts a repository on the SDLC as one of the product's code
+    repositories. Its workflow runs only that repository's part; the home's runs the rest.
+  - `kw doctor` in a code repository checks that it can read the home, that the home lists it,
+    and that the product's other repositories are on the SDLC.
+  - The other repositories are reached with a token stored in the `KWORUM_TOKEN` secret. The
+    workflow passes it to the action's new `product-token` input.
+- `kw review` and `kw_pull_request` take a pull request in another of the product's
+  repositories as `<repo>#<number>`.
+- With the work items in a different repository from the code (`repo.github` apart from
+  `tracker.github`), a pull request's `Closes #12` was read as the code repository's issue 12,
+  and an item's pull requests were not found. Pull requests there now close the item by its full
+  reference (`Closes my-org/shop#12`), which `kw_open_pull_request` writes.
+- **For the digest, the project board and several repositories, run `kw adopt --force`** once
+  this is released: it moves the workflow to the new action and passes the webhook, project and
+  product secrets to it.
 
 ## 0.3.0
 

@@ -125,7 +125,7 @@ function present(item: WorkItem, gate?: string) {
   };
 }
 
-export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
+export function createSdlcMcpServer(getRuntime: () => Runtime | Promise<Runtime>): McpServer {
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     {
@@ -140,7 +140,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
     <A,>(fn: (rt: Runtime, args: A) => Promise<unknown> | unknown) =>
     async (args: A): Promise<ToolResult> => {
       try {
-        return ok(await fn(getRuntime(), args));
+        return ok(await fn(await getRuntime(), args));
       } catch (e) {
         return fail(e);
       }
@@ -730,7 +730,7 @@ export function createSdlcMcpServer(getRuntime: () => Runtime): McpServer {
     }),
   );
 
-  const PrArg = z.string().min(1).describe('Pull request number, e.g. "12" or "#12".');
+  const PrArg = z.string().min(1).describe('Pull request number, e.g. "12" or "#12". In a product with several repositories, one in another of them with its repository, e.g. "my-org/shop-api#5".');
 
   server.registerTool(
     "kw_review_queue",

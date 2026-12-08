@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { GATE_CHECK_MODES, KWORUM_VERSION, LINK_KINDS, REVIEW_VERDICTS, SdlcError, STANDARDS_DOMAINS, STATES, renderDashboard, renderForecasts, renderCompliance, renderPlanStatus, renderPullRequestValidation, runShortfalls, tally, type GateCheckMode, type LinkKind, type ReviewVerdict, type State, type WorkItem } from "@kworum-sdlc/core";
-import { DIGEST_WEBHOOK_ENV, createBacklogFromFile, createRuntime, exportDashboard, exportRoadmapFile, preToolUseHook, projectDir, runDigest, syncProjectBoard } from "@kworum-sdlc/runtime";
+import { DIGEST_WEBHOOK_ENV, createBacklogFromFile, exportDashboard, exportRoadmapFile, loadRuntime, preToolUseHook, projectDir, runDigest, syncProjectBoard } from "@kworum-sdlc/runtime";
 
 const USAGE = `kw <command> [options]
 
@@ -28,6 +28,8 @@ Set up a repository
       --dry-run                        show the plan only
       --answers <file.yml>             pre-filled answers;  --yes  accept them without prompting
       --force                          regenerate the SDLC files of an adopted repository
+      --extends <home>                 a code repository of a product built in several: its work items,
+                                       roles and rules are the home's (github:<owner>/<repo>)
   doctor [--offline]                   check this repository's setup and say how to fix each problem
                                        (exit 1 on a problem); --offline skips the tracker and standards
 
@@ -51,7 +53,8 @@ Work with items
                                        the items finished each week over the last n weeks (default 12)
   test-runs <ref>                      the test runs recorded on an item, against its manual test script
   review                               pull requests waiting for your review
-  review <number>                      a pull request and pr-validate's checks against its own files
+  review <number>                      a pull request and pr-validate's checks against its own files;
+                                       <repo>#<number> for one in another of the product's repositories
   review <number> <approve|request-changes|comment> --comment text
                                        leave your review (never on your own; approve once it validates)
   check <ref> <transition> [--comment text] [--system]
@@ -146,6 +149,7 @@ async function main(argv: string[]): Promise<number> {
       yes: { type: "boolean", short: "y", default: false },
       force: { type: "boolean", default: false },
       answers: { type: "string" },
+      extends: { type: "string" },
       json: { type: "boolean", default: false },
       cwd: { type: "string" },
       "mark-ready": { type: "boolean", default: false },
@@ -190,7 +194,7 @@ async function main(argv: string[]): Promise<number> {
   // setup runs before a repository has an SDLC configuration
   if (command === "init" || command === "adopt") {
     const { runSetup } = await import("./setup-command.js");
-    return runSetup(command, args[0], { dryRun: values["dry-run"], yes: values.yes, force: values.force, answers: values.answers });
+    return runSetup(command, args[0], { dryRun: values["dry-run"], yes: values.yes, force: values.force, answers: values.answers, ...(values.extends ? { extends: values.extends } : {}) });
   }
 
   // The hook must never fail the tool call: it prints a decision or nothing, and exits 0.
@@ -212,7 +216,7 @@ async function main(argv: string[]): Promise<number> {
     const { createDemo, mergeDemoPullRequest } = await import("@kworum-sdlc/setup");
     if (args[0] === "merge") {
       need(2, "merge <pull request number>");
-      const r = await mergeDemoPullRequest(createRuntime(values.cwd ? { cwd: values.cwd } : {}), args[1]!);
+      const r = await mergeDemoPullRequest(await loadRuntime(values.cwd ? { cwd: values.cwd } : {}), args[1]!);
       const rows = r.results.map((x) => `  ${x.ref.display}: ${x.action}${x.transition ? ` ${x.transition}` : ""}${x.state ? ` → ${x.state}` : ""}${x.owner !== undefined ? `, owner ${x.owner ?? "unassigned"}` : ""}${x.reason ? `: ${x.reason}` : ""}`);
       out([`${r.pullRequest} merged${r.branch ? ` (${r.branch} into the default branch)` : ""}.`, ...rows].join("\n"), r);
       return 0;
@@ -246,7 +250,7 @@ async function main(argv: string[]): Promise<number> {
   // A comment command runs as the person who wrote it (ADR-011), not as the signed-in account.
   const actingAs = command === "command" ? values.by : undefined;
   if (command === "command" && !actingAs) throw new UsageError("Usage: kw command <ref> --by <login>   (the comment on stdin)");
-  const rt = createRuntime({ ...(values.cwd ? { cwd: values.cwd } : {}), ...(actingAs ? { actingAs } : {}) });
+  const rt = await loadRuntime({ ...(values.cwd ? { cwd: values.cwd } : {}), ...(actingAs ? { actingAs } : {}) });
   const { service } = rt;
   const act = { comment: values.comment, system: values.system, ...(values.committed ? { committedDate: values.committed } : {}) };
 

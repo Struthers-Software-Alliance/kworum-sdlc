@@ -79,6 +79,58 @@ transitions:
   });
 });
 
+describe("a product in several repositories: folders on the memory backend (ADR-014)", () => {
+  const HOME = "tracker: { backend: memory, memory: { user: alice } }\nroles:\n  product-owner: [alice]\n  engineer: [alice, bob]\n";
+  function product(files: Record<string, string> = {}) {
+    const root = repoWith({
+      "shop/.kworum/config.yml": `${HOME}repositories: [../api]\n`,
+      "api/.kworum/config.yml": "extends: ../shop\nrepo: { backend: memory, defaultBranch: trunk }\n",
+      ...files,
+    });
+    return { shop: join(root, "shop"), api: join(root, "api") };
+  }
+  const draft = { type: "feature" as const, title: "Export answers", summary: "S", acceptanceCriteria: [{ id: "AC-1", text: "Given answers, when I export them, then I get a CSV file." }] };
+
+  it("runs a code repository on its home's configuration and tracker, and sees each repository's pull requests from the others", async () => {
+    const { shop, api } = product();
+    const code = createRuntime({ cwd: api });
+    expect(code.config.roles).toEqual({ "product-owner": ["alice"], engineer: ["alice", "bob"] });
+    expect(code.config.repo?.defaultBranch).toBe("trunk");
+    expect(code.product).toEqual({ home: "../shop", here: "api", others: ["shop"], listed: true });
+    const home = createRuntime({ cwd: shop });
+    expect(home.product).toEqual({ home: null, here: "shop", others: ["api"], listed: true });
+
+    const { ref } = await code.service.create(draft);
+    expect((await home.service.tracker.get(ref)).title).toBe("Export answers");
+    await code.service.repo!.createBranch(`feature/issue-${ref.id}-export`);
+    const pr = await code.service.repo!.openPullRequest({ branch: `feature/issue-${ref.id}-export`, title: "Export", body: "", closes: [ref] });
+    expect(pr).toMatchObject({ display: "api!1", repository: "api" });
+    expect((await home.service.repo!.pullRequestsFor(ref)).map((p) => p.ref.display)).toEqual(["api!1"]);
+  });
+
+  it("refuses the product's settings in a code repository, and a workflow of its own", () => {
+    const { api } = product({ "api/.kworum/config.yml": "extends: ../shop\nrepo: { backend: memory }\nroles: { engineer: [bob] }\n" });
+    expect(() => createRuntime({ cwd: api })).toThrow(
+      ".kworum/config.yml extends ../shop, and:\n- `roles` is the product's, set in its home (../shop): every repository applies the same, so remove it here and change it there.",
+    );
+    const own = product({ "api/.kworum/gates.yml": "version: 1\n" });
+    expect(() => createRuntime({ cwd: own.api })).toThrow(
+      "- .kworum/gates.yml is the product's, in its home (../shop): every repository applies the same, so delete it here and change the home's.",
+    );
+  });
+
+  it("knows when the home does not list a code repository", () => {
+    const { api } = product({ "shop/.kworum/config.yml": HOME });
+    expect(createRuntime({ cwd: api }).product).toMatchObject({ here: "api", others: ["shop"], listed: false });
+  });
+
+  it("guards a code repository's own default branch, without reading the home's tracker for it", async () => {
+    const { api } = product();
+    const out = await preToolUseHook({ tool_name: "Bash", tool_input: { command: "git push" }, cwd: api }, { branchOf: () => "trunk" });
+    expect(out?.hookSpecificOutput.permissionDecision).toBe("deny");
+  });
+});
+
 describe("planning an initiative locally (memory backend)", () => {
   it("reads stage documents from the working tree and writes created refs back into the backlog plan", async () => {
     const sections = ["Overview", "Glossary", "User Roles and Workflows", "Capabilities", "Integrations", "Business Constraints", "Scope and Boundaries", "Blockers", "Next Steps"];

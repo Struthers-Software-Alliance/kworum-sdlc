@@ -11,7 +11,7 @@ import { parse as parseYaml } from "yaml";
 import { INTAKE_FORM, parseRepoConfig, type HostingProvider, type RepositoryInfo } from "@kworum-sdlc/core";
 import { MemoryProvider } from "@kworum-sdlc/provider-memory";
 import { createRuntime } from "@kworum-sdlc/runtime";
-import { ADOPT_BRANCH, KWORUM_ACTION, SetupError, WORKFLOW_PATH, applyPlan, buildPlan, freeBranch, gatherFacts, preflight, suggestAnswers } from "@kworum-sdlc/setup";
+import { ADOPT_BRANCH, KWORUM_ACTION, SetupError, WORKFLOW_PATH, applyPlan, buildPlan, freeBranch, gatherFacts, preflight, renderCodeConfig, suggestAnswers } from "@kworum-sdlc/setup";
 
 beforeAll(() => {
   Object.assign(process.env, {
@@ -248,6 +248,69 @@ describe("kw adopt", () => {
     expect(git(remote, "log", "-1", "--format=%s", ADOPT_BRANCH)).toBe("Adopt the SDLC for all future work");
     const claude = readFileSync(join(dir, "CLAUDE.md"), "utf8");
     expect(claude).toMatch(/^# Acme\n\n## Hard rules\n\n- Never use floats for money\.\n\n## SDLC\n/);
+  });
+
+  it("makes a code repository of a product (--extends): only its own settings, a workflow for its part, and what to do in the home", () => {
+    const { dir } = existingRepo();
+    const facts = gatherFacts(dir);
+    const a = { ...suggestAnswers(facts, "adopt", { me: { login: "alice" } }), extends: "github:acme/shop", bootstrapLabels: false };
+    const plan = buildPlan(facts, a);
+    // How the team works, and the intake forms, are the home's.
+    expect(plan.files.map((f) => [f.path, f.action])).toEqual([
+      [".kworum/config.yml", "create"],
+      [".gitignore", "create"],
+      [".claude/testing.md", "create"],
+      ["CLAUDE.md", "append"],
+      [".github/workflows/kworum.yml", "create"],
+    ]);
+    const config = parseYaml(plan.files[0]!.content);
+    expect(Object.keys(config)).toEqual(["version", "extends", "repo", "stack", "context"]);
+    expect(config).toMatchObject({ extends: "github:acme/shop", repo: { backend: "github", github: { owner: "acme", repo: "web" }, defaultBranch: "main" } });
+    const workflow = parseYaml(plan.files.find((f) => f.path === WORKFLOW_PATH)!.content);
+    expect(Object.keys(workflow.on)).toEqual(["pull_request", "pull_request_review", "deployment_status", "push", "release", "schedule", "workflow_dispatch"]);
+    expect(Object.keys(workflow.jobs)).toEqual(["kworum", "pr-validate"]);
+    expect(workflow.jobs.kworum.steps[1].with).toEqual({
+      "product-token": "${{ secrets.KWORUM_TOKEN }}",
+      "gate-check": "false",
+      triage: "false",
+      nudges: "false",
+      digest: "false",
+      dashboard: "false",
+      project: "false",
+      commands: "false",
+    });
+    expect(plan.steps.map((s) => s.kind)).toEqual(["branch", "write-files", "commit", "push", "open-pr"]);
+    expect(plan.nextSteps[0]).toBe(
+      "In the home (github:acme/shop), add github:acme/web under `repositories` in .kworum/config.yml, in a pull request there: the home and the product's other repositories then see this one's pull requests.",
+    );
+    expect(plan.files.find((f) => f.path === "CLAUDE.md")!.content).toContain("Its work items, roles and rules are in the product's home, github:acme/shop");
+  });
+
+  it("turns a repository already on the SDLC into a code repository of a product, keeping its own hand-added settings", () => {
+    const existing = [
+      "# Ours.",
+      "version: 1",
+      "tracker: { backend: github, github: { owner: acme, repo: web } }",
+      "repo: { backend: github, defaultBranch: main, branchPattern: \"work/{id}-{slug}\" }",
+      "roles: { engineer: [bob] }",
+      "policy: { gateCheck: revert, prValidate: { exempt: [\"docs/*\"] } }",
+      "environments: { test: web-staging }",
+      "exports: { roadmap: { path: roadmap.json } }",
+      "",
+    ].join("\n");
+    const { dir } = existingRepo();
+    const a = { ...suggestAnswers(gatherFacts(dir), "adopt", { me: { login: "alice" } }), extends: "github:acme/shop" };
+    const config = parseYaml(renderCodeConfig(a, existing));
+    expect(config).toEqual({
+      version: 1,
+      extends: "github:acme/shop",
+      repo: { backend: "github", defaultBranch: "main", branchPattern: "work/{id}-{slug}", github: { owner: "acme", repo: "web" } },
+      policy: { prValidate: { exempt: ["docs/*"] } },
+      environments: { test: "web-staging" },
+      exports: { roadmap: { path: "roadmap.json" } },
+      stack: a.stack.cloud ? expect.anything() : expect.objectContaining({ languages: ["JavaScript"] }),
+      context: expect.objectContaining({ overview: ["README.md"] }),
+    });
   });
 
   it("runs again with --force: a free branch, the answers and hand-added settings kept, the workflow brought up to date", async () => {

@@ -349,9 +349,14 @@ friction re-ranks the list.
 7. **Forecasting and limits** (ADR-017, done): when an initiative will finish, from the team's past throughput
    (a Monte Carlo forecast, no estimates); optional work-in-progress limits per state and per
    person, reported through the nudges.
-8. **Several code repositories** (ADR-014): one tracker serving several code repositories, with
+8. **Several code repositories** (ADR-014, done): one tracker serving several code repositories, with
    an initiative's items built across them, pull requests linked from any of them, and
-   `pr-validate` in each reading the tracker's configuration.
+   `pr-validate` in each reading the tracker's configuration (done: a home repository holds the
+   shared configuration and lists the others under `repositories`; each code repository
+   `extends` it with only its own settings, read at run time; pull requests close the home's
+   items by full reference; the core sees one `RepositorySet`; an item with changes in several
+   repositories is released when the last ships; `kw adopt --extends`, `kw doctor`, and the
+   `KWORUM_TOKEN` product token).
 9. **Easier start** (done):
    - `kw install`: checks the prerequisites and installs the plugin and the CLI (done);
    - a demo mode on the in-memory backend, to try the whole lifecycle without a repository
@@ -435,4 +440,4 @@ friction re-ranks the list.
 2. The tester's GitHub access to the pilot (open question 3), and the pilot's `.claude/testing.md` saying how to run formful locally for manual testing.
 3. Simon plans Phase 10 with `/kw:plan-initiative` ([pilot-formful.md §4](pilot-formful.md#4-first-initiative-phase-10)), then the architecture addendum and the backlog.
 4. The Phase 3 exit run: one Phase 10 item through accept → build → review → test → UAT.
-5. Phase 7, item 8: several code repositories (ADR-014).
+5. Release 0.4.0 (the changelog's Unreleased section); each repository then runs `kw adopt --force` for the new workflow.

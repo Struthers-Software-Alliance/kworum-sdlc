@@ -9,6 +9,7 @@ import { DigestPolicySchema } from "./digest.js";
 import { NudgePolicySchema } from "./nudges.js";
 import { WipPolicySchema } from "./wip.js";
 import { RELEASE_TRIGGERS } from "./release.js";
+import { repositorySource } from "./product.js";
 import { FLAGS, PRIORITIES, ROLES, STATES, WORK_ITEM_TYPES } from "./types.js";
 
 /**
@@ -110,6 +111,16 @@ export function loadGatesConfig(path = join(DEFAULT_CONFIG_DIR, "gates.yml")): G
   return GatesConfigSchema.parse(readYamlFile(path));
 }
 
+/** YAML text as data (a file read from another repository, such as a product's home). */
+export function parseYamlText(text: string): unknown {
+  return parseYaml(text);
+}
+
+/** A gates.yml read as text (a product home's, ADR-014), checked like a file. */
+export function parseGatesConfig(text: string): GatesConfig {
+  return GatesConfigSchema.parse(parseYaml(text));
+}
+
 // ---------------------------------------------------------------- documents.yml
 
 export const DocumentSchemasSchema = z.record(
@@ -120,6 +131,11 @@ export type DocumentSchemas = z.infer<typeof DocumentSchemasSchema>;
 
 export function loadDocumentSchemas(path = join(DEFAULT_CONFIG_DIR, "documents.yml")): DocumentSchemas {
   return DocumentSchemasSchema.parse(readYamlFile(path));
+}
+
+/** A documents.yml read as text (a product home's, ADR-014). */
+export function parseDocumentSchemas(text: string): DocumentSchemas {
+  return DocumentSchemasSchema.parse(parseYaml(text));
 }
 
 // ---------------------------------------------------------------- .kworum/config.yml
@@ -163,6 +179,14 @@ export const CONFIG_VERSION = 1;
 
 export const RepoConfigSchema = z.object({
   version: z.literal(CONFIG_VERSION).default(CONFIG_VERSION),
+  /**
+   * The product's home (ADR-014), for a code repository of a product in several: `<backend>:<name>`
+   * or a folder. Its configuration is the product's, and this file holds only what is this
+   * repository's own (product.ts). Set on the effective configuration, after the merge.
+   */
+  extends: z.string().min(1).optional(),
+  /** The product's other code repositories (ADR-014), in its home: `<backend>:<name>` or folders. */
+  repositories: z.array(z.string().min(1)).default([]),
   tracker: z.object({
     backend: z.enum(["github", "memory", "azure-devops"]),
     github: GitHubTrackerTarget.optional(),
@@ -316,6 +340,9 @@ export function parseRepoConfig(raw: unknown): RepoConfig {
   if (cfg.tracker.backend === "github" && !cfg.tracker.github) {
     throw new Error("tracker.github { owner, repo } is required when tracker.backend is github");
   }
+  // Each names a repository the runtime can reach (ADR-014); a malformed one says how to write it.
+  cfg.repositories.forEach((r, i) => repositorySource(r, `repositories[${i}]`));
+  if (cfg.extends) repositorySource(cfg.extends, "extends");
   return cfg;
 }
 

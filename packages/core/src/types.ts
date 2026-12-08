@@ -187,6 +187,11 @@ export interface PullRequestRef {
   id: string;
   display: string;
   url?: string;
+  /**
+   * The repository it is in, when the product has several (ADR-014): the name it is shown with.
+   * Absent: the repository this runs in.
+   */
+  repository?: string;
 }
 
 export interface PullRequestInfo {

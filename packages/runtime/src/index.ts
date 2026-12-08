@@ -1,8 +1,21 @@
 /** Builds an SdlcService for a target repo from its .kworum/config.yml. Shared by the MCP server and CLI. */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import {
+  RepositorySet,
+  describeRepository,
+  extendsProblems,
+  homeProblems,
+  mergeProductConfig,
+  parseDocumentSchemas,
+  parseGatesConfig,
+  parseRepoConfig,
+  parseYamlText,
+  readYamlFile,
+  repositorySource,
+  type NamedRepository,
+  type RepositorySource,
   type BacklogOptions,
   type BacklogResult,
   type DocumentSchemas,
@@ -48,6 +61,33 @@ export interface RuntimeOptions {
   actingAs?: string;
   /** Clock override (milliseconds): what "now" is for the service (the demo seeds history with it). */
   now?: () => number;
+  /** The product's home, already read (loadRuntime reads one on a hosting service). */
+  home?: HomeFiles;
+}
+
+/** A product home's shared files (ADR-014), read from its repository or folder. */
+export interface HomeFiles {
+  /** As `extends` names it. */
+  source: string;
+  /** Its .kworum/config.yml, as data. */
+  config: Record<string, unknown>;
+  /** Its .kworum/gates.yml and documents.yml, if it has them. */
+  gates?: string;
+  documents?: string;
+  /** A folder home's root (its memory tracker's files are relative to it). */
+  root?: string;
+}
+
+/** The product's repositories as this runtime sees them (ADR-014). */
+export interface ProductView {
+  /** The home, as `extends` names it; null in the home itself. */
+  home: string | null;
+  /** This repository's name, as the others show its pull requests. */
+  here: string;
+  /** The product's other repositories, by name. */
+  others: string[];
+  /** In a code repository: whether the home lists it in `repositories`. */
+  listed: boolean;
 }
 
 export interface Runtime {
@@ -57,40 +97,200 @@ export interface Runtime {
   root: string;
   /** The organization's standards for a domain (core/standards.ts), from wherever the config says. */
   standards(domain: StandardsDomain): Promise<Standards>;
+  /** Set when the product is built in several repositories (ADR-014). */
+  product?: ProductView;
+}
+
+/** The token for the product's other repositories (ADR-014): a workflow's own reaches only its repository. */
+export const PRODUCT_TOKEN_ENV = "KWORUM_TOKEN";
+const productToken = () => process.env[PRODUCT_TOKEN_ENV] || undefined;
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * The runtime for a repository, reading its product's home first when its configuration
+ * `extends` one on a hosting service (ADR-014). What the CLI, the MCP server and the hooks use.
+ */
+export async function loadRuntime(opts: RuntimeOptions = {}): Promise<Runtime> {
+  if (opts.config || opts.home) return createRuntime(opts);
+  const path = findRepoConfig(opts.cwd ?? projectDir());
+  const raw = path ? readYamlFile(path) : null;
+  if (!path || !isObject(raw) || typeof raw.extends !== "string") return createRuntime(opts);
+  const src = repositorySource(raw.extends, "extends");
+  if (src.kind === "path") return createRuntime(opts);
+  return createRuntime({ ...opts, home: await readHostedHome(src, raw.extends) });
+}
+
+/** A home on a hosting service: its .kworum/ files from its default branch (or the ref given). */
+async function readHostedHome(src: Extract<RepositorySource, { kind: "hosted" }>, source: string): Promise<HomeFiles> {
+  const [owner, repo] = src.name.split("/");
+  if (src.backend !== "github" || !owner || !repo) {
+    throw new Error(`extends "${source}" is not a home kw can read: write github:<owner>/<repo>, or a folder path.`);
+  }
+  const gh = createOctokit(productToken());
+  const read = async (path: string): Promise<string | null> => {
+    try {
+      const { data } = await gh.repos.getContent({ owner, repo, path, ...(src.ref ? { ref: src.ref } : {}) });
+      return !Array.isArray(data) && data.type === "file" && "content" in data ? Buffer.from(data.content, "base64").toString("utf8") : null;
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (status === 404) return null;
+      throw new Error(`Cannot read ${path} from ${source}, this product's home (${status ?? (e as Error).message}). ${HOME_ACCESS}`);
+    }
+  };
+  const config = await read(".kworum/config.yml");
+  if (config === null) {
+    throw new Error(`Cannot read .kworum/config.yml from ${source}, this product's home (extends): it has none on its default branch, or the token cannot see the repository. ${HOME_ACCESS}`);
+  }
+  const parsed = parseYamlText(config);
+  if (!isObject(parsed)) throw new Error(`${source}'s .kworum/config.yml is not a configuration.`);
+  const [gates, documents] = await Promise.all([read(".kworum/gates.yml"), read(".kworum/documents.yml")]);
+  return { source, config: parsed, ...(gates !== null ? { gates } : {}), ...(documents !== null ? { documents } : {}) };
+}
+
+const HOME_ACCESS =
+  `In a workflow, store a token that can read the home and write its issues in the ${PRODUCT_TOKEN_ENV} secret ` +
+  "(the generated workflow passes it to the action as product-token); from a terminal, check that `gh auth status` " +
+  "shows an account that can see the repository.";
+
+/** A home in a folder: its .kworum/ files from disk. */
+function readFolderHome(path: string, source: string, from: string): HomeFiles {
+  const root = resolve(from, path);
+  const file = (name: string) => {
+    const p = join(root, ".kworum", name);
+    return existsSync(p) ? readFileSync(p, "utf8") : null;
+  };
+  const config = file("config.yml");
+  if (config === null) throw new Error(`extends "${source}": ${join(root, ".kworum", "config.yml")} does not exist. Name the folder of the product's home.`);
+  const parsed = parseYamlText(config);
+  if (!isObject(parsed)) throw new Error(`${source}'s .kworum/config.yml is not a configuration.`);
+  const gates = file("gates.yml");
+  const documents = file("documents.yml");
+  return { source, config: parsed, root, ...(gates !== null ? { gates } : {}), ...(documents !== null ? { documents } : {}) };
+}
+
+/** A code repository's effective configuration: its home's, with its own settings (ADR-014). */
+function productConfig(local: Record<string, unknown>, home: HomeFiles, root: string): RepoConfig {
+  const problems = [...homeProblems(home.config, home.source), ...extendsProblems(local, home.source)];
+  for (const file of ["gates.yml", "documents.yml"]) {
+    if (existsSync(join(root, ".kworum", file))) {
+      problems.push(`.kworum/${file} is the product's, in its home (${home.source}): every repository applies the same, so delete it here and change the home's.`);
+    }
+  }
+  if (problems.length) throw new Error(`.kworum/config.yml extends ${home.source}, and:\n${problems.map((p) => `- ${p}`).join("\n")}`);
+  return parseRepoConfig(mergeProductConfig(home.config, local));
 }
 
 export function projectDir(): string {
   return process.env.KWORUM_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || process.cwd();
 }
 
+/**
+ * The runtime for a repository. A configuration that `extends` a home in a folder is read here; one
+ * on a hosting service needs `home` given (loadRuntime reads it).
+ */
 export function createRuntime(opts: RuntimeOptions = {}): Runtime {
   const start = opts.cwd ?? projectDir();
   let config = opts.config;
   let root = resolve(start);
+  let home = opts.home;
   if (!config) {
     const path = findRepoConfig(start);
     if (!path) {
       throw new Error(`No .kworum/config.yml found from ${start} upward: this repository is not on the SDLC yet. Run "kw adopt" here (or "kw init" for a new repository).`);
     }
-    config = loadRepoConfig(path);
     root = dirname(dirname(path));
+    const raw = readYamlFile(path);
+    if (isObject(raw) && typeof raw.extends === "string") {
+      const src = repositorySource(raw.extends, "extends");
+      home ??= src.kind === "path" ? readFolderHome(src.path, raw.extends, root) : undefined;
+      if (!home) throw new Error(`.kworum/config.yml extends ${raw.extends}, which is read before the runtime is made (loadRuntime).`);
+      config = productConfig(raw, home, root);
+    } else {
+      config = loadRepoConfig(path);
+    }
   }
-
-  const tracker = opts.tracker ?? makeTracker(config, root);
-  const repo = opts.repo ?? makeRepo(config, root, tracker);
-  const gates = new GateEngine(withLanes(loadGatesConfig(customisation(root, "gates.yml")), config.policy), config.policy.selfApproval);
+  // The tracker's files (a memory tracker's state) are the home's when it is a folder.
+  const trackerRoot = home?.root ?? root;
+  const several = !!config.extends || config.repositories.length > 0;
+  const tracker = opts.tracker ?? makeTracker(config, trackerRoot, several);
+  const here = opts.repo ?? makeRepo(config, root, tracker, several);
+  const product = here && several && !opts.repo ? productRepositories(config, root, trackerRoot, here, tracker) : undefined;
+  const repo = product ? new RepositorySet(product.here, product.others) : here;
+  const gates = new GateEngine(
+    withLanes(home ? (home.gates ? parseGatesConfig(home.gates) : loadGatesConfig()) : loadGatesConfig(customisation(root, "gates.yml")), config.policy),
+    config.policy.selfApproval,
+  );
   const roles = new RoleDirectory(config.roles, tracker);
   const service = new SdlcService({
     tracker,
     repo,
     gates,
     roles,
-    documents: documentSchemas(root),
+    documents: home ? { ...loadDocumentSchemas(), ...(home.documents ? parseDocumentSchemas(home.documents) : {}) } : documentSchemas(root),
     repoConfig: config,
     ...(opts.actingAs ? { actingAs: { login: opts.actingAs.replace(/^@/, "") } } : {}),
     ...(opts.now ? { now: opts.now } : {}),
   });
-  return { service, config, root, standards: (domain) => readStandards(domain, config, root) };
+  const resolved = config;
+  return {
+    service,
+    config: resolved,
+    root,
+    standards: (domain) => readStandards(domain, resolved, root),
+    ...(product ? { product: product.view } : {}),
+  };
+}
+
+/** A repository's name, as the product's other repositories show its pull requests. */
+function repositoryName(p: RepoProvider, fallback: string): string {
+  if (p instanceof GitHubProvider) return p.name;
+  if (p instanceof MemoryProvider && p.repository) return p.repository;
+  return fallback;
+}
+
+/**
+ * The product's repositories (ADR-014): this one, and the others (the home, and the home's
+ * `repositories`), each with a provider. Folders in `repositories` are relative to the home.
+ */
+function productRepositories(
+  config: RepoConfig,
+  root: string,
+  homeRoot: string,
+  here: RepoProvider,
+  tracker: TrackerProvider,
+): { here: NamedRepository; others: NamedRepository[]; view: ProductView } {
+  const hereName = repositoryName(here, basename(root));
+  const sources = [...(config.extends ? [{ spec: config.extends, from: root }] : []), ...config.repositories.map((spec) => ({ spec, from: homeRoot }))];
+  const others: NamedRepository[] = [];
+  let listed = !config.extends;
+  for (const { spec, from } of sources) {
+    const src = repositorySource(spec, "repositories");
+    const provider = otherRepository(src, from, homeRoot, config, tracker);
+    const name = repositoryName(provider, spec);
+    const same = src.kind === "path" ? resolve(from, src.path) === resolve(root) : name.toLowerCase() === hereName.toLowerCase();
+    if (same) {
+      if (from === homeRoot && config.extends) listed = true;
+      continue;
+    }
+    if (!others.some((o) => o.name === name)) others.push({ name, provider });
+  }
+  return { here: { name: hereName, provider: here }, others, view: { home: config.extends ?? null, here: hereName, others: others.map((o) => o.name), listed } };
+}
+
+/** A provider for another repository of the product. */
+function otherRepository(src: RepositorySource, from: string, homeRoot: string, config: RepoConfig, tracker: TrackerProvider): RepoProvider {
+  if (src.kind === "path") {
+    const dir = resolve(from, src.path);
+    // A folder home holds the memory tracker, which is also its repository.
+    if (dir === resolve(homeRoot) && tracker instanceof MemoryProvider) return tracker;
+    return memoryRepository(dir, config);
+  }
+  const [owner, repo] = src.name.split("/");
+  if (src.backend !== "github" || !owner || !repo) throw new Error(`"${describeRepository(src)}" is not a repository kw can reach: write github:<owner>/<repo>, or a folder path.`);
+  if (tracker instanceof GitHubProvider && tracker.owner.toLowerCase() === owner.toLowerCase() && tracker.repo.toLowerCase() === repo.toLowerCase()) return tracker;
+  const items = config.tracker.github;
+  return new GitHubProvider({ owner, repo, token: productToken(), ...(items ? { tracker: { owner: items.owner, repo: items.repo } } : {}) });
 }
 
 /**
@@ -160,40 +360,73 @@ export function createHosting(backend: "github" | "azure-devops"): HostingProvid
 
 const memoryProviders = new Map<string, MemoryProvider>();
 
-function memoryProvider(config: RepoConfig, root: string): MemoryProvider {
-  const file = config.tracker.memory?.stateFile ?? join(".kworum", "memory.json");
-  const path = isAbsolute(file) ? file : join(root, file);
+/** The memory backend's store in a file, one per file in the process. */
+function memoryStore(path: string, root: string, config: RepoConfig, repository?: string): MemoryProvider {
   let p = memoryProviders.get(path);
   if (!p) {
-    p = new MemoryProvider({ stateFile: path, filesRoot: root, currentUser: { login: process.env.KWORUM_USER || config.tracker.memory?.user || "local-user" } });
+    p = new MemoryProvider({
+      stateFile: path,
+      filesRoot: root,
+      currentUser: { login: process.env.KWORUM_USER || config.tracker.memory?.user || "local-user" },
+      ...(repository ? { repository } : {}),
+    });
     memoryProviders.set(path, p);
   }
   return p;
 }
 
-function makeTracker(config: RepoConfig, root: string): TrackerProvider {
+/** The memory tracker, its state file relative to the tracker's folder (a folder home's, ADR-014). */
+function memoryProvider(config: RepoConfig, root: string, repository?: string): MemoryProvider {
+  const file = config.tracker.memory?.stateFile ?? join(".kworum", "memory.json");
+  return memoryStore(isAbsolute(file) ? file : join(root, file), root, config, repository);
+}
+
+/** A folder as one of a product's code repositories on the memory backend (ADR-014). */
+function memoryRepository(dir: string, config: RepoConfig): MemoryProvider {
+  return memoryStore(join(dir, ".kworum", "memory.json"), dir, config, basename(dir));
+}
+
+function makeTracker(config: RepoConfig, root: string, several: boolean): TrackerProvider {
   switch (config.tracker.backend) {
-    case "github":
-      return new GitHubProvider({ owner: config.tracker.github!.owner, repo: config.tracker.github!.repo, defaultBranch: config.repo?.defaultBranch });
+    case "github": {
+      const { owner, repo } = config.tracker.github!;
+      // In a code repository, the tracker is its home: another repository, reached with the product's token.
+      if (config.extends) return new GitHubProvider({ owner, repo, token: productToken() });
+      return new GitHubProvider({ owner, repo, defaultBranch: config.repo?.defaultBranch });
+    }
     case "memory":
-      return memoryProvider(config, root);
+      return memoryProvider(config, root, several ? basename(root) : undefined);
     case "azure-devops":
       throw new Error("The Azure DevOps provider is not built yet (plan Phase 7).");
   }
 }
 
-function makeRepo(config: RepoConfig, root: string, tracker: TrackerProvider): RepoProvider | undefined {
+function makeRepo(config: RepoConfig, root: string, tracker: TrackerProvider, several: boolean): RepoProvider | undefined {
   const repo = config.repo;
+  const items = config.tracker.github ? { tracker: { owner: config.tracker.github.owner, repo: config.tracker.github.repo } } : {};
+  if (config.extends) {
+    // A code repository of a product (ADR-014): `repo` names it, and its pull requests close the home's items.
+    if (!repo) return undefined;
+    switch (repo.backend) {
+      case "github":
+        if (!repo.github) throw new Error(`repo.github { owner, repo } must name this repository: it extends ${config.extends}, whose repository holds the work items.`);
+        return new GitHubProvider({ ...repo.github, defaultBranch: repo.defaultBranch, ...items });
+      case "memory":
+        return memoryRepository(root, config);
+      case "azure-devops":
+        throw new Error("The Azure DevOps provider is not built yet (plan Phase 7).");
+    }
+  }
   if (!repo) return tracker instanceof GitHubProvider || tracker instanceof MemoryProvider ? tracker : undefined;
   switch (repo.backend) {
     case "github": {
       const target = repo.github ?? config.tracker.github;
       if (!target) throw new Error("repo.github { owner, repo } is required");
       if (tracker instanceof GitHubProvider && tracker.owner === target.owner && tracker.repo === target.repo) return tracker;
-      return new GitHubProvider({ ...target, defaultBranch: repo.defaultBranch });
+      return new GitHubProvider({ ...target, defaultBranch: repo.defaultBranch, ...items });
     }
     case "memory":
-      return memoryProvider(config, root);
+      return tracker instanceof MemoryProvider ? tracker : memoryProvider(config, root, several ? basename(root) : undefined);
     case "azure-devops":
       throw new Error("The Azure DevOps provider is not built yet (plan Phase 7).");
   }
@@ -337,7 +570,7 @@ export interface PreToolUseOutput {
  */
 export async function preToolUseHook(
   input: unknown,
-  deps: { runtime?: (cwd: string) => Runtime; branchOf?: (cwd: string) => string | null } = {},
+  deps: { runtime?: (cwd: string) => Runtime | Promise<Runtime>; branchOf?: (cwd: string) => string | null } = {},
 ): Promise<PreToolUseOutput | null> {
   try {
     const event = input as { tool_name?: string; tool_input?: { command?: unknown }; cwd?: string };
@@ -346,16 +579,14 @@ export async function preToolUseHook(
     const cwd = event.cwd || projectDir();
     const configPath = findRepoConfig(cwd);
     if (!configPath) return null;
-    const config = loadRepoConfig(configPath);
+    const settings = guardSettings(configPath);
     let rt: Runtime | undefined;
     const decision = await guardCommand(command, {
       branch: (deps.branchOf ?? currentBranch)(cwd),
-      defaultBranch: config.repo?.defaultBranch ?? "main",
-      branchPattern: config.repo?.branchPattern ?? "feature/issue-{id}-{slug}",
-      trackerBackend: config.tracker.backend,
+      ...settings,
       itemState: async (id) => {
         try {
-          rt ??= deps.runtime ? deps.runtime(cwd) : createRuntime({ cwd });
+          rt ??= await (deps.runtime ? deps.runtime(cwd) : loadRuntime({ cwd }));
           const tracker = rt.service.tracker;
           const ref = tracker.parseRef(id) ?? tracker.parseRef(`#${id}`);
           if (!ref) return null;
@@ -377,6 +608,31 @@ export async function preToolUseHook(
   } catch {
     return null;
   }
+}
+
+/**
+ * What the guard needs from the configuration, without reading a product's home on every command:
+ * a code repository's branches are its own settings (ADR-014), and its tracker is its home's.
+ */
+function guardSettings(configPath: string): { defaultBranch: string; branchPattern: string; trackerBackend: RepoConfig["tracker"]["backend"] } {
+  const raw = readYamlFile(configPath);
+  if (isObject(raw) && typeof raw.extends === "string") {
+    const repo = isObject(raw.repo) ? raw.repo : {};
+    const src = repositorySource(raw.extends, "extends");
+    const homeTracker = src.kind === "path" ? readFolderHome(src.path, raw.extends, dirname(dirname(configPath))).config.tracker : { backend: src.backend };
+    const backend = isObject(homeTracker) ? homeTracker.backend : undefined;
+    return {
+      defaultBranch: typeof repo.defaultBranch === "string" ? repo.defaultBranch : "main",
+      branchPattern: typeof repo.branchPattern === "string" ? repo.branchPattern : "feature/issue-{id}-{slug}",
+      trackerBackend: backend === "memory" || backend === "azure-devops" ? backend : "github",
+    };
+  }
+  const config = loadRepoConfig(configPath);
+  return {
+    defaultBranch: config.repo?.defaultBranch ?? "main",
+    branchPattern: config.repo?.branchPattern ?? "feature/issue-{id}-{slug}",
+    trackerBackend: config.tracker.backend,
+  };
 }
 
 function currentBranch(cwd: string): string | null {

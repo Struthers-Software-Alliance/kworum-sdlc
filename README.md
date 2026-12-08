@@ -55,6 +55,7 @@ See [getting started](docs/getting-started.md) and [docs/setup-tool.md](docs/set
 kw init my-app          # new repository: prompts, creates it, pushes
 cd existing-repo
 kw adopt                # existing repository: opens a pull request
+kw adopt --extends github:my-org/shop   # one more code repository of a product
 ```
 
 Both show the plan first (`--dry-run` stops there), accept `--answers answers.yml` and
@@ -78,6 +79,13 @@ policy:
 
 `kw doctor` checks a repository's setup and says how to fix each problem
 ([troubleshooting](docs/troubleshooting.md)).
+
+A product built in several code repositories (a web front end, an API, a mobile app) is tracked
+in one of them, its home, which holds the configuration they share and lists the others. Each
+other repository extends the home with `kw adopt --extends`, keeps only its own settings, and
+links its pull requests to the home's work items. An item with changes in several repositories
+is released when the last of them ships ([configuration](docs/configuration.md#a-product-in-several-repositories),
+[ADR-014](docs/decisions/ADR-014-several-repositories.md)).
 
 ## Use it
 
