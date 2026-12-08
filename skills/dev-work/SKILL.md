@@ -76,7 +76,8 @@ names, not that code runs.
 
 ## 4. Write the work plan
 
-Write `docs/sdlc/work/<id>/plan.md` from [plan-template.md](plan-template.md): the test plan,
+Write `docs/sdlc/work/<id>/plan.md` from [plan-template.md](plan-template.md) (in this skill's
+base directory, not the repository): the test plan,
 then a short implementation plan (the steps, in order, each small enough to commit on its own),
 the decisions taken so far, and `Progress`.
 

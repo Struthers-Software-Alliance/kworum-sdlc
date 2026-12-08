@@ -54,7 +54,8 @@ four at a time.
 
 ## 3. Write the design
 
-Write `docs/sdlc/work/<id>/design.md` from [template.md](template.md):
+Write `docs/sdlc/work/<id>/design.md` from [template.md](template.md) (in this skill's base
+directory, not the repository):
 
 - **Summary:** what the design solves, and which screens or states satisfy each acceptance
   criterion (AC-1 → …), so every criterion is covered.
