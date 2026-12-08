@@ -50,6 +50,10 @@ a workspace fails with "This API key is not scoped to a workspace": also store t
 ID (`wrkspc_…`, from the Console's workspace settings) in an `ANTHROPIC_WORKSPACE_ID` secret, and
 the workflow sends it with each request.
 
+Each CI run uploads an `evals` artifact: the HTML report, `evals-result.json`, and every run's
+transcript in `evals-traces/` (the folder named in that run's `tracePath`), to see why a case
+failed.
+
 ## Adding a case
 
 A folder with `prompt.md` (frontmatter, then the prompt) and `graders/*.md`, plus `case.yaml`

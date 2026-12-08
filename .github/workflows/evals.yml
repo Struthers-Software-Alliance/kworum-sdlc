@@ -54,8 +54,9 @@ jobs:
         env:
           CASE: ${{ inputs.case }}
         run: |
+          # --keep-temp keeps each run's folder, with its transcript, for the next step.
           args=(. --trust-plugin --scaffold --ablation none --threshold 0.8 --max-cost-usd 25
-                --model claude-sonnet-5-5 --judge-model claude-haiku-5-5 --no-publish
+                --model claude-sonnet-5-5 --judge-model claude-haiku-5-5 --no-publish --keep-temp
                 --report evals-report.html --json evals-result.json)
           if [ -n "$CASE" ]; then args+=(--case "$CASE"); fi
           # Claude Code sends the headers in ANTHROPIC_CUSTOM_HEADERS with each request.
@@ -63,13 +64,21 @@ jobs:
             export ANTHROPIC_CUSTOM_HEADERS="anthropic-workspace-id: $ANTHROPIC_WORKSPACE_ID"
           fi
           claude plugin eval "${args[@]}" --allow-tools Bash Write Edit
+      # Each run's transcript, to see why a case failed: evals-traces/<run folder>/trace.jsonl,
+      # named by each run's tracePath in evals-result.json.
+      - name: Keep the transcripts
+        if: always() && steps.key.outputs.present == 'true'
+        run: |
+          mkdir -p evals-traces
+          for d in /tmp/claude-eval-*/; do
+            if [ -d "$d/out" ]; then cp -r "$d/out" "evals-traces/$(basename "$d")"; fi
+          done
       - uses: actions/upload-artifact@v7
         if: always() && steps.key.outputs.present == 'true'
         with:
           name: evals
-          # Each run's transcript (trace.jsonl), to see why a case failed.
           path: |
             evals-report.html
             evals-result.json
-            /tmp/claude-eval-*/out/
+            evals-traces/
           if-no-files-found: ignore
