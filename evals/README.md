@@ -54,6 +54,13 @@ Each CI run uploads an `evals` artifact: the HTML report, `evals-result.json`, a
 transcript in `evals-traces/` (the folder named in that run's `tracePath`), to see why a case
 failed.
 
+**Known limit (Claude Code 2.1.337):** in an eval run the shell can read the workspace but write
+nowhere. The workspace, its `.git` and the temp directory are mounted read-only inside the Bash
+sandbox, although the Write and Edit tools can change files. So `git commit` and `git push` fail,
+and `dev-complete-seeded-bug` cannot get past committing its fix: it stops there and says so, which
+is the skill's right behaviour, and scores about 0.5. The workflow already lifts Ubuntu's AppArmor
+limit that kept the shell from starting at all.
+
 ## Adding a case
 
 A folder with `prompt.md` (frontmatter, then the prompt) and `graders/*.md`, plus `case.yaml`
