@@ -375,8 +375,10 @@ friction re-ranks the list.
       that pr-validate checks, `design-complete` waiting for it, and `context.design` for the
       design system);
     - the docs say plainly that each item has one owner and pairing is not modelled (done).
-11. **Evals in CI**, once the repository has an `ANTHROPIC_API_KEY` secret (the user's decision):
-    the first real score for `dev-complete`.
+11. **Evals in CI** (done): the Evals workflow runs the suite with the repository's
+    `ANTHROPIC_API_KEY` on pull requests that change a skill, an agent or a case, and uploads each
+    run's transcript. The first full run scored `dev-complete` 1.00, and every case passed its
+    0.8 threshold ([evals/README.md](../evals/README.md)).
 
 ### Phase 8: More trackers (after everything above works on GitHub)
 
