@@ -44,20 +44,25 @@ jobs:
           node-version: 24
       # Claude Code, and the sandbox it needs before it grants a shell (bubblewrap, socat). Every
       # Bash call failed ("apply-seccomp: write /proc/self/setgroups (nested userns is
-      # capability-restricted ...)") on two counts, both lifted on this throwaway runner:
-      # - Ubuntu 24.04's AppArmor limits unprivileged user namespaces, which bubblewrap needs;
-      # - each eval run's Claude is already inside the harness's sandbox, so the Bash sandbox is
-      #   nested in it: the managed setting sandbox.enableWeakerNestedSandbox is for that.
+      # capability-restricted ...)"): each eval run's Claude is inside the harness's sandbox, so
+      # the Bash sandbox is nested in it, and Ubuntu 24.04's AppArmor denies that. Lift it on this
+      # throwaway runner. (sandbox.enableWeakerNestedSandbox is no way out: the harness refuses a
+      # shell under it.)
       - name: Install Claude Code
         if: steps.key.outputs.present == 'true'
         run: |
           sudo apt-get update -q && sudo apt-get install -yq bubblewrap socat
+          nested() { bwrap --dev-bind / / --unshare-user -- bwrap --dev-bind / / --unshare-user -- true; }
+          echo "AppArmor profiles for bwrap: $(ls /etc/apparmor.d | grep -i bwrap | tr '\n' ' ')"
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.apparmor_restrict_unprivileged_unconfined || true
+          nested && echo "Nested sandbox: starts as the runner comes." || echo "Nested sandbox: fails as the runner comes."
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          sudo mkdir -p /etc/claude-code
-          echo '{ "sandbox": { "enableWeakerNestedSandbox": true } }' | sudo tee /etc/claude-code/managed-settings.json
+          for p in /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/unprivileged_userns; do
+            if [ -f "$p" ]; then sudo apparmor_parser -R "$p" && echo "Unloaded $p"; fi
+          done
+          nested && echo "Nested sandbox: starts." || echo "::warning::Nested sandbox: still fails, so the cases that need a shell will fail."
           npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
           claude --version
-          bwrap --ro-bind / / --unshare-user --unshare-net true && echo "The sandbox starts."
       - name: Run the evals
         if: steps.key.outputs.present == 'true'
         env:
