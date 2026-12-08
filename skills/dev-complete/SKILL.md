@@ -47,6 +47,10 @@ Find where the branch starts: `git merge-base <default branch> HEAD`. Then run t
 It returns findings ranked `blocker`, `should-fix` or `nit`, and how well the change covers each
 criterion.
 
+Run it every time, even when the change is small or you have already seen a problem in it. It
+reads the change apart from the work that built it, which is how it catches what the builder
+missed. Your own reading does not replace it; add what you found to its findings.
+
 - Fix every **blocker**. Then run the reviewer again on the new commits. Stop after two rounds
   if blockers remain: report them to the engineer.
 - For each **should-fix**, fix it, or record under `Discrepancies and Decisions` why it stays.
@@ -90,6 +94,9 @@ Run the **doc-writer** subagent with:
 It updates the documentation the change affects (user guides, the README, API or configuration
 references, the changelog if the repository keeps one), and nothing else. Review its edits,
 then commit them (`<ref>: documentation`).
+
+Run it even when the update looks like one paragraph you could write yourself. It looks for
+every document the change affects, not only the obvious one, and writes in each one's style.
 
 Then propose **learnings** for the repository's `CLAUDE.md`: what this item taught that the
 next engineer, or agent, would otherwise learn the hard way. Look at what went wrong or took
