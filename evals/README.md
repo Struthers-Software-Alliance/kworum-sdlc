@@ -45,12 +45,16 @@ makes. Results go to `evals/results/` (not committed).
 
 ## CI
 
-`.github/workflows/evals.yml` runs the suite on pull requests that change `skills/`, `agents/` or
-`evals/`, and by hand. It needs an `ANTHROPIC_API_KEY` repository secret; without one it skips
-with a notice. A key created inside a workspace needs nothing else. A key that is not scoped to
-a workspace fails with "This API key is not scoped to a workspace": also store the workspace's
-ID (`wrkspc_…`, from the Console's workspace settings) in an `ANTHROPIC_WORKSPACE_ID` secret, and
-the workflow sends it with each request.
+`.github/workflows/evals.yml` runs the suite on pull requests that change `skills/`, `agents/`,
+`evals/` or the workflow itself, and by hand. It needs an `ANTHROPIC_API_KEY` repository secret;
+without one it skips with a notice. A key created inside a workspace needs nothing else. A key that
+is not scoped to a workspace fails with "This API key is not scoped to a workspace": also store the
+workspace's ID (`wrkspc_…`, from the Console's workspace settings) in an `ANTHROPIC_WORKSPACE_ID`
+secret, and the workflow sends it with each request.
+
+CI grades the `llm` checks with `--judge-model claude-sonnet-5-5`. The judge answers each with
+one word, PASS or FAIL, and no reason, and a smaller judge failed sound outputs about once per
+full run. Judging costs a few cents of a run.
 
 Each CI run uploads an `evals` artifact: the HTML report, `evals-result.json`, and every run's
 transcript in `evals-traces/` (the folder named in that run's `tracePath`), to see why a case

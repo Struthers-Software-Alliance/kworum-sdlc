@@ -1,10 +1,11 @@
 name: Evals
 
 # Behaviour checks for the skills and agents (evals/README.md). They call the model, so they run
-# only when a skill, an agent or a case changes, or by hand, and only with an API key.
+# only when a skill, an agent, a case or this workflow changes, or by hand, and only with an API
+# key.
 on:
   pull_request:
-    paths: ["skills/**", "agents/**", "evals/**", "bin/kw-mcp.mjs"]
+    paths: ["skills/**", "agents/**", "evals/**", "bin/kw-mcp.mjs", ".github/workflows/evals.yml"]
   workflow_dispatch:
     inputs:
       case:
@@ -75,8 +76,10 @@ jobs:
           export TMPDIR="$RUNNER_TEMP/evals"
           mkdir -p -m 700 "$TMPDIR"
           # --keep-temp keeps each run's folder, with its transcript, for the next step.
+          # The judge answers each llm check with one word and no reasoning. Haiku failed about one
+          # sound output per full run; judging is a few cents of a run, so it uses Sonnet.
           args=(. --trust-plugin --scaffold --ablation none --threshold 0.8 --max-cost-usd 25
-                --model claude-sonnet-5-5 --judge-model claude-haiku-5-5 --no-publish --keep-temp
+                --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 --no-publish --keep-temp
                 --report evals-report.html --json evals-result.json)
           if [ -n "$CASE" ]; then args+=(--case "$CASE"); fi
           # Claude Code sends the headers in ANTHROPIC_CUSTOM_HEADERS with each request.
