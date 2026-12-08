@@ -83,7 +83,8 @@ adding something new.
 ## 5. Write the proposal
 
 Write `docs/sdlc/<slug>/architecture-proposal.md` from the standards' `template` if they have one,
-otherwise from [template.md](template.md). Follow the standards' `instructions`.
+otherwise from [template.md](template.md), in this skill's base directory, not the repository.
+Follow the standards' `instructions`.
 
 - All nine sections, as `##` headings. In an addendum, a section the initiative does not affect
   says `Unchanged: see <link>.`

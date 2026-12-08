@@ -7,7 +7,7 @@ description: Product owner. Break an initiative's merged Initiative Summary into
 
 This skill writes a **plan file**, opens it for review, and stops. Nothing is created in the
 tracker until people have reviewed and edited the plan, and then `/create-backlog` runs. The plan's format is in
-[format.md](format.md).
+[format.md](format.md), in this skill's base directory, not the repository.
 
 Use only the `kw_*` tools for work items. Use git for files and branches. Obey the
 repository's `CLAUDE.md`.

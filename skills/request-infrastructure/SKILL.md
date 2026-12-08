@@ -71,7 +71,8 @@ Record each version and the date you checked it at the end of the request.
 ## 5. Write the request
 
 Write `docs/sdlc/<slug>/infrastructure-request.md` from the standards' `template` if they have
-one, otherwise from [template.md](template.md). Follow the standards' `instructions`.
+one, otherwise from [template.md](template.md), in this skill's base directory, not the
+repository. Follow the standards' `instructions`.
 
 - All sections, as `##` headings.
 - Every resource names the component or decision it serves (D1…, from the proposal).

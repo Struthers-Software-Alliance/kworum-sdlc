@@ -68,6 +68,9 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
   fix: the engineer fixed it, not them.
 - A recorded test run now carries the service's time, like every other record (it took the
   computer's clock).
+- The skills that write a document from a template of their own (the work plan, the validation
+  report, the design, the backlog plan and the planning documents) now say the template is in
+  the skill's folder. Claude looked for it in the repository first, then searched the whole disk.
 - **A product in several code repositories**
   ([ADR-014](docs/decisions/ADR-014-several-repositories.md)): one repository, the product's
   home, holds the configuration they all share (tracker, roles, policy, workflow, document

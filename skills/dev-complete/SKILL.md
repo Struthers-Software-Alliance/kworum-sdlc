@@ -108,7 +108,8 @@ result must be something they can see.
 ## 6. Write the validation report
 
 Write `docs/sdlc/work/<id>/validation-report.md` from
-[report-template.md](report-template.md). Its sections are:
+[report-template.md](report-template.md), in this skill's base directory, not the repository. Its
+sections are:
 
 - **Summary:** what changed, for whom.
 - **Acceptance Criteria:** one row per criterion, with the method (automated, functional,

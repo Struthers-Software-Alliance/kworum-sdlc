@@ -74,7 +74,8 @@ while "who is the primary user?" is open is the failure this step exists to prev
 
 ## 4. Write the summary
 
-Write `docs/sdlc/<slug>/initiative-summary.md` from [template.md](template.md). Rules:
+Write `docs/sdlc/<slug>/initiative-summary.md` from [template.md](template.md), in this skill's
+base directory, not the repository. Rules:
 
 - All nine sections, as `##` headings. An empty section says `None identified.`
 - **Never invent.** A fact nobody has given you becomes `TBD`, with the question in Blockers or
