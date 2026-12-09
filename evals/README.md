@@ -53,8 +53,10 @@ workspace's ID (`wrkspc_…`, from the Console's workspace settings) in an `ANTH
 secret, and the workflow sends it with each request.
 
 CI grades the `llm` checks with `--judge-model claude-sonnet-5-5`. The judge answers each with
-one word, PASS or FAIL, and no reason, and a smaller judge failed sound outputs about once per
-full run. Judging costs a few cents of a run.
+one word, PASS or FAIL, and no reason. Haiku as the judge failed about one sound output per full
+run. Sonnet holds outputs to what the checks say: it costs about $0.35 of a full run of about
+$2.10, against $0.02 for Haiku. So write each check for a strict reader: say what is fine as well
+as what fails, and what the judge cannot see (a helper's units, for example).
 
 Each CI run uploads an `evals` artifact: the HTML report, `evals-result.json`, and every run's
 transcript in `evals-traces/` (the folder named in that run's `tracePath`), to see why a case

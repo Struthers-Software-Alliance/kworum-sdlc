@@ -77,7 +77,8 @@ jobs:
           mkdir -p -m 700 "$TMPDIR"
           # --keep-temp keeps each run's folder, with its transcript, for the next step.
           # The judge answers each llm check with one word and no reasoning. Haiku failed about one
-          # sound output per full run; judging is a few cents of a run, so it uses Sonnet.
+          # sound output per full run. Sonnet holds outputs to what the checks say, for about $0.35
+          # more per full run.
           args=(. --trust-plugin --scaffold --ablation none --threshold 0.8 --max-cost-usd 25
                 --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 --no-publish --keep-temp
                 --report evals-report.html --json evals-result.json)

@@ -53,7 +53,7 @@ Reply in this shape, and nothing else:
 |---|---|---|---|
 | AC-1 | ok | | |
 | AC-2 | revise | two behaviours | Given …, when …, then … / Given …, when …, then … |
-| AC-3 | question | the time limit is unknown | (ask the product owner: how long?) |
+| AC-3 | question | the time limit is unknown | Given …, when …, then … within `<N seconds>` (ask the product owner: how long?) |
 
 Missing scenarios:
 - Given a respondent without access, when they open the link, then they see "no access" (permission path).
@@ -70,7 +70,8 @@ Missing scenarios:
 
 Verdicts: **ok**; **revise** (you can propose a rewrite with no new facts); **question** (the
 rewrite needs a fact only the product owner knows: never invent one). Keep rewrites in
-Given/When/Then form.
+Given/When/Then form. In a question's rewrite, put a placeholder where the missing fact goes
+(`<N hours>`), never a value of your own, not even as an example: it would read as decided.
 
 A criterion that passes every check above is **ok**, even when you would word it differently,
 or it uses a term that another criterion defines: an unknown there is that criterion's verdict,

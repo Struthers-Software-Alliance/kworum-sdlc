@@ -74,6 +74,11 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 - The quality-validator no longer asks to revise a sound criterion. It treated an outcome that
   something does not happen ("then no email is sent") as hard to observe. It also blamed a
   criterion for a term whose value is another criterion's open question.
+- The quality-validator's rewrite of a criterion it has a question about puts a placeholder
+  where the missing fact goes (`<N hours>`). It sometimes wrote a value and asked the product
+  owner for it in the same rewrite.
+- The test-planner's manual steps have the tester set a time or trigger a job ("run the job"),
+  not wait for it ("let the scheduler run on its normal cycle").
 - `/kw:dev-complete` now always runs the code-reviewer and the doc-writer. When a change looked
   small, or Claude had already spotted a problem in it, it sometimes reviewed the change, or
   wrote the documentation, itself.
