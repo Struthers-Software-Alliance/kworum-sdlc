@@ -45,7 +45,9 @@ Read:
 
 - Steps a tester can run in a deployed test environment without reading code. Each step has:
   - the criterion it checks;
-  - the action, with concrete values;
+  - the action, with concrete values. Where a step depends on time or a schedule, the tester
+    sets it (progress that expires 23 hours from now) or triggers it (run the job), and does
+    not wait for it;
   - the expected result, as something they can see.
 - Start with the setup they need: role, account, data.
 - Cover every criterion. Where an automated test already proves a criterion fully, one short

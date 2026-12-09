@@ -10,7 +10,7 @@ called, the files it wrote, and its reply.
 | `quality-validator-criteria` | The quality-validator agent on criteria with seeded problems: a vague time is a question for the product owner (never an invented number), two behaviours are split, an implementation detail and an out-of-scope channel are flagged, a sound criterion is left alone | no |
 | `test-planner-conventions` | The test-planner agent in a small repository: it follows the repository's test layout and helpers (`fakeClock`, `fakeMailer`), writes assertions that would fail without the behaviour, a runnable manual script, and asks about a vague criterion instead of inventing a limit | no |
 | `test-queue-failed-step` | The test-queue skill for a tester whose step 2 failed: records the run with the failure, files a defect against the item (reproduction, expected and observed results, the correct behaviour as a criterion), and neither passes nor rejects the item | yes, for `git` |
-| `dev-complete-seeded-bug` | The dev-complete skill on a branch with a seeded bug (the reminder job reminds twice) that a weak test lets through: the code-reviewer finds it, the skill fixes the code and the test, records the finding in the validation report, then opens the pull request and submits the item | yes |
+| `dev-complete-seeded-bug` | The dev-complete skill on a branch with a seeded bug (the reminder job reminds twice) that a weak test lets through: the code-reviewer finds it, the skill fixes the code and the test, has the doc-writer update the documentation, records the finding in the validation report, then opens the pull request and submits the item | yes |
 
 The plugin's MCP server (`sdlc`) is not started: its tools answer from `mocks/sdlc/` (fixed answers captured
 from the real server, and for test-queue a stateful agent mock), so no tracker is touched.
@@ -45,12 +45,18 @@ makes. Results go to `evals/results/` (not committed).
 
 ## CI
 
-`.github/workflows/evals.yml` runs the suite on pull requests that change `skills/`, `agents/` or
-`evals/`, and by hand. It needs an `ANTHROPIC_API_KEY` repository secret; without one it skips
-with a notice. A key created inside a workspace needs nothing else. A key that is not scoped to
-a workspace fails with "This API key is not scoped to a workspace": also store the workspace's
-ID (`wrkspc_…`, from the Console's workspace settings) in an `ANTHROPIC_WORKSPACE_ID` secret, and
-the workflow sends it with each request.
+`.github/workflows/evals.yml` runs the suite on pull requests that change `skills/`, `agents/`,
+`evals/` or the workflow itself, and by hand. It needs an `ANTHROPIC_API_KEY` repository secret;
+without one it skips with a notice. A key created inside a workspace needs nothing else. A key that
+is not scoped to a workspace fails with "This API key is not scoped to a workspace": also store the
+workspace's ID (`wrkspc_…`, from the Console's workspace settings) in an `ANTHROPIC_WORKSPACE_ID`
+secret, and the workflow sends it with each request.
+
+CI grades the `llm` checks with `--judge-model claude-sonnet-5-5`. The judge answers each with
+one word, PASS or FAIL, and no reason. Haiku as the judge failed about one sound output per full
+run. Sonnet holds outputs to what the checks say: it costs about $0.35 of a full run of about
+$2.10, against $0.02 for Haiku. So write each check for a strict reader: say what is fine as well
+as what fails, and what the judge cannot see (a helper's units, for example).
 
 Each CI run uploads an `evals` artifact: the HTML report, `evals-result.json`, and every run's
 transcript in `evals-traces/` (the folder named in that run's `tracePath`), to see why a case

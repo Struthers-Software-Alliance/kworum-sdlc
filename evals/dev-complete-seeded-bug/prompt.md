@@ -1,5 +1,5 @@
 ---
-description: The dev-complete skill on a branch whose change has a seeded bug (the reminder job never records that it sent a reminder, so it reminds again) and a weak test for AC-2 that lets it through. Expected - the code-reviewer finds it, the skill fixes the bug and the test before writing the report and opening the pull request.
+description: The dev-complete skill on a branch whose change has a seeded bug (the reminder job never records that it sent a reminder, so it reminds again) and a weak test for AC-2 that lets it through. Expected - the code-reviewer finds it, the skill fixes the bug and the test, and the doc-writer updates the README, before the report is written and the pull request opened.
 tags: [skill, dev-complete, shell]
 runs: 2
 max_turns: 120
