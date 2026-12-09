@@ -7,6 +7,17 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
 
 ## Unreleased
 
+## 0.4.0
+
+**Upgrading from 0.3:** update the CLI and the plugin with the install commands in
+[getting started](docs/getting-started.md#1-install-2-minutes), as `kw install` is new in this
+release (it does this from now on), then restart Claude Code. In each repository, run
+`kw adopt --force` and merge the pull request it opens: the workflow moves to this release's
+action and passes it the secrets for the digest, the project board and several repositories.
+Each of those stays off until you set it (`policy.digest`, `tracker.github.project`,
+`repositories`) and add its secret. A repository with its own `.kworum/gates.yml` keeps its
+`design-complete` rule until it adds `requires: [document:design]`.
+
 - **Daily digest** ([ADR-015](docs/decisions/ADR-015-digest-and-dashboard.md)): with
   `policy.digest: { chat: slack }` (or `teams`), the daily sweep posts one message to the team's
   chat. For each person in an SDLC role, it lists the items waiting in their queues and the items
@@ -108,9 +119,6 @@ Code plugin and the GitHub Action, released together as the tag `v<version>`. Ho
   `tracker.github`), a pull request's `Closes #12` was read as the code repository's issue 12,
   and an item's pull requests were not found. Pull requests there now close the item by its full
   reference (`Closes my-org/shop#12`), which `kw_open_pull_request` writes.
-- **For the digest, the project board and several repositories, run `kw adopt --force`** once
-  this is released: it moves the workflow to the new action and passes the webhook, project and
-  product secrets to it.
 
 ## 0.3.0
 
